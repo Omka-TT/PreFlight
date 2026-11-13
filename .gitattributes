@@ -4,3 +4,4 @@
 *.ico binary
 *.mp4 binary
 *.mov binary
+*.cmd text eol=crlf
