@@ -63,6 +63,10 @@ def upgrade() -> None:
             """
         )
 
+    # Служебная таблица Alembic тоже лежит в public: закрываем её от ролей Data API.
+    op.execute("ALTER TABLE public.alembic_version ENABLE ROW LEVEL SECURITY")
+    op.execute("REVOKE ALL ON TABLE public.alembic_version FROM anon, authenticated")
+
     op.execute(CREATE_PROFILE_FUNCTION)
     op.execute(
         "REVOKE EXECUTE ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated"
@@ -91,3 +95,4 @@ def downgrade() -> None:
         op.execute(f"DROP POLICY IF EXISTS {table}_select_own ON public.{table}")
         op.execute(f"REVOKE SELECT ON TABLE public.{table} FROM authenticated")
         op.execute(f"ALTER TABLE public.{table} DISABLE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE public.alembic_version DISABLE ROW LEVEL SECURITY")
