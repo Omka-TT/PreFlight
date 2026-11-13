@@ -30,7 +30,7 @@
 
 Каталог `apps/api` (с активированным venv):
 
-- `pip install -e ".[dev]"` — зависимости бэкенда
+- `python -m pip install -e ".[dev]"` — зависимости бэкенда (venv на Python 3.11+)
 - `uvicorn app.main:app --reload` — API на http://localhost:8000
 - `ruff check .` / `ruff format --check .` / `mypy` / `pytest`
 

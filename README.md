@@ -36,9 +36,9 @@ AI-студия и тренер для авторов коротких виде�
 
    ```powershell
    cd apps\api
-   py -3.11 -m venv .venv
+   py -m venv .venv
    .\.venv\Scripts\Activate.ps1
-   pip install -e ".[dev]"
+   python -m pip install --resume-retries 10 --timeout 60 -e ".[dev]"
    uvicorn app.main:app --reload
    ```
 
