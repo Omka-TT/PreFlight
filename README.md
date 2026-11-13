@@ -53,6 +53,26 @@ AI-студия и тренер для авторов коротких виде�
    pre-commit install
    ```
 
+## Настройка Supabase (этап 1)
+
+1. В корневой `.env` впиши `SUPABASE_URL` и `DATABASE_URL` (строка **Session pooler**, порт 5432; пароль БД подставь вручную).
+2. Создай `apps/web/.env.local`:
+
+   ```
+   NEXT_PUBLIC_SUPABASE_URL=https://<ref>.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=<publishable или anon key>
+   NEXT_PUBLIC_API_URL=http://localhost:8000
+   ```
+
+3. Миграции (каталог `apps\api`, venv активирован):
+
+   ```powershell
+   alembic upgrade head --sql   # посмотреть SQL, ничего не применяя
+   alembic upgrade head         # применить
+   ```
+
+4. Перезапусти `uvicorn` и `npm run dev:web`, открой http://localhost:3000 и зарегистрируйся по email.
+
 ## Проверки
 
 ```powershell

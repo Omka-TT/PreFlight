@@ -1,29 +1,82 @@
 @import "tailwindcss";
 
-/* Базовые цвета. Полная дизайн-система (токены, темы, shadcn/ui) появится на этапе 1. */
+/* Тёмная тема включается классом .dark на <html> (next-themes). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Дизайн-токены. Tailwind 4 хранит их в CSS, отдельного tailwind.config нет. */
 :root {
+  --background: #f6f7f9;
+  --foreground: #14161a;
+  --card: #ffffff;
+  --card-foreground: #14161a;
+  --sidebar: #ffffff;
+  --muted: #eceef2;
+  --muted-foreground: #5f6673;
+  --border: #dfe2e8;
+  --input: #cfd4dc;
+  --ring: #6d5efc;
+  --primary: #6d5efc;
+  --primary-foreground: #ffffff;
+  --accent-from: #7c5cff;
+  --accent-to: #3f8cff;
+  --success: #16a34a;
+  --warning: #ca8a04;
+  --danger: #dc2626;
+}
+
+.dark {
   --background: #0f1115;
   --foreground: #f2f3f5;
-  --muted: #9aa0ab;
   --card: #171a21;
+  --card-foreground: #f2f3f5;
+  --sidebar: #13161c;
+  --muted: #1f232c;
+  --muted-foreground: #9aa0ab;
   --border: #262a33;
+  --input: #323742;
+  --ring: #8b7dff;
+  --primary: #7c6cff;
+  --primary-foreground: #ffffff;
+  --accent-from: #8b5cf6;
+  --accent-to: #3b82f6;
+  --success: #22c55e;
+  --warning: #eab308;
+  --danger: #ef4444;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
   --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent-from: var(--accent-from);
+  --color-accent-to: var(--accent-to);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius-card: 16px;
+  --radius-control: 12px;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family:
-    system-ui,
-    -apple-system,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -1,0 +1,106 @@
+import uuid
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.core.config import get_settings
+from app.core.jwt_verifier import TokenVerifier
+from app.core.plans import get_plans
+from app.core.security import get_token_verifier
+from app.db.models import Base
+from app.db.session import get_db
+from app.main import app
+from tests.jwt_helpers import AUDIENCE, ISSUER, generate_key, make_token
+
+REPO_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
+
+AuthHeaders = Callable[[uuid.UUID], dict[str, str]]
+
+
+@pytest.fixture(autouse=True)
+def _isolated_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Тесты не зависят от каталога запуска и содержимого .env разработчика."""
+    monkeypatch.setenv("CONFIG_DIR", str(REPO_CONFIG_DIR))
+    get_settings.cache_clear()
+    get_plans.cache_clear()
+    yield
+    get_settings.cache_clear()
+    get_plans.cache_clear()
+
+
+@pytest.fixture(scope="session")
+def signing_key() -> ec.EllipticCurvePrivateKey:
+    return generate_key()
+
+
+@pytest.fixture
+def engine() -> Iterator[Engine]:
+    """SQLite в памяти. Схема auth подключается как отдельная база, как в PostgreSQL."""
+    test_engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    @event.listens_for(test_engine, "connect")
+    def _attach_auth_schema(dbapi_connection: Any, _record: Any) -> None:
+        dbapi_connection.execute("ATTACH DATABASE ':memory:' AS auth")
+
+    Base.metadata.create_all(test_engine)
+    yield test_engine
+    test_engine.dispose()
+
+
+@pytest.fixture
+def session_factory(engine: Engine) -> sessionmaker[Session]:
+    return sessionmaker(bind=engine, expire_on_commit=False)
+
+
+@pytest.fixture
+def db(session_factory: sessionmaker[Session]) -> Iterator[Session]:
+    session = session_factory()
+    try:
+        yield session
+    finally:
+        session.close()
+
+
+@pytest.fixture
+def client(
+    session_factory: sessionmaker[Session], signing_key: ec.EllipticCurvePrivateKey
+) -> Iterator[TestClient]:
+    public_key = signing_key.public_key()
+    verifier = TokenVerifier(
+        issuer=ISSUER, audience=AUDIENCE, key_resolver=lambda _token: public_key
+    )
+
+    def _get_db() -> Iterator[Session]:
+        session = session_factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_token_verifier] = lambda: verifier
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def auth_headers(signing_key: ec.EllipticCurvePrivateKey) -> AuthHeaders:
+    """Заголовок с настоящим подписанным токеном: проверка идёт полным путём."""
+
+    def _headers(user_id: uuid.UUID) -> dict[str, str]:
+        token = make_token(signing_key, user_id, email=f"{user_id.hex[:8]}@example.com")
+        return {"Authorization": f"Bearer {token}"}
+
+    return _headers

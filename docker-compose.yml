@@ -7,6 +7,8 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      CONFIG_DIR: /srv/config
     ports:
       - "8000:8000"
     volumes:

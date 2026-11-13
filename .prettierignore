@@ -5,3 +5,6 @@ coverage
 package-lock.json
 apps/api
 PROJECT_BRIEF.md
+next-env.d.ts
+tmp
+.venv

@@ -1,9 +1,15 @@
 """Настройки приложения из переменных окружения и файла .env."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class ConfigurationError(RuntimeError):
+    """Не задана обязательная настройка."""
 
 
 class Settings(BaseSettings):
@@ -22,10 +28,45 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     # Список адресов фронтенда через запятую.
     cors_origins: str = "http://localhost:3000"
+    # Каталог с YAML-конфигами (тарифы, веса оценки) относительно apps/api.
+    config_dir: Path = Path("../../config")
+
+    # Supabase
+    supabase_url: str | None = None
+    # Нужен только проектам со старой схемой подписи (HS256). При JWKS оставить пустым.
+    supabase_jwt_secret: SecretStr | None = None
+    supabase_jwt_audience: str = "authenticated"
+    # Строка подключения Session pooler (порт 5432).
+    database_url: SecretStr | None = None
 
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def supabase_base_url(self) -> str:
+        if not self.supabase_url:
+            raise ConfigurationError("Не задана переменная SUPABASE_URL")
+        return self.supabase_url.rstrip("/")
+
+    @property
+    def supabase_issuer(self) -> str:
+        return f"{self.supabase_base_url}/auth/v1"
+
+    @property
+    def supabase_jwks_url(self) -> str:
+        return f"{self.supabase_issuer}/.well-known/jwks.json"
+
+    @property
+    def sqlalchemy_database_url(self) -> str:
+        """Строка подключения с драйвером psycopg 3 (Supabase выдаёт её без драйвера)."""
+        if self.database_url is None:
+            raise ConfigurationError("Не задана переменная DATABASE_URL")
+        url = self.database_url.get_secret_value()
+        for prefix in ("postgresql://", "postgres://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix) :]
+        return url
 
 
 @lru_cache

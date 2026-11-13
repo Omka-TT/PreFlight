@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.routers import health
+from app.routers import health, me, projects
 
 API_PREFIX = "/api/v1"
 
@@ -34,6 +34,8 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(health.router, prefix=API_PREFIX)
+    app.include_router(me.router, prefix=API_PREFIX)
+    app.include_router(projects.router, prefix=API_PREFIX)
 
     logger.info("API запущен", extra={"environment": settings.app_env, "version": __version__})
     return app
