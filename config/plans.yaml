@@ -31,3 +31,17 @@ plans:
     reframe: speaker_tracking
     publishing: true
     coach_messages_per_day: 150
+
+# Ограничения загрузки файлов (этап 2).
+upload:
+  # Фактический предел хранилища на один файл. Supabase Free: 50 МБ (проверено по документации
+  # Supabase Storage, ноябрь 2026); на Pro и выше настраивается до 500 ГБ.
+  # При изменении: поднять Global file size limit в панели Supabase и file_size_limit бакета
+  # videos (новой миграцией), иначе хранилище отклонит файл раньше бэкенда.
+  storage_max_file_mb: 50
+  # Целевые лимиты продукта по режимам (раздел 5.3 брифа). Действует меньшее из двух значений.
+  review_max_file_mb: 200
+  clipping_max_file_mb: 2048
+  allowed_content_types:
+    - video/mp4
+    - video/quicktime

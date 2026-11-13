@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     # Нужен только проектам со старой схемой подписи (HS256). При JWKS оставить пустым.
     supabase_jwt_secret: SecretStr | None = None
     supabase_jwt_audience: str = "authenticated"
+    # Ключ service role / secret: только для бэкенда, даёт полный доступ к Storage.
+    supabase_service_role_key: SecretStr | None = None
+    storage_bucket: str = "videos"
     # Строка подключения Session pooler (порт 5432).
     database_url: SecretStr | None = None
 

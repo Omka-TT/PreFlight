@@ -9,13 +9,20 @@ from sqlalchemy.orm import Session
 from app.db.models import Project
 
 
-def list_projects(db: Session, user_id: uuid.UUID, *, limit: int, offset: int) -> Sequence[Project]:
+def _like_pattern(query: str) -> str:
+    """Шаблон поиска по подстроке; спецсимволы LIKE экранируются."""
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def list_projects(
+    db: Session, user_id: uuid.UUID, *, limit: int, offset: int, query: str | None = None
+) -> Sequence[Project]:
+    statement = select(Project).where(Project.user_id == user_id, Project.deleted_at.is_(None))
+    if query and query.strip():
+        statement = statement.where(Project.title.ilike(_like_pattern(query.strip()), escape="\\"))
     statement = (
-        select(Project)
-        .where(Project.user_id == user_id, Project.deleted_at.is_(None))
-        .order_by(Project.created_at.desc(), Project.id)
-        .limit(limit)
-        .offset(offset)
+        statement.order_by(Project.created_at.desc(), Project.id).limit(limit).offset(offset)
     )
     return db.scalars(statement).all()
 

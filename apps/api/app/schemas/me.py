@@ -12,9 +12,18 @@ class UsageOut(BaseModel):
     minutes_limit: int
 
 
+class UploadLimitsOut(BaseModel):
+    """Действующие лимиты загрузки: интерфейс проверяет файл до отправки."""
+
+    review_max_file_mb: int
+    clipping_max_file_mb: int
+    allowed_content_types: list[str]
+
+
 class MeResponse(BaseModel):
     id: uuid.UUID
     email: str | None
     plan: PlanName
     onboarding_completed: bool
     usage: UsageOut
+    upload_limits: UploadLimitsOut

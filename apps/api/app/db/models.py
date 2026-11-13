@@ -115,12 +115,21 @@ class Project(Base):
     status: Mapped[str] = mapped_column(Text, server_default="created")
     # Длительность исходника в секундах.
     duration: Mapped[Decimal | None] = mapped_column(Numeric(10, 3))
+    # Опции запуска с главного экрана: язык, длина клипов, тема-подсказка, диапазон.
+    options: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
+    # Когда пользователь подтвердил права на видео по ссылке.
+    rights_confirmed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = _created_at()
     deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Video(Base):
     __tablename__ = "videos"
+    __table_args__ = (
+        CheckConstraint("size_bytes IS NULL OR size_bytes >= 0", name="size_bytes"),
+        # Один загруженный файл нельзя зарегистрировать дважды.
+        UniqueConstraint("storage_path", name="uq_videos_storage_path"),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -129,6 +138,9 @@ class Video(Base):
     user_id: Mapped[uuid.UUID] = _owner()
     # Пусто, пока файл не загружен, и после удаления исходника по расписанию.
     storage_path: Mapped[str | None] = mapped_column(Text)
+    original_filename: Mapped[str | None] = mapped_column(Text)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    content_type: Mapped[str | None] = mapped_column(Text)
     version_of: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("videos.id", ondelete="SET NULL")
     )

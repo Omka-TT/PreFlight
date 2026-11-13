@@ -27,10 +27,33 @@ class PlanLimits(BaseModel):
     coach_messages_per_day: int = Field(ge=0)
 
 
+UploadMode = Literal["review", "clipping"]
+
+BYTES_IN_MB = 1024 * 1024
+
+
+class UploadLimits(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    storage_max_file_mb: int = Field(gt=0)
+    review_max_file_mb: int = Field(gt=0)
+    clipping_max_file_mb: int = Field(gt=0)
+    allowed_content_types: tuple[str, ...] = Field(min_length=1)
+
+    def max_file_mb(self, mode: UploadMode) -> int:
+        """Действующий лимит: меньшее из лимита режима и предела хранилища."""
+        mode_limit = self.review_max_file_mb if mode == "review" else self.clipping_max_file_mb
+        return min(mode_limit, self.storage_max_file_mb)
+
+    def max_file_bytes(self, mode: UploadMode) -> int:
+        return self.max_file_mb(mode) * BYTES_IN_MB
+
+
 class PlansConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     plans: dict[PlanName, PlanLimits]
+    upload: UploadLimits
 
     @model_validator(mode="after")
     def _all_plans_present(self) -> "PlansConfig":

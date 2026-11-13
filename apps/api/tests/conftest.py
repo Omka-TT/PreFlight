@@ -17,11 +17,38 @@ from app.core.security import get_token_verifier
 from app.db.models import Base
 from app.db.session import get_db
 from app.main import app
+from app.services.storage import StorageError, StoredObject, get_storage
 from tests.jwt_helpers import AUDIENCE, ISSUER, generate_key, make_token
 
 REPO_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 
 AuthHeaders = Callable[[uuid.UUID], dict[str, str]]
+
+
+class FakeStorage:
+    """Хранилище в памяти: тесты кладут в него «загруженные» файлы."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, StoredObject] = {}
+        self.signed_paths: list[str] = []
+        self.deleted_paths: list[str] = []
+        self.fail_delete = False
+
+    def put(self, path: str, size_bytes: int, content_type: str | None = "video/mp4") -> None:
+        self.objects[path] = StoredObject(size_bytes=size_bytes, content_type=content_type)
+
+    def create_signed_upload_url(self, path: str) -> str:
+        self.signed_paths.append(path)
+        return f"https://storage.test/object/upload/sign/videos/{path}?token=test-token"
+
+    def get_object_info(self, path: str) -> StoredObject | None:
+        return self.objects.get(path)
+
+    def delete_object(self, path: str) -> None:
+        if self.fail_delete:
+            raise StorageError("Хранилище недоступно")
+        self.deleted_paths.append(path)
+        self.objects.pop(path, None)
 
 
 @pytest.fixture(autouse=True)
@@ -73,8 +100,15 @@ def db(session_factory: sessionmaker[Session]) -> Iterator[Session]:
 
 
 @pytest.fixture
+def storage() -> FakeStorage:
+    return FakeStorage()
+
+
+@pytest.fixture
 def client(
-    session_factory: sessionmaker[Session], signing_key: ec.EllipticCurvePrivateKey
+    session_factory: sessionmaker[Session],
+    signing_key: ec.EllipticCurvePrivateKey,
+    storage: FakeStorage,
 ) -> Iterator[TestClient]:
     public_key = signing_key.public_key()
     verifier = TokenVerifier(
@@ -90,6 +124,7 @@ def client(
 
     app.dependency_overrides[get_db] = _get_db
     app.dependency_overrides[get_token_verifier] = lambda: verifier
+    app.dependency_overrides[get_storage] = lambda: storage
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
