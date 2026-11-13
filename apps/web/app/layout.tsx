@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import type { ReactNode } from "react";
 
-import { ThemeProvider } from "@/components/theme-provider";
+import { Providers } from "@/components/providers";
 import { defaultLocale, getMessages } from "@/lib/i18n";
 
 import "./globals.css";
@@ -25,7 +25,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
     // next-themes меняет класс на <html> до гидратации, поэтому suppressHydrationWarning.
     <html lang={defaultLocale} className={inter.variable} suppressHydrationWarning>
       <body className="min-h-screen font-sans antialiased">
-        <ThemeProvider>{children}</ThemeProvider>
+        <Providers>{children}</Providers>
       </body>
     </html>
   );

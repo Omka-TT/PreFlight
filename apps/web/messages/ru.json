@@ -40,7 +40,9 @@
       "free": "Free",
       "starter": "Starter",
       "pro": "Pro"
-    }
+    },
+    "loading": "Загружаем данные тарифа…",
+    "retrying": "Пробуем ещё раз…"
   },
   "auth": {
     "signInTitle": "Вход в PreFlight",

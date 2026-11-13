@@ -1,5 +1,6 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -10,6 +11,7 @@ import { createClient } from "@/lib/supabase/client";
 
 export function UserMenu({ email }: { email: string | null }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const messages = getMessages();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -23,6 +25,7 @@ export function UserMenu({ email }: { email: string | null }) {
       setPending(false);
       return;
     }
+    queryClient.clear();
     router.replace("/login");
     router.refresh();
   }

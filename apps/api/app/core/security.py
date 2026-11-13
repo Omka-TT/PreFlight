@@ -1,5 +1,6 @@
 """Авторизация запросов: текущий пользователь берётся только из проверенного JWT."""
 
+import logging
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
@@ -15,6 +16,8 @@ from app.core.jwt_verifier import (
     TokenVerifier,
     build_jwks_key_resolver,
 )
+
+logger = logging.getLogger(__name__)
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -46,8 +49,11 @@ def get_current_user(
     try:
         claims = verifier.verify(credentials.credentials)
     except InvalidTokenError as exc:
+        # Причина пишется в лог (без самого токена), чтобы отказ можно было разобрать.
+        logger.warning("Токен отклонён", extra={"reason": str(exc), "cause": repr(exc.__cause__)})
         raise _unauthorized(str(exc)) from exc
     except KeyResolutionError as exc:
+        logger.error("Не удалось получить ключи подписи JWKS")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Сервис авторизации временно недоступен. Попробуй ещё раз",

@@ -6,14 +6,14 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 
 import { NAV_ITEMS } from "@/components/shell/nav-items";
-import { UsageMeter, type UsageInfo } from "@/components/shell/usage-meter";
+import { UsageMeter } from "@/components/shell/usage-meter";
 import { Button } from "@/components/ui/button";
 import { getMessages } from "@/lib/i18n";
 import { isActivePath } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** Левый сайдбар для экранов от планшета и шире. На телефоне его заменяет MobileNav. */
-export function Sidebar({ usage }: { usage: UsageInfo | null }) {
+export function Sidebar({ userId }: { userId: string }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const messages = getMessages();
@@ -74,7 +74,7 @@ export function Sidebar({ usage }: { usage: UsageInfo | null }) {
         })}
       </nav>
 
-      <UsageMeter usage={usage} collapsed={collapsed} />
+      <UsageMeter userId={userId} collapsed={collapsed} />
     </aside>
   );
 }

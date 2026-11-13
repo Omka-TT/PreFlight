@@ -55,7 +55,8 @@ class TokenVerifier:
         audience: str,
         key_resolver: KeyResolver | None,
         hs256_secret: str | None = None,
-        leeway_seconds: int = 10,
+        # Допуск на расхождение часов с сервером авторизации (поля exp и iat).
+        leeway_seconds: int = 30,
     ) -> None:
         self._issuer = issuer
         self._audience = audience
