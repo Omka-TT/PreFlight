@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+/* Базовые цвета. Полная дизайн-система (токены, темы, shadcn/ui) появится на этапе 1. */
+:root {
+  --background: #0f1115;
+  --foreground: #f2f3f5;
+  --muted: #9aa0ab;
+  --card: #171a21;
+  --border: #262a33;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-card: var(--card);
+  --color-border: var(--border);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}

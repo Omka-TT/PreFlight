@@ -1,0 +1,33 @@
+# Тарифы и лимиты (раздел 13 брифа). 1 кредит = 1 минута исходного видео.
+# Значения сверить с рынком перед запуском. Проверка лимитов появится на этапе 11.
+plans:
+  free:
+    minutes_per_month: 60
+    export_max_height: 720
+    watermark: true
+    clip_retention_days: 3
+    editor: text_only
+    brand_kits: 0
+    reframe: basic
+    publishing: false
+    coach_messages_per_day: 10
+  starter:
+    minutes_per_month: 150
+    export_max_height: 1080
+    watermark: false
+    clip_retention_days: 30
+    editor: full
+    brand_kits: 1
+    reframe: basic
+    publishing: true
+    coach_messages_per_day: 50
+  pro:
+    minutes_per_month: 300
+    export_max_height: 1080
+    watermark: false
+    clip_retention_days: 90
+    editor: full
+    brand_kits: 4
+    reframe: speaker_tracking
+    publishing: true
+    coach_messages_per_day: 150

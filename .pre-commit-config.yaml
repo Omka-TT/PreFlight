@@ -1,0 +1,49 @@
+# Установка: pip install pre-commit && pre-commit install
+# Обновить версии хуков: pre-commit autoupdate
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-json
+        exclude: ^apps/web/tsconfig\.json$
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        exclude: \.md$
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.12.0
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+        files: ^apps/api/
+      - id: ruff-format
+        files: ^apps/api/
+
+  # Локальные хуки используют инструменты, уже установленные в проекте,
+  # чтобы версии совпадали с теми, что запускаются вручную и в CI.
+  - repo: local
+    hooks:
+      - id: block-env-files
+        name: запрет коммита .env
+        entry: Файл .env нельзя коммитить
+        language: fail
+        files: (^|/)\.env(\..+)?$
+        exclude: (^|/)\.env\.example$
+      - id: prettier
+        name: prettier
+        entry: npx prettier --check
+        language: system
+        files: \.(ts|tsx|js|mjs|json|css|md|ya?ml)$
+        exclude: ^(apps/api/|PROJECT_BRIEF\.md$|package-lock\.json$)
+      - id: eslint
+        name: eslint (apps/web)
+        entry: npm run lint --workspace apps/web
+        language: system
+        files: ^apps/web/.*\.(ts|tsx|js|mjs)$
+        pass_filenames: false
