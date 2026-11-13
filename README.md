@@ -38,6 +38,7 @@ AI-студия и тренер для авторов коротких виде�
    cd apps\api
    py -m venv .venv
    .\.venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
    python -m pip install --resume-retries 10 --timeout 60 -e ".[dev]"
    uvicorn app.main:app --reload
    ```
