@@ -19,11 +19,11 @@ USER_B = uuid.uuid4()
 MB = 1024 * 1024
 
 
-def _sign_body(size_bytes: int = 10 * MB, **overrides: object) -> dict[str, object]:
+def _sign_body(**overrides: object) -> dict[str, object]:
     body: dict[str, object] = {
         "mode": "review",
         "filename": "clip.mp4",
-        "size_bytes": size_bytes,
+        "size_bytes": 10 * MB,
         "content_type": "video/mp4",
     }
     body.update(overrides)

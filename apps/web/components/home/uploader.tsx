@@ -87,7 +87,8 @@ export function Uploader() {
 
   /** Собирает опции запуска; null означает ошибку в диапазоне тайм-кодов. */
   function buildOptions(): ProjectOptions | null {
-    const options: ProjectOptions = { language };
+    // Сгенерированный тип требует оба поля; для проверки готового видео длина клипов не важна.
+    const options: ProjectOptions = { language, clip_length: isClipping ? clipLength : "auto" };
     if (!isClipping) {
       return options;
     }
@@ -99,7 +100,6 @@ export function Uploader() {
     if (end !== null && end <= (start ?? 0)) {
       return null;
     }
-    options.clip_length = clipLength;
     if (topicHint.trim()) {
       options.topic_hint = topicHint.trim();
     }
