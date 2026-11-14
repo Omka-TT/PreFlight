@@ -1,7 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ApiResult, Me } from "@/lib/api-client";
+import type { ApiResult } from "@/lib/api-client";
+import type { Me } from "@/lib/api-types";
 import { ME_RETRY_COUNT, meQueryOptions, meRetryDelay } from "@/lib/me-query";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
@@ -12,6 +13,11 @@ const ME: Me = {
   plan: "free",
   onboarding_completed: false,
   usage: { period: "2026-11-01", minutes_used: 0, minutes_limit: 60 },
+  upload_limits: {
+    review_max_file_mb: 50,
+    clipping_max_file_mb: 50,
+    allowed_content_types: ["video/mp4", "video/quicktime"],
+  },
 };
 
 const ok: ApiResult<Me> = { ok: true, data: ME };

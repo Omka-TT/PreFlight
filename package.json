@@ -3,7 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "workspaces": [
-    "apps/web"
+    "apps/web",
+    "packages/shared"
   ],
   "engines": {
     "node": ">=20.19.0"
@@ -15,7 +16,8 @@
     "typecheck": "npm run typecheck --workspace apps/web",
     "test": "npm run test --workspace apps/web",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "generate:api": "npm run generate --workspace packages/shared"
   },
   "devDependencies": {
     "prettier": "^3.6.0"

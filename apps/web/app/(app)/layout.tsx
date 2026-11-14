@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { MobileNav } from "@/components/shell/mobile-nav";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
+import { UserProvider } from "@/components/shell/user-context";
 import { createClient } from "@/lib/supabase/server";
 
 /** Каркас закрытой части: сайдбар, верхняя панель, нижняя навигация на телефоне. */
@@ -23,7 +24,9 @@ export default async function AppLayout({ children }: Readonly<{ children: React
       <Sidebar userId={userId} />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar email={email} />
-        <main className="flex-1 p-4 pb-24 md:p-8">{children}</main>
+        <main className="flex-1 p-4 pb-24 md:p-8">
+          <UserProvider userId={userId}>{children}</UserProvider>
+        </main>
       </div>
       <MobileNav />
     </div>

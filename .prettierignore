@@ -8,3 +8,5 @@ PROJECT_BRIEF.md
 next-env.d.ts
 tmp
 .venv
+packages/shared/openapi.json
+packages/shared/src/api.d.ts

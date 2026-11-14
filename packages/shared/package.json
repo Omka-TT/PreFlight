@@ -1,0 +1,12 @@
+{
+  "name": "@preflight/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Типы API, сгенерированные из схемы OpenAPI бэкенда",
+  "scripts": {
+    "generate": "openapi-typescript openapi.json -o src/api.d.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.8.0"
+  }
+}

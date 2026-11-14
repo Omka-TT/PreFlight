@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import type { ApiResult, Me } from "@/lib/api-client";
+import type { ApiResult } from "@/lib/api-client";
+import type { Me } from "@/lib/api-types";
 
 /** Откуда запрос берёт токен и данные. В тестах подменяется. */
 export interface MeQueryDeps {

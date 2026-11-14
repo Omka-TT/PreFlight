@@ -67,6 +67,11 @@ echo ===== STEP: pytest =====>> "%LOG%"
 %PY% -m pytest -q >> "%LOG%" 2>&1
 echo EXIT: %ERRORLEVEL% >> "%LOG%"
 
+echo [backend] export OpenAPI schema
+echo ===== STEP: export openapi =====>> "%LOG%"
+%PY% ..\..\scripts\export_openapi.py >> "%LOG%" 2>&1
+echo EXIT: %ERRORLEVEL% >> "%LOG%"
+
 echo [backend] alembic SQL preview (nothing is applied)
 echo ===== STEP: alembic sql =====>> "%LOG%"
 %PY% -m alembic upgrade head --sql > "%SQL%" 2>> "%LOG%"
@@ -83,6 +88,11 @@ echo EXIT: %ERRORLEVEL% >> "%LOG%"
 echo [frontend] installed versions
 echo ===== STEP: npm ls =====>> "%LOG%"
 call npm ls --workspace apps/web --depth 0 >> "%LOG%" 2>&1
+echo EXIT: %ERRORLEVEL% >> "%LOG%"
+
+echo [frontend] generate API types
+echo ===== STEP: generate api types =====>> "%LOG%"
+call npm run generate:api >> "%LOG%" 2>&1
 echo EXIT: %ERRORLEVEL% >> "%LOG%"
 
 echo [frontend] eslint
