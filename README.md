@@ -9,6 +9,7 @@ AI-студия и тренер для авторов коротких виде�
 - Node.js 20.19+ (лучше 22 LTS)
 - Python 3.11+
 - Git
+- ffmpeg и ffprobe в PATH (`winget install Gyan.FFmpeg`)
 - Docker Desktop (необязательно, для запуска API в контейнере)
 
 ## Первый запуск (Windows, PowerShell)

@@ -32,6 +32,11 @@ echo ===== STEP: python version =====>> "%LOG%"
 %PY% --version >> "%LOG%" 2>&1
 echo EXIT: %ERRORLEVEL% >> "%LOG%"
 
+echo [backend] ffmpeg version
+echo ===== STEP: ffmpeg version =====>> "%LOG%"
+ffmpeg -version >> "%LOG%" 2>&1
+echo EXIT: %ERRORLEVEL% >> "%LOG%"
+
 echo [backend] upgrading pip
 echo ===== STEP: pip upgrade =====>> "%LOG%"
 %PY% -m pip install --quiet --timeout 60 --retries 10 --upgrade pip >> "%LOG%" 2>&1

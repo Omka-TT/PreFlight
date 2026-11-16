@@ -1,0 +1,43 @@
+# Параметры видео-пайплайна (этап 3): валидация, извлечение, метрики.
+# Пороги оценки и веса критериев появятся в config/scoring.yaml на этапе 4.
+
+validation:
+  # Допустимые контейнеры (значения из format_name в выводе ffprobe).
+  allowed_formats: [mov, mp4]
+  # Отношение ширины к высоте в пределах 1 ± допуск считается квадратом.
+  square_tolerance: 0.1
+  review:
+    min_duration_sec: 1
+    max_duration_sec: 180
+    allowed_orientations: [vertical, square]
+  clipping:
+    min_duration_sec: 60
+    max_duration_sec: 7200
+    allowed_orientations: [vertical, square, horizontal]
+
+extraction:
+  # Длина фрагмента для оценки хука.
+  hook_seconds: 3
+  # Кадров для анализа: по одному на каждые seconds_per_frame секунд, но в этих пределах.
+  frames_min: 8
+  frames_max: 12
+  seconds_per_frame: 5
+  frame_max_side_px: 768
+  # Аудио для распознавания речи: моно, 16 кГц.
+  audio_sample_rate: 16000
+
+metrics:
+  # Тишина: участки тише порога и длиннее минимальной длительности.
+  silence_noise_db: -35
+  silence_min_duration_sec: 0.4
+  # Порог детектора склеек PySceneDetect (ContentDetector).
+  scene_threshold: 27.0
+  # Движение в хуке: сколько кадров в секунду сравнивать и до какой ширины уменьшать.
+  motion_sample_fps: 5
+  motion_frame_width_px: 160
+
+timeouts:
+  probe_sec: 30
+  # Таймаут операции ffmpeg = base_sec + длительность видео * per_media_second.
+  base_sec: 120
+  per_media_second: 2.0
