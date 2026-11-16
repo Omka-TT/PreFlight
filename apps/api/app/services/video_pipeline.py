@@ -403,7 +403,7 @@ def analyze_video(
             cut_count=sum(1 for time in metrics.cuts.cut_times_sec if time < hook_seconds),
         )
         versions["scenedetect"] = _package_version("scenedetect")
-        versions["opencv"] = _package_version("opencv-python-headless")
+        versions["opencv"] = _package_version("opencv-python")
 
     return VideoAnalysis(
         mode=mode,
