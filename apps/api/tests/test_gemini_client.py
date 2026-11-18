@@ -442,3 +442,79 @@ def test_files_api_error_details_are_read() -> None:
         "status": "PERMISSION_DENIED",
         "message": "API key not valid",
     }
+
+
+# ---------- срок повтора, который назвал Google ----------
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("Rate limit exceeded ... Please retry in 2h22m53s or upgrade", 2 * 3600 + 22 * 60 + 53),
+        ("Please retry in 41.5s.", 41.5),
+        ("limit: 20 requests per day on Free Tier", float("inf")),
+        ("high demand, please try again later", None),
+    ],
+)
+def test_server_retry_after_from_message(message: str, expected: float | None) -> None:
+    from app.services.gemini_client import server_retry_after
+
+    assert server_retry_after(SdkError(429, message=message)) == expected
+
+
+def test_server_retry_after_from_retry_info() -> None:
+    from app.services.gemini_client import server_retry_after
+
+    error = SdkError(429)
+    error.body["error"]["details"] = [
+        {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "30s"}
+    ]
+
+    assert server_retry_after(error) == 30.0
+
+
+def test_daily_quota_switches_to_fallback_without_waiting(config: AiReviewConfig) -> None:
+    clock = Clock()
+    quota = SdkError(
+        429,
+        message="Rate limit exceeded for model gemini-3.8-flash (limit: 20 requests per day "
+        "on Free Tier). Please retry in 2h22m53s",
+    )
+    calls = FakeInteractions([quota, interaction()])
+    model = _model(
+        config,
+        FakeFiles(states=["ACTIVE"]),
+        calls,
+        fallbacks=("gemini-3.5-flash-lite",),
+        clock=clock,
+    )
+
+    (reply,) = _generate(model)
+
+    assert [request["model"] for request in calls.requests] == [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+    ]
+    assert clock.sleeps == []
+    assert reply.model_version == "gemini-3.5-flash-lite"
+
+
+def test_short_server_delay_is_respected(config: AiReviewConfig) -> None:
+    clock = Clock()
+    calls = FakeInteractions([SdkError(429, message="Please retry in 20s."), interaction()])
+    model = _model(config, FakeFiles(states=["ACTIVE"]), calls, clock=clock)
+
+    _generate(model)
+
+    assert clock.sleeps == [max(config.retry_delays_sec[0], 20.0)]
+
+
+def test_error_description_has_no_empty_status() -> None:
+    error = ExternalServiceError(
+        "Gemini",
+        "превышен лимит",
+        retryable=True,
+        details={"http_status": 429, "status": None, "message": "quota"},
+    )
+
+    assert error.describe() == "превышен лимит. HTTP 429. ответ сервиса: quota"

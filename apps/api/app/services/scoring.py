@@ -57,6 +57,11 @@ VERDICT_TITLES: dict[Verdict, str] = {
     "low": "Низкий потенциал",
 }
 SUBTITLE_VALUES = {"yes": "есть", "partial": "частично", "no": "нет"}
+ORIENTATION_VALUES = {
+    "vertical": "вертикальный",
+    "square": "квадратный",
+    "horizontal": "горизонтальный",
+}
 
 
 def _clamp_score(value: float) -> int:
@@ -199,6 +204,10 @@ def _advice(
             break
         if item not in chosen:
             chosen.append(item)
+    # Добавленные для минимума критерии могут быть важнее слабых: итог — строго по эффекту.
+    chosen.sort(
+        key=lambda item: config.effective_weight(item.key) * (100 - item.score), reverse=True
+    )
 
     audio = analysis.metrics.audio
     advice: list[AdviceItem] = []
@@ -264,7 +273,7 @@ def _measured_values(analysis: VideoAnalysis, speech: SpeechMetrics) -> list[Mea
         MeasuredValue(
             key="resolution",
             title="Кадр",
-            value=f"{probe.width}×{probe.height}, {probe.orientation}",
+            value=f"{probe.width}×{probe.height}, {ORIENTATION_VALUES[probe.orientation]}",
         ),
     ]
     if metrics.cuts is not None:

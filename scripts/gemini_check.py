@@ -16,6 +16,7 @@ import copy
 import sys
 import tempfile
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ sys.path.insert(0, str(REPO_ROOT / "apps" / "api"))
 
 from app.core.ai_config import load_ai_config  # noqa: E402
 from app.core.config import ConfigurationError, get_settings  # noqa: E402
+from app.core.logging import configure_console_logging  # noqa: E402
 from app.schemas.review import AiReviewResult  # noqa: E402
 from app.services.ai_review import gemini_schema  # noqa: E402
 from app.services.external import ExternalServiceError  # noqa: E402
@@ -102,6 +104,7 @@ def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+    configure_console_logging()
 
     ai_config = load_ai_config(REPO_ROOT / "config").ai_review
     settings = get_settings()
@@ -138,10 +141,12 @@ def main() -> int:
             if info.get("http_status") is None and _is_timeout(exc):
                 verdict = f"ТАЙМАУТ: нет ответа за {ai_config.request_timeout_sec:.0f} с"
             else:
-                verdict = (
-                    f"ОШИБКА: HTTP {info.get('http_status')}, {info.get('status')}: "
-                    f"{info.get('message')}"
+                code = ", ".join(
+                    str(item)
+                    for item in (f"HTTP {info.get('http_status')}", info.get("status"))
+                    if item
                 )
+                verdict = f"ОШИБКА: {code}: {info.get('message')}"
             print(f"  {title}\n    {verdict}")
             results.append((title, verdict))
             return False
@@ -155,12 +160,23 @@ def main() -> int:
         return client.interactions.create(**request, timeout=ai_config.request_timeout_sec)
 
     print("\nШаги без видео:")
-    step("1. Только текст (ключ, модель, доступ)", lambda: create(model=model_name, input=PROMPT))
+    available: list[str] = []
+    if step(
+        "1. Только текст (ключ, модель, доступ)", lambda: create(model=model_name, input=PROMPT)
+    ):
+        available.append(model_name)
     for index, fallback in enumerate(fallbacks, start=1):
-        step(
+        if step(
             f"1.{index}. Только текст, запасная модель {fallback}",
-            lambda fallback=fallback: create(model=fallback, input=PROMPT),
-        )
+            partial(create, model=fallback, input=PROMPT),
+        ):
+            available.append(fallback)
+    if not available:
+        print("\nНи одна модель не ответила на простой запрос: дальше проверять нечего.")
+        return 1
+    # Поля запроса проверяются на первой ответившей модели, чтобы не упираться в лимиты.
+    model_name = available[0]
+    print(f"\nШаги 2-9 выполняются на модели {model_name}.")
     step(
         "2. + generation_config (max_output_tokens, seed, thinking_level)",
         lambda: create(

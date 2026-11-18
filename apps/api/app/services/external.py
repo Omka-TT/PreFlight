@@ -26,8 +26,9 @@ class ExternalServiceError(Exception):
         http = self.details.get("http_status")
         status = self.details.get("status")
         text = self.details.get("message")
-        if http is not None or status:
-            parts.append(f"HTTP {http if http is not None else '?'}, {status or 'без статуса'}")
+        code = ", ".join(str(item) for item in (f"HTTP {http}" if http else None, status) if item)
+        if code:
+            parts.append(code)
         if text:
             parts.append(f"ответ сервиса: {text}")
         return ". ".join(parts)

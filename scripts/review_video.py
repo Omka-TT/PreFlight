@@ -21,6 +21,7 @@ sys.path.insert(0, str(REPO_ROOT / "apps" / "api"))
 
 from app.core.ai_config import AiConfig, load_ai_config  # noqa: E402
 from app.core.config import ConfigurationError, get_settings  # noqa: E402
+from app.core.logging import configure_console_logging  # noqa: E402
 from app.core.pipeline_config import load_pipeline_config  # noqa: E402
 from app.core.scoring_config import load_scoring_config  # noqa: E402
 from app.schemas.review import CostEstimate  # noqa: E402
@@ -61,6 +62,7 @@ def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
+    configure_console_logging()
 
     config_dir = REPO_ROOT / "config"
     pipeline_config = load_pipeline_config(config_dir)

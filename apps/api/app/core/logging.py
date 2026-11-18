@@ -33,3 +33,33 @@ def configure_logging(level: str) -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(level)
+
+
+# Поля из extra, которые показываются в консоли ручных скриптов.
+_CONSOLE_FIELDS = ("model", "attempt", "status", "google_status", "action")
+
+
+class ConsoleFormatter(logging.Formatter):
+    """Короткая строка для ручных скриптов: «  · сообщение (model=…, status=…)»."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        fields = [
+            f"{name}={record.__dict__[name]}"
+            for name in _CONSOLE_FIELDS
+            if record.__dict__.get(name) is not None
+        ]
+        suffix = f" ({', '.join(fields)})" if fields else ""
+        return f"  · {record.getMessage()}{suffix}"
+
+
+def configure_console_logging(level: str = "WARNING") -> None:
+    """Логи ручных скриптов в stderr: только сообщения и коды, без содержимого запросов."""
+    handler = logging.StreamHandler()
+    handler.setFormatter(ConsoleFormatter())
+    root = logging.getLogger()
+    root.handlers.clear()
+    root.addHandler(handler)
+    root.setLevel(level)
+    # Библиотеки HTTP пишут адреса запросов на уровне INFO; в консоли они не нужны.
+    for noisy in ("httpx", "httpx2", "google_genai"):
+        logging.getLogger(noisy).setLevel("WARNING")

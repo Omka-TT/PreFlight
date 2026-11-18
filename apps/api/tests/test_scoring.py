@@ -165,3 +165,30 @@ def test_weights_must_sum_to_one() -> None:
 
     with pytest.raises(ValidationError):
         ScoringConfig.model_validate(raw)
+
+
+def test_advice_is_sorted_even_when_filled_to_minimum(config: ScoringConfig) -> None:
+    """Как в первом настоящем отчёте: слабые только CTA и звук, хук добавлен до минимума."""
+    ai = _ai(
+        90,
+        hook={"score": 85},
+        pace={"score": 90},
+        sound={"score": 80},
+        subtitles={"score": 90},
+        clarity={"score": 95},
+        cta={"score": 10},
+    )
+
+    report = build_report(make_analysis(), SPEECH, ai, config, model_versions={})
+
+    impacts = [item.impact for item in report.advice]
+    assert len(report.advice) >= config.advice.min_items
+    assert impacts == sorted(impacts, reverse=True)
+    assert report.advice[0].criterion == "cta"
+
+
+def test_orientation_is_shown_in_russian(config: ScoringConfig) -> None:
+    report = build_report(make_analysis(), SPEECH, _ai(), config, model_versions={})
+
+    frame = next(item for item in report.measured if item.key == "resolution")
+    assert frame.value == "1080×1920, вертикальный"

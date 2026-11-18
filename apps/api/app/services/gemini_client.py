@@ -23,6 +23,7 @@
 
 import json
 import logging
+import math
 import re
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -47,6 +48,10 @@ FILES_ATTEMPTS = 3
 DETAIL_MAX_CHARS = 500
 # Ключи Google API начинаются с «AIza»: вычищаются из текста ошибки на всякий случай.
 _KEY_PATTERN = re.compile(r"AIza[0-9A-Za-z_\-]{20,}")
+# «Please retry in 2h22m53s» / «retry in 41.5s» в тексте ошибки 429.
+_RETRY_IN = re.compile(r"retry in\s+((?:\d+(?:\.\d+)?\s*[hms]\s*)+)", re.IGNORECASE)
+_DURATION_PART = re.compile(r"(\d+(?:\.\d+)?)\s*([hms])", re.IGNORECASE)
+_UNIT_SECONDS = {"h": 3600.0, "m": 60.0, "s": 1.0}
 
 
 def _status_of(exc: BaseException) -> int | None:
@@ -66,6 +71,36 @@ def _is_timeout(exc: BaseException) -> bool:
             return True
         current = current.__cause__
     return False
+
+
+def _duration_seconds(text: str) -> float:
+    return sum(
+        float(value) * _UNIT_SECONDS[unit.lower()] for value, unit in _DURATION_PART.findall(text)
+    )
+
+
+def server_retry_after(exc: BaseException) -> float | None:
+    """Через сколько секунд Google просит повторить (429), если он это сообщил.
+
+    Источники по порядку: google.rpc.RetryInfo.retryDelay в error.details, фраза
+    «retry in …» в тексте ошибки. Дневной лимит без срока — бесконечность: ждать нет смысла.
+    """
+    body: Any = getattr(exc, "body", None)
+    if body is None:
+        body = getattr(exc, "details", None)
+    error = body.get("error", body) if isinstance(body, dict) else None
+    if isinstance(error, dict):
+        for item in error.get("details") or []:
+            delay = item.get("retryDelay") if isinstance(item, dict) else None
+            if isinstance(delay, str) and _DURATION_PART.search(delay):
+                return _duration_seconds(delay)
+    message = str(google_error_details(exc).get("message") or "")
+    match = _RETRY_IN.search(message)
+    if match:
+        return _duration_seconds(match.group(1))
+    if "per day" in message.lower() or "per-day" in message.lower():
+        return math.inf
+    return None
 
 
 def google_error_details(exc: BaseException) -> dict[str, str | int | None]:
@@ -338,7 +373,10 @@ class GeminiVideoModel:
                 )
                 if not error.retryable or attempt == len(delays):
                     raise error from exc
-                delay = delays[attempt]
+                # Если Google сам назвал срок (например, дневной лимит на 2 часа) и он не
+                # укладывается в лимит времени модели, сразу переходим к запасной модели.
+                requested = server_retry_after(exc)
+                delay = max(delays[attempt], requested or 0.0)
                 if self._clock() + delay >= deadline:
                     raise error from exc
                 self._sleep(delay)
