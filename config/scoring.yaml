@@ -18,20 +18,20 @@ final_weights:
 # Подоценки верхнего уровня = взвешенные критерии. format — измеряемая часть
 # (ориентация и длительность), отдельного критерия у неё нет.
 subscores:
-  hook: {hook: 1.0}
-  flow: {pace: 0.7, sound: 0.3}
-  value: {clarity: 0.6, cta: 0.4}
-  trend: {subtitles: 0.4, format: 0.35, sound: 0.25}
+  hook: { hook: 1.0 }
+  flow: { pace: 0.7, sound: 0.3 }
+  value: { clarity: 0.6, cta: 0.4 }
+  trend: { subtitles: 0.4, format: 0.35, sound: 0.25 }
 
 # Каждый критерий = доля измеренной части + доля оценки ИИ.
 # Если измерить нечего (нет звука, нет речи), вес переходит к оценке ИИ.
 criteria:
-  hook: {measured_weight: 0.4}
-  pace: {measured_weight: 0.5}
-  sound: {measured_weight: 0.5}
-  subtitles: {measured_weight: 0.0}
-  clarity: {measured_weight: 0.0}
-  cta: {measured_weight: 0.0}
+  hook: { measured_weight: 0.4 }
+  pace: { measured_weight: 0.5 }
+  sound: { measured_weight: 0.5 }
+  subtitles: { measured_weight: 0.0 }
+  clarity: { measured_weight: 0.0 }
+  cta: { measured_weight: 0.0 }
 
 # Кусочно-линейные кривые «значение метрики -> балл 0..100». Между точками —
 # линейная интерполяция, за краями — значение крайней точки.
@@ -47,12 +47,12 @@ curves:
 
 # Веса компонентов внутри измеренной части критерия.
 measured_components:
-  hook: {hook_motion: 0.4, hook_first_word_sec: 0.35, hook_loudness_delta_lu: 0.25}
-  pace: {pace_cuts_per_second: 0.4, pace_words_per_minute: 0.35, pace_silence_ratio: 0.25}
-  sound: {sound_integrated_lufs: 0.7, sound_peak: 0.3}
+  hook: { hook_motion: 0.4, hook_first_word_sec: 0.35, hook_loudness_delta_lu: 0.25 }
+  pace: { pace_cuts_per_second: 0.4, pace_words_per_minute: 0.35, pace_silence_ratio: 0.25 }
+  sound: { sound_integrated_lufs: 0.7, sound_peak: 0.3 }
 
 format:
-  orientation_scores: {vertical: 100, square: 70, horizontal: 30}
+  orientation_scores: { vertical: 100, square: 70, horizontal: 30 }
   orientation_weight: 0.6
   duration_weight: 0.4
 
