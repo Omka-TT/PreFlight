@@ -56,6 +56,7 @@ class MetricsConfig(_Strict):
     silence_noise_db: float = Field(lt=0)
     silence_min_duration_sec: float = Field(gt=0)
     scene_threshold: float = Field(gt=0)
+    true_peak_limit_dbtp: float = Field(le=0)
     motion_sample_fps: float = Field(gt=0)
     motion_frame_width_px: int = Field(ge=16)
 

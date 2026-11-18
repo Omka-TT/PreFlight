@@ -13,6 +13,7 @@ from app.services.video_pipeline import (
     analyze_video,
     extract_hook_clip,
     frame_timestamps,
+    measure_audio,
     measure_motion,
     probe_video,
     validate_probe,
@@ -56,6 +57,14 @@ def landscape_video(videos_dir: Path) -> Path:
 @pytest.fixture(scope="session")
 def silent_video(videos_dir: Path) -> Path:
     return make_video(videos_dir / "no_audio.mp4", segments=[("red", 4.0)], tone_sec=None)
+
+
+@pytest.fixture(scope="session")
+def loud_video(videos_dir: Path) -> Path:
+    """Тон усилен до перегруза: истинный пик выше −1 dBTP."""
+    return make_video(
+        videos_dir / "loud.mp4", segments=[("red", 4.0)], tone_sec=4.0, tone_gain_db=20.0
+    )
 
 
 @pytest.fixture(scope="session")
@@ -158,6 +167,24 @@ def test_clipping_mode_extracts_audio_and_silence_only(
         assert audio.getframerate() == config.extraction.audio_sample_rate
         assert audio.getnchannels() == 1
     assert result.tool_versions["ffmpeg"]
+
+
+# ---------- громкость, пик, перегруз ----------
+
+
+def test_overloaded_audio_is_flagged(
+    loud_video: Path, vertical_video: Path, config: PipelineConfig
+) -> None:
+    loud = measure_audio(loud_video, probe_video(loud_video, config), config)
+    normal = measure_audio(vertical_video, probe_video(vertical_video, config), config)
+
+    assert loud.true_peak_dbtp is not None
+    assert loud.true_peak_dbtp > config.metrics.true_peak_limit_dbtp
+    assert loud.true_peak_over_limit is True
+    assert normal.true_peak_over_limit is False
+    assert normal.integrated_lufs is not None
+    assert loud.integrated_lufs is not None
+    assert loud.integrated_lufs > normal.integrated_lufs
 
 
 # ---------- движение в хуке (OpenCV) ----------

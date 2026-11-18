@@ -158,5 +158,7 @@ def test_repo_pipeline_config_is_valid() -> None:
     config = load_pipeline_config(REPO_CONFIG_DIR)
 
     assert config.validation.review.max_duration_sec == 180
+    assert config.metrics.scene_threshold == 22.0
+    assert config.metrics.true_peak_limit_dbtp == -1.0
     assert config.extraction.frames_min <= config.extraction.frames_max
     assert config.timeouts.for_duration(10) > config.timeouts.base_sec

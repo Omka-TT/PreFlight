@@ -43,6 +43,12 @@ class AnalysisArtifacts(BaseModel):
 
 
 class CutMetrics(BaseModel):
+    """Склейки по детектору PySceneDetect. Это оценка, а не точное число.
+
+    Детектор пропускает склейки между похожими планами и может срабатывать на вспышках
+    и быстром движении (см. CLAUDE.md), поэтому темп в отчёте показывается как оценка.
+    """
+
     cut_count: int
     cut_times_sec: list[float]
     cuts_per_second: float
@@ -50,10 +56,18 @@ class CutMetrics(BaseModel):
 
 
 class AudioMetrics(BaseModel):
+    """Объективные метрики звука: громкость, пик, перегруз и паузы.
+
+    Качество звука на слух (глухо, шумно, пережато) здесь не оценивается: это делает
+    Gemini на этапе 4, а в отчёте такая оценка подписывается «по оценке ИИ».
+    """
+
     # None, если громкость измерить нельзя (например, дорожка целиком из тишины).
     integrated_lufs: float | None
     loudness_range_lu: float | None
     true_peak_dbtp: float | None
+    # Перегруз: истинный пик выше порога из config/pipeline.yaml. None, если пик не измерен.
+    true_peak_over_limit: bool | None
     silence_ratio: float
     silences: list[TimeRange]
 

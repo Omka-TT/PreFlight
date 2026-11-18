@@ -235,10 +235,14 @@ def measure_audio(source: Path, probe: VideoProbe, config: PipelineConfig) -> Au
     loudness = parse_loudnorm(output.stderr)
     silences = parse_silences(output.stderr, duration_sec=probe.duration_sec)
     silent_seconds = sum(item.end_sec - item.start_sec for item in silences)
+    true_peak = loudness.true_peak_dbtp
     return AudioMetrics(
         integrated_lufs=loudness.integrated_lufs,
         loudness_range_lu=loudness.loudness_range_lu,
-        true_peak_dbtp=loudness.true_peak_dbtp,
+        true_peak_dbtp=true_peak,
+        true_peak_over_limit=(
+            true_peak > metrics.true_peak_limit_dbtp if true_peak is not None else None
+        ),
         silence_ratio=round(min(silent_seconds / probe.duration_sec, 1.0), 4),
         silences=silences,
     )

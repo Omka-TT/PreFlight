@@ -16,12 +16,14 @@ def make_video(
     tone_sec: float | None = 3.0,
     fps: int = 30,
     moving: bool = False,
+    tone_gain_db: float = 0.0,
 ) -> Path:
     """Создаёт видео с известными свойствами.
 
     segments: одноцветные планы (цвет, длительность); между ними получаются склейки.
     tone_sec: сколько секунд от начала звучит тон, дальше тишина; None — без звука.
     moving: вместо цветных планов движущаяся тестовая картинка той же длительности.
+    tone_gain_db: усиление тона; тон по умолчанию звучит на −18 дБ от полной шкалы.
     """
     duration = sum(length for _color, length in segments)
     args: list[str] = [FFMPEG, "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
@@ -41,7 +43,8 @@ def make_video(
         args += ["-filter_complex", video_filter, "-map", "[v]", "-an"]
     else:
         args += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=44100:duration={tone_sec}"]
-        audio_filter = f"[{video_inputs}:a]apad=whole_dur={duration}[a]"
+        gain = f"volume={tone_gain_db}dB," if tone_gain_db else ""
+        audio_filter = f"[{video_inputs}:a]{gain}apad=whole_dur={duration}[a]"
         args += ["-filter_complex", f"{video_filter};{audio_filter}", "-map", "[v]", "-map", "[a]"]
         args += ["-c:a", "aac"]
 
