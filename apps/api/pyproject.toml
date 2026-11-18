@@ -22,6 +22,8 @@ dependencies = [
     # Именно opencv-python: его требует scenedetect. Вариант headless ставить рядом нельзя,
     # оба пакета содержат модуль cv2 и перезаписывают файлы друг друга.
     "opencv-python>=4.9",
+    # Официальный SDK Gemini: Interactions API и загрузка видео через Files API.
+    "google-genai>=2.3.0",
 ]
 
 [project.optional-dependencies]

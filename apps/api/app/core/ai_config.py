@@ -1,0 +1,69 @@
+"""Параметры внешних сервисов ИИ из config/ai.yaml."""
+
+import re
+from functools import lru_cache
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class TranscriptionConfig(_Strict):
+    endpoint: str = Field(min_length=1)
+    max_file_mb: float = Field(gt=0)
+    timeout_sec: float = Field(gt=0)
+    max_attempts: int = Field(ge=1, le=10)
+    backoff_sec: float = Field(ge=0)
+    max_retry_after_sec: float = Field(ge=0)
+
+
+class AiReviewConfig(_Strict):
+    max_video_sec: float = Field(gt=0)
+    fps: float = Field(gt=0, le=10)
+    temperature: float = Field(ge=0, le=2)
+    max_output_tokens: int = Field(ge=256)
+    max_attempts: int = Field(ge=1, le=5)
+    file_ready_timeout_sec: float = Field(gt=0)
+    request_timeout_sec: float = Field(gt=0)
+    backoff_sec: float = Field(ge=0)
+
+
+class CostConfig(_Strict):
+    whisper_usd_per_hour: float = Field(ge=0)
+    whisper_min_billed_sec: float = Field(ge=0)
+    gemini_input_usd_per_million: float = Field(ge=0)
+    gemini_output_usd_per_million: float = Field(ge=0)
+    gemini_tokens_per_frame_low: int = Field(ge=0)
+    gemini_audio_tokens_per_sec: int = Field(ge=0)
+    gemini_prompt_tokens_estimate: int = Field(ge=0)
+    gemini_output_tokens_estimate: int = Field(ge=0)
+
+
+class AiConfig(_Strict):
+    transcription: TranscriptionConfig
+    ai_review: AiReviewConfig
+    forbidden_phrases: tuple[str, ...] = Field(min_length=1)
+    cost: CostConfig
+
+    @field_validator("forbidden_phrases")
+    @classmethod
+    def _patterns_compile(cls, phrases: tuple[str, ...]) -> tuple[str, ...]:
+        for phrase in phrases:
+            re.compile(phrase)
+        return phrases
+
+
+def load_ai_config(config_dir: Path) -> AiConfig:
+    with (config_dir / "ai.yaml").open(encoding="utf-8") as file:
+        return AiConfig.model_validate(yaml.safe_load(file))
+
+
+@lru_cache
+def get_ai_config() -> AiConfig:
+    from app.core.config import get_settings
+
+    return load_ai_config(get_settings().config_dir)

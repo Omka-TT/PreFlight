@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     # Ключ service role / secret: только для бэкенда, даёт полный доступ к Storage.
     supabase_service_role_key: SecretStr | None = None
     storage_bucket: str = "videos"
+    # Распознавание речи (Groq) и оценка видео (Gemini). Названия моделей только из .env.
+    groq_api_key: SecretStr | None = None
+    whisper_model: str | None = None
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str | None = None
     # Строка подключения Session pooler (порт 5432).
     database_url: SecretStr | None = None
 
@@ -59,6 +64,22 @@ class Settings(BaseSettings):
     @property
     def supabase_jwks_url(self) -> str:
         return f"{self.supabase_issuer}/.well-known/jwks.json"
+
+    def require_secret(self, name: str) -> str:
+        """Значение секрета или понятная ошибка, если он не задан в .env."""
+        value = getattr(self, name)
+        if not isinstance(value, SecretStr) or not value.get_secret_value().strip():
+            raise ConfigurationError(f"Не задана переменная {name.upper()} в .env")
+        return value.get_secret_value().strip()
+
+    def require_model(self, name: str) -> str:
+        """Название модели из .env. Значений по умолчанию в коде нет намеренно."""
+        value = getattr(self, name)
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigurationError(
+                f"Не задана переменная {name.upper()} в .env (рекомендуемое значение — в README)"
+            )
+        return value.strip()
 
     @property
     def sqlalchemy_database_url(self) -> str:

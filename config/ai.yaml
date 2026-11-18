@@ -1,0 +1,57 @@
+# Внешние сервисы ИИ (этап 4): распознавание речи (Groq) и оценка видео (Gemini).
+# Названия моделей не здесь, а в .env: WHISPER_MODEL и GEMINI_MODEL.
+
+transcription:
+  endpoint: https://api.groq.com/openai/v1/audio/transcriptions
+  # Предел прямой загрузки файла у Groq (бесплатный уровень), МБ.
+  max_file_mb: 25
+  timeout_sec: 120
+  max_attempts: 3
+  backoff_sec: 1.0
+  # Пауза, если Groq попросил подождать (заголовок Retry-After), не больше этой.
+  max_retry_after_sec: 30
+
+ai_review:
+  # Длиннее этого видео в Gemini не отправляется (защита от расходов).
+  max_video_sec: 180
+  # Кадров в секунду, которые Gemini берёт из видео.
+  fps: 1.0
+  temperature: 0.2
+  max_output_tokens: 4096
+  # Сколько раз всего обратиться к модели: первый ответ + повторы при невалидном JSON
+  # или при обещаниях результата в тексте.
+  max_attempts: 3
+  file_ready_timeout_sec: 120
+  request_timeout_sec: 180
+  backoff_sec: 2.0
+
+# Формулировки, которые нельзя показывать пользователю: балл — диагностика, а не прогноз.
+# Регулярные выражения, без учёта регистра. Отрицания вроде «не гарантирует» допустимы.
+forbidden_phrases:
+  - '(?<!не )гарантир\w*'
+  - '(?<!не )залет\w*'
+  - 'станет вирусн\w*'
+  - 'миллион\w* просмотр\w*'
+  - 'точно (?:наберёт|наберет|соберёт|соберет|получит|выстрелит)'
+  - '(?<!не )выстрелит'
+  - 'обещаю'
+
+# Оценка стоимости прогона (до вызова платных API). Цены в долларах США.
+cost:
+  # Groq whisper-large-v3: $0.111 за час, минимум 10 секунд на запрос
+  # (console.groq.com/docs/speech-to-text, проверено 18.11.2026).
+  whisper_usd_per_hour: 0.111
+  whisper_min_billed_sec: 10
+  # Gemini 3.8 Flash, платный уровень, за 1 млн токенов. На официальной странице
+  # тарифов модель при проверке 18.11.2026 не нашлась; сторонние источники дают
+  # $0.75 / $3.75 до 31.12.2026 и $1.50 / $7.50 после. Берём верхние значения,
+  # чтобы оценка не была занижена. Сверить в Google AI Studio перед запуском.
+  gemini_input_usd_per_million: 1.50
+  gemini_output_usd_per_million: 7.50
+  # Токены видео при низком разрешении (ai.google.dev, «Video understanding»):
+  # около 66 на кадр и 32 на секунду звука.
+  gemini_tokens_per_frame_low: 66
+  gemini_audio_tokens_per_sec: 32
+  # Инструкция, рубрика, метрики и транскрипт.
+  gemini_prompt_tokens_estimate: 6000
+  gemini_output_tokens_estimate: 2500

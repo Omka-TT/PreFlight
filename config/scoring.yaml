@@ -1,0 +1,72 @@
+# Формула PreFlight-балла (раздел 6 брифа).
+# ВНИМАНИЕ: веса и кривые — экспертная прикидка, не откалиброваны по реальным
+# просмотрам. Калибровка — этап 7 (scripts/calibrate.py). Числа точности не выводить.
+version: scoring-2026-11-v1
+calibrated: false
+
+verdict:
+  high_from: 80
+  medium_from: 60
+
+# Итоговый балл = сумма подоценок с этими весами (сумма весов = 1).
+final_weights:
+  hook: 0.35
+  flow: 0.25
+  value: 0.25
+  trend: 0.15
+
+# Подоценки верхнего уровня = взвешенные критерии. format — измеряемая часть
+# (ориентация и длительность), отдельного критерия у неё нет.
+subscores:
+  hook: {hook: 1.0}
+  flow: {pace: 0.7, sound: 0.3}
+  value: {clarity: 0.6, cta: 0.4}
+  trend: {subtitles: 0.4, format: 0.35, sound: 0.25}
+
+# Каждый критерий = доля измеренной части + доля оценки ИИ.
+# Если измерить нечего (нет звука, нет речи), вес переходит к оценке ИИ.
+criteria:
+  hook: {measured_weight: 0.4}
+  pace: {measured_weight: 0.5}
+  sound: {measured_weight: 0.5}
+  subtitles: {measured_weight: 0.0}
+  clarity: {measured_weight: 0.0}
+  cta: {measured_weight: 0.0}
+
+# Кусочно-линейные кривые «значение метрики -> балл 0..100». Между точками —
+# линейная интерполяция, за краями — значение крайней точки.
+curves:
+  hook_motion: [[0.0, 30], [0.02, 60], [0.06, 90], [0.15, 100]]
+  hook_first_word_sec: [[0.0, 100], [1.0, 90], [2.0, 60], [3.0, 30]]
+  hook_loudness_delta_lu: [[-6.0, 30], [-2.0, 70], [0.0, 90], [2.0, 100]]
+  pace_cuts_per_second: [[0.0, 40], [0.15, 70], [0.3, 95], [0.6, 100], [1.2, 80]]
+  pace_words_per_minute: [[60, 40], [110, 80], [150, 100], [190, 95], [240, 60]]
+  pace_silence_ratio: [[0.0, 100], [0.1, 85], [0.25, 50], [0.5, 10]]
+  sound_integrated_lufs: [[-32, 20], [-24, 60], [-18, 90], [-14, 100], [-10, 85], [-6, 50]]
+  format_duration_sec: [[5, 40], [15, 100], [60, 100], [90, 85], [180, 60]]
+
+# Веса компонентов внутри измеренной части критерия.
+measured_components:
+  hook: {hook_motion: 0.4, hook_first_word_sec: 0.35, hook_loudness_delta_lu: 0.25}
+  pace: {pace_cuts_per_second: 0.4, pace_words_per_minute: 0.35, pace_silence_ratio: 0.25}
+  sound: {sound_integrated_lufs: 0.7, sound_peak: 0.3}
+
+format:
+  orientation_scores: {vertical: 100, square: 70, horizontal: 30}
+  orientation_weight: 0.6
+  duration_weight: 0.4
+
+sound:
+  # Балл компонента «пик»: без перегруза / с перегрузом.
+  peak_ok_score: 100
+  peak_over_limit_score: 30
+  # Измеренная часть звука, если звуковой дорожки нет совсем.
+  no_audio_score: 10
+
+advice:
+  min_items: 3
+  max_items: 5
+  # Критерии с баллом не ниже этого в советы не попадают, если хватает остальных.
+  skip_from_score: 85
+  # Громкость тише этого уровня — к совету по звуку добавляется измеренный факт.
+  quiet_below_lufs: -20

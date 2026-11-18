@@ -1,0 +1,388 @@
+"""PreFlight-балл: слой 3 из раздела 6 брифа.
+
+Измеренные метрики (слой 1) и оценки Gemini (слой 2) сводятся в шесть критериев,
+четыре подоценки и итог. Все веса и кривые — в config/scoring.yaml; они не откалиброваны.
+"""
+
+from typing import Literal
+
+from app.core.scoring_config import (
+    CRITERIA,
+    FORMAT_COMPONENT,
+    SUBSCORES,
+    CriterionKey,
+    CurveName,
+    ScoringConfig,
+    SubscoreKey,
+)
+from app.schemas.analysis import VideoAnalysis
+from app.schemas.review import (
+    AdviceItem,
+    AiCriterion,
+    AiReviewResult,
+    CriterionReport,
+    MeasuredValue,
+    ObservationReport,
+    ReviewReport,
+    SourceLabel,
+    SpeechMetrics,
+    SubscoreReport,
+    Usage,
+)
+
+Verdict = Literal["high", "medium", "low"]
+
+DISCLAIMER = "Диагностика на основе анализа видео. Не гарантирует результат"
+CALIBRATION_NOTE = "Не откалибровано: веса оценки пока не проверены на реальных просмотрах"
+AI_LABEL = "по оценке ИИ"
+ESTIMATE_LABEL = "оценка"
+
+CRITERION_TITLES: dict[CriterionKey, str] = {
+    "hook": "Хук",
+    "pace": "Темп",
+    "sound": "Звук",
+    "subtitles": "Субтитры",
+    "clarity": "Ясность темы",
+    "cta": "Призыв к действию",
+}
+SUBSCORE_TITLES: dict[SubscoreKey, str] = {
+    "hook": "Хук",
+    "flow": "Темп",
+    "value": "Ценность",
+    "trend": "Актуальность форматов",
+}
+VERDICT_TITLES: dict[Verdict, str] = {
+    "high": "Высокий потенциал",
+    "medium": "Средний потенциал",
+    "low": "Низкий потенциал",
+}
+SUBTITLE_VALUES = {"yes": "есть", "partial": "частично", "no": "нет"}
+
+
+def _clamp_score(value: float) -> int:
+    return max(0, min(100, round(value)))
+
+
+def _weighted(parts: dict[str, float | None], weights: dict[str, float]) -> float | None:
+    """Взвешенное среднее доступных частей; веса недоступных распределяются на остальные."""
+    available = {name: value for name, value in parts.items() if value is not None}
+    total_weight = sum(weights.get(name, 0.0) for name in available)
+    if not available or total_weight <= 0:
+        return None
+    return sum(value * weights.get(name, 0.0) for name, value in available.items()) / total_weight
+
+
+def measured_parts(
+    analysis: VideoAnalysis, speech: SpeechMetrics, config: ScoringConfig
+) -> dict[CriterionKey, float | None]:
+    """Измеренная часть каждого критерия (None — измерить нечего)."""
+    curves = config.curves
+    metrics = analysis.metrics
+    probe = analysis.probe
+
+    def curve(name: CurveName, value: float | None) -> float | None:
+        return curves[name](value) if value is not None else None
+
+    hook = metrics.hook
+    hook_parts = {
+        "hook_motion": curve("hook_motion", hook.motion_score if hook else None),
+        # Если речи нет совсем, время первого слова не учитывается.
+        "hook_first_word_sec": curve("hook_first_word_sec", speech.first_word_sec)
+        if speech.word_count
+        else None,
+        "hook_loudness_delta_lu": curve(
+            "hook_loudness_delta_lu", hook.loudness_delta_lu if hook else None
+        ),
+    }
+    pace_parts = {
+        "pace_cuts_per_second": curve(
+            "pace_cuts_per_second", metrics.cuts.cuts_per_second if metrics.cuts else None
+        ),
+        "pace_words_per_minute": curve("pace_words_per_minute", speech.words_per_minute),
+        "pace_silence_ratio": curve(
+            "pace_silence_ratio", metrics.audio.silence_ratio if metrics.audio else None
+        ),
+    }
+    sound_measured: float | None
+    if not probe.has_audio or metrics.audio is None:
+        sound_measured = config.sound.no_audio_score
+    else:
+        over = metrics.audio.true_peak_over_limit
+        sound_measured = _weighted(
+            {
+                "sound_integrated_lufs": curve(
+                    "sound_integrated_lufs", metrics.audio.integrated_lufs
+                ),
+                "sound_peak": None
+                if over is None
+                else (config.sound.peak_over_limit_score if over else config.sound.peak_ok_score),
+            },
+            config.measured_components["sound"],
+        )
+
+    return {
+        "hook": _weighted(hook_parts, config.measured_components["hook"]),
+        "pace": _weighted(pace_parts, config.measured_components["pace"]),
+        "sound": sound_measured,
+        "subtitles": None,
+        "clarity": None,
+        "cta": None,
+    }
+
+
+def format_score(analysis: VideoAnalysis, config: ScoringConfig) -> float:
+    fmt = config.format
+    orientation = fmt.orientation_scores.get(analysis.probe.orientation, 0.0)
+    duration = config.curves["format_duration_sec"](analysis.probe.duration_sec)
+    return fmt.orientation_weight * orientation + fmt.duration_weight * duration
+
+
+def _criterion(
+    key: CriterionKey,
+    ai: AiCriterion,
+    measured: float | None,
+    config: ScoringConfig,
+    duration_sec: float,
+) -> CriterionReport:
+    weight = config.criteria[key].measured_weight
+    if measured is None or weight == 0:
+        score = _clamp_score(ai.score)
+        source: SourceLabel = "по оценке ИИ"
+    else:
+        score = _clamp_score(weight * measured + (1 - weight) * ai.score)
+        source = "измерено + по оценке ИИ"
+
+    labels = [AI_LABEL]
+    if key == "pace":
+        # Склейки считает детектор с пропусками и ложными срабатываниями (см. CLAUDE.md).
+        labels.insert(0, ESTIMATE_LABEL)
+    evidence = ai.evidence_sec
+    if evidence is not None:
+        evidence = round(min(evidence, duration_sec), 1)
+
+    return CriterionReport(
+        key=key,
+        title=CRITERION_TITLES[key],
+        score=score,
+        source=source,
+        measured_score=_clamp_score(measured) if measured is not None and weight > 0 else None,
+        ai_score=_clamp_score(ai.score),
+        reason=ai.reason,
+        evidence_sec=evidence,
+        fix=ai.fix,
+        labels=labels,
+    )
+
+
+def _verdict(score: int, config: ScoringConfig) -> Verdict:
+    if score >= config.verdict.high_from:
+        return "high"
+    if score >= config.verdict.medium_from:
+        return "medium"
+    return "low"
+
+
+def _advice(
+    criteria: list[CriterionReport], analysis: VideoAnalysis, config: ScoringConfig
+) -> list[AdviceItem]:
+    """3-5 советов по убыванию эффекта: вклад критерия в итог × недобор до 100."""
+    ranked = sorted(
+        criteria,
+        key=lambda item: config.effective_weight(item.key) * (100 - item.score),
+        reverse=True,
+    )
+    rules = config.advice
+    weak = [item for item in ranked if item.score < rules.skip_from_score]
+    chosen = weak[: rules.max_items]
+    for item in ranked:
+        if len(chosen) >= rules.min_items:
+            break
+        if item not in chosen:
+            chosen.append(item)
+
+    audio = analysis.metrics.audio
+    advice: list[AdviceItem] = []
+    for item in chosen:
+        text = item.fix
+        if item.key == "sound" and audio is not None:
+            notes: list[str] = []
+            lufs = audio.integrated_lufs
+            if lufs is not None and lufs < rules.quiet_below_lufs:
+                notes.append(
+                    f"Измерено: громкость {lufs:.1f} LUFS — "
+                    "ролик тише, чем обычно звучат ролики в ленте."
+                )
+            if audio.true_peak_over_limit and audio.true_peak_dbtp is not None:
+                notes.append(
+                    f"Измерено: пик {audio.true_peak_dbtp:.1f} dBTP, "
+                    "при перекодировании возможны искажения."
+                )
+            if notes:
+                text = " ".join([*notes, text])
+        advice.append(
+            AdviceItem(
+                criterion=item.key,
+                title=item.title,
+                text=text,
+                evidence_sec=item.evidence_sec,
+                impact=round(config.effective_weight(item.key) * (100 - item.score), 2),
+            )
+        )
+    return advice
+
+
+def _observations(ai: AiReviewResult) -> list[ObservationReport]:
+    obs = ai.observations
+    audio = f"{obs.audio_quality_score} из 100"
+    if obs.audio_issues:
+        audio += ": " + "; ".join(obs.audio_issues)
+    cta = "нет"
+    if obs.cta_present:
+        cta = f"есть, на {obs.cta_sec:.0f} с" if obs.cta_sec is not None else "есть"
+    return [
+        ObservationReport(key="topic", title="Тема", value=obs.topic),
+        ObservationReport(
+            key="burned_subtitles",
+            title="Субтитры в кадре",
+            value=SUBTITLE_VALUES[obs.burned_subtitles],
+        ),
+        ObservationReport(
+            key="face_in_first_3s",
+            title="Лицо в первые 3 секунды",
+            value="да" if obs.face_in_first_3s else "нет",
+        ),
+        ObservationReport(key="audio_quality", title="Качество звука на слух", value=audio),
+        ObservationReport(key="cta", title="Призыв к действию", value=cta),
+    ]
+
+
+def _measured_values(analysis: VideoAnalysis, speech: SpeechMetrics) -> list[MeasuredValue]:
+    probe = analysis.probe
+    metrics = analysis.metrics
+    values = [
+        MeasuredValue(key="duration", title="Длительность", value=f"{probe.duration_sec:.1f} с"),
+        MeasuredValue(
+            key="resolution",
+            title="Кадр",
+            value=f"{probe.width}×{probe.height}, {probe.orientation}",
+        ),
+    ]
+    if metrics.cuts is not None:
+        values += [
+            MeasuredValue(
+                key="cuts",
+                title="Склейки",
+                value=f"около {metrics.cuts.cut_count}",
+                label=ESTIMATE_LABEL,
+            ),
+            MeasuredValue(
+                key="avg_shot",
+                title="Средняя длина плана",
+                value=f"около {metrics.cuts.avg_shot_length_sec:.1f} с",
+                label=ESTIMATE_LABEL,
+            ),
+        ]
+    audio = metrics.audio
+    if audio is not None:
+        if audio.integrated_lufs is not None:
+            values.append(
+                MeasuredValue(
+                    key="loudness", title="Громкость", value=f"{audio.integrated_lufs:.1f} LUFS"
+                )
+            )
+        if audio.loudness_range_lu is not None:
+            values.append(
+                MeasuredValue(
+                    key="loudness_range",
+                    title="Разброс громкости",
+                    value=f"{audio.loudness_range_lu:.1f} LU",
+                )
+            )
+        if audio.true_peak_dbtp is not None:
+            values.append(
+                MeasuredValue(
+                    key="true_peak", title="Истинный пик", value=f"{audio.true_peak_dbtp:.1f} dBTP"
+                )
+            )
+        if audio.true_peak_over_limit is not None:
+            values.append(
+                MeasuredValue(
+                    key="overload",
+                    title="Перегруз",
+                    value="есть" if audio.true_peak_over_limit else "нет",
+                )
+            )
+        values.append(
+            MeasuredValue(
+                key="silence", title="Доля тишины", value=f"{audio.silence_ratio * 100:.0f}%"
+            )
+        )
+    else:
+        values.append(MeasuredValue(key="audio", title="Звуковая дорожка", value="нет"))
+    if speech.word_count:
+        if speech.words_per_minute is not None:
+            values.append(
+                MeasuredValue(
+                    key="wpm",
+                    title="Скорость речи",
+                    value=f"{speech.words_per_minute:.0f} слов/мин",
+                )
+            )
+        if speech.first_word_sec is not None:
+            values.append(
+                MeasuredValue(
+                    key="first_word",
+                    title="Первое слово",
+                    value=f"на {speech.first_word_sec:.1f} с",
+                )
+            )
+    return values
+
+
+def build_report(
+    analysis: VideoAnalysis,
+    speech: SpeechMetrics,
+    ai: AiReviewResult,
+    config: ScoringConfig,
+    *,
+    model_versions: dict[str, str],
+    usage: Usage | None = None,
+) -> ReviewReport:
+    measured = measured_parts(analysis, speech, config)
+    duration = analysis.probe.duration_sec
+    criteria = [
+        _criterion(key, getattr(ai.criteria, key), measured[key], config, duration)
+        for key in CRITERIA
+    ]
+    by_key: dict[str, float] = {item.key: float(item.score) for item in criteria}
+    by_key[FORMAT_COMPONENT] = format_score(analysis, config)
+
+    subscores = [
+        SubscoreReport(
+            key=key,
+            title=SUBSCORE_TITLES[key],
+            score=_clamp_score(
+                sum(weight * by_key[name] for name, weight in config.subscores[key].items())
+            ),
+            note="приблизительная оценка" if key == "trend" else None,
+        )
+        for key in SUBSCORES
+    ]
+    total = _clamp_score(sum(config.final_weights[item.key] * item.score for item in subscores))
+    verdict = _verdict(total, config)
+
+    return ReviewReport(
+        score=total,
+        verdict=verdict,
+        verdict_title=VERDICT_TITLES[verdict],
+        disclaimer=DISCLAIMER,
+        calibrated=config.calibrated,
+        calibration_note=None if config.calibrated else CALIBRATION_NOTE,
+        subscores=subscores,
+        criteria=criteria,
+        advice=_advice(criteria, analysis, config),
+        observations=_observations(ai),
+        measured=_measured_values(analysis, speech),
+        model_versions=model_versions,
+        usage=usage,
+    )

@@ -1,0 +1,168 @@
+"""Полная проверка готового видео (режим A): пайплайн → речь → Gemini → балл → отчёт.
+
+Работает с локальным файлом и временным каталогом. Запись в БД, кеш и очередь — этап 5.
+Видео и аудио не копируются за пределы workdir и не пишутся в лог.
+"""
+
+import logging
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from app.core.ai_config import AiConfig
+from app.core.pipeline_config import PipelineConfig
+from app.core.scoring_config import ScoringConfig
+from app.schemas.review import CostEstimate, ReviewReport, Transcript, Usage
+from app.services.ai_prompts import RUBRIC_VERSION
+from app.services.ai_review import VideoModel, review_with_ai
+from app.services.scoring import build_report
+from app.services.transcription import Transcriber, speech_metrics
+from app.services.video_pipeline import VideoValidationError, analyze_video, probe_video
+
+logger = logging.getLogger(__name__)
+
+MIME_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime"}
+
+
+class ReviewCancelled(Exception):
+    """Пользователь отказался от прогона после оценки стоимости."""
+
+
+@dataclass(frozen=True)
+class ReviewDeps:
+    transcriber: Transcriber
+    whisper_model: str
+    video_model: VideoModel
+
+
+def estimate_cost(duration_sec: float, config: AiConfig) -> CostEstimate:
+    """Оценка стоимости до вызова платных API (цены и токены — из config/ai.yaml)."""
+    cost = config.cost
+    billed = max(duration_sec, cost.whisper_min_billed_sec)
+    whisper_usd = billed / 3600 * cost.whisper_usd_per_hour
+
+    frames = math.ceil(duration_sec * config.ai_review.fps)
+    video_tokens = frames * cost.gemini_tokens_per_frame_low
+    audio_tokens = math.ceil(duration_sec * cost.gemini_audio_tokens_per_sec)
+    # Один запрос; при повторах (невалидный ответ, обещания) расход растёт кратно.
+    input_tokens = video_tokens + audio_tokens + cost.gemini_prompt_tokens_estimate
+    output_tokens = cost.gemini_output_tokens_estimate
+    gemini_usd = (
+        input_tokens * cost.gemini_input_usd_per_million
+        + output_tokens * cost.gemini_output_usd_per_million
+    ) / 1_000_000
+    return CostEstimate(
+        duration_sec=round(duration_sec, 2),
+        whisper_billed_sec=round(billed, 2),
+        whisper_usd=round(whisper_usd, 5),
+        gemini_input_tokens=input_tokens,
+        gemini_output_tokens=output_tokens,
+        gemini_usd=round(gemini_usd, 5),
+        total_usd=round(whisper_usd + gemini_usd, 5),
+    )
+
+
+def _actual_cost(
+    audio_sec: float, input_tokens: int | None, output_tokens: int | None, config: AiConfig
+) -> float:
+    cost = config.cost
+    whisper = (
+        max(audio_sec, cost.whisper_min_billed_sec) / 3600 * cost.whisper_usd_per_hour
+        if audio_sec > 0
+        else 0.0
+    )
+    gemini = (
+        (input_tokens or 0) * cost.gemini_input_usd_per_million
+        + (output_tokens or 0) * cost.gemini_output_usd_per_million
+    ) / 1_000_000
+    return round(whisper + gemini, 5)
+
+
+def run_review(
+    source: Path,
+    workdir: Path,
+    *,
+    deps: ReviewDeps,
+    pipeline_config: PipelineConfig,
+    ai_config: AiConfig,
+    scoring_config: ScoringConfig,
+    language: str | None = None,
+    confirm: Callable[[CostEstimate], bool] | None = None,
+) -> ReviewReport:
+    """Проверяет ролик. confirm вызывается до первого платного запроса."""
+    mime_type = MIME_TYPES.get(source.suffix.lower())
+    if mime_type is None:
+        raise VideoValidationError(
+            "unsupported_format", "Поддерживаются только видео в форматах MP4 и MOV"
+        )
+
+    probe = probe_video(source, pipeline_config)
+    limit = ai_config.ai_review.max_video_sec
+    if probe.duration_sec > limit:
+        raise VideoValidationError(
+            "too_long",
+            f"Видео длиннее {limit / 60:g} мин на оценку не отправляется "
+            f"(сейчас {probe.duration_sec:.0f} с)",
+        )
+
+    estimate = estimate_cost(probe.duration_sec, ai_config)
+    if confirm is not None and not confirm(estimate):
+        raise ReviewCancelled
+
+    analysis = analyze_video(source, "review", workdir, pipeline_config)
+
+    transcript: Transcript | None = None
+    audio_sec = 0.0
+    if analysis.artifacts.audio_path is not None:
+        transcript = deps.transcriber.transcribe(analysis.artifacts.audio_path, language)
+        audio_sec = analysis.probe.duration_sec
+        logger.info(
+            "Речь распознана",
+            extra={"words": len(transcript.words), "language": transcript.language},
+        )
+
+    speech = speech_metrics(
+        transcript, analysis.probe.duration_sec, pipeline_config.extraction.hook_seconds
+    )
+    outcome = review_with_ai(
+        source,
+        analysis,
+        transcript,
+        speech,
+        video_model=deps.video_model,
+        config=ai_config,
+        language=language,
+        mime_type=mime_type,
+    )
+    logger.info(
+        "Оценка ИИ получена",
+        extra={
+            "calls": outcome.calls,
+            "sanitized": outcome.sanitized_texts,
+            "rejections": len(outcome.rejections),
+        },
+    )
+
+    usage = Usage(
+        audio_sec=round(audio_sec, 2),
+        whisper_billed_sec=round(max(audio_sec, ai_config.cost.whisper_min_billed_sec), 2)
+        if audio_sec
+        else 0.0,
+        gemini_calls=outcome.calls,
+        gemini_input_tokens=outcome.input_tokens,
+        gemini_output_tokens=outcome.output_tokens,
+        estimated_cost_usd=_actual_cost(
+            audio_sec, outcome.input_tokens, outcome.output_tokens, ai_config
+        ),
+    )
+    versions = {
+        "rubric": RUBRIC_VERSION,
+        "scoring": scoring_config.version,
+        "whisper_model": deps.whisper_model,
+        "gemini_model": outcome.model_version,
+        **analysis.tool_versions,
+    }
+    return build_report(
+        analysis, speech, outcome.result, scoring_config, model_versions=versions, usage=usage
+    )
