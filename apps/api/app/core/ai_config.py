@@ -3,6 +3,7 @@
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -24,7 +25,8 @@ class TranscriptionConfig(_Strict):
 class AiReviewConfig(_Strict):
     max_video_sec: float = Field(gt=0)
     fps: float = Field(gt=0, le=10)
-    temperature: float = Field(ge=0, le=2)
+    seed: int
+    thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"]
     max_output_tokens: int = Field(ge=256)
     max_attempts: int = Field(ge=1, le=5)
     file_ready_timeout_sec: float = Field(gt=0)
