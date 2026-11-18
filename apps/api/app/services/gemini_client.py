@@ -16,6 +16,7 @@ import logging
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -231,9 +232,9 @@ class GeminiVideoModel:
                     SERVICE, "Gemini слишком долго обрабатывает видео", retryable=True
                 )
             self._sleep(POLL_INTERVAL_SEC)
-            name = getattr(current, "name", None)
             current = self.call_with_retries(
-                lambda name=name: self.client.files.get(name=name), action="проверка видео"
+                partial(self.client.files.get, name=getattr(current, "name", None)),
+                action="проверка видео",
             )
 
     def _delete_quietly(self, name: str) -> None:
