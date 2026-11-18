@@ -145,6 +145,7 @@ def run_review(
     )
 
     usage = Usage(
+        gemini_model=outcome.model_version,
         audio_sec=round(audio_sec, 2),
         whisper_billed_sec=round(max(audio_sec, ai_config.cost.whisper_min_billed_sec), 2)
         if audio_sec
@@ -160,7 +161,10 @@ def run_review(
         "rubric": RUBRIC_VERSION,
         "scoring": scoring_config.version,
         "whisper_model": deps.whisper_model,
+        # Модель, которая реально ответила, и основная из .env (различаются, если
+        # основная была перегружена и ответила запасная).
         "gemini_model": outcome.model_version,
+        "gemini_primary_model": deps.video_model.model,
         **analysis.tool_versions,
     }
     return build_report(

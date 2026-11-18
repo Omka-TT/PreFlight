@@ -113,6 +113,8 @@ class CostEstimate(BaseModel):
 
 
 class Usage(BaseModel):
+    # Модель Gemini, которая реально ответила (может быть запасной).
+    gemini_model: str
     audio_sec: float
     whisper_billed_sec: float
     gemini_calls: int

@@ -5,8 +5,10 @@
 
 Видео пользователей не используется: скрипт создаёт синтетический ролик на 3 секунды
 (цветные кадры и тон) во временном каталоге и удаляет его, а файл в Google — после проверки.
-Каждый шаг — отдельный маленький запрос; печатается код HTTP, статус и текст ошибки Google.
-Ключ и содержимое запросов не печатаются. Ориентировочная стоимость всех шагов — меньше $0.01.
+Каждый шаг — отдельный маленький запрос без повторов; печатается код HTTP, статус и текст
+ошибки Google. Каждый запрос ограничен по времени (request_timeout_sec в config/ai.yaml),
+ожидание обработки файла — file_ready_timeout_sec. Ctrl+C прерывает проверку, загруженный
+файл при этом удаляется. Ключ и содержимое запросов не печатаются. Стоимость — меньше $0.01.
 """
 
 import argparse
@@ -28,6 +30,7 @@ from app.services.external import ExternalServiceError  # noqa: E402
 from app.services.ffmpeg_tools import FFMPEG, PipelineError, run_tool  # noqa: E402
 from app.services.gemini_client import (  # noqa: E402
     GeminiVideoModel,
+    _is_timeout,
     build_interaction_request,
     google_error_details,
 )
@@ -82,6 +85,16 @@ def make_clip(path: Path) -> None:
     )
 
 
+def _report_undeleted(gemini: GeminiVideoModel) -> None:
+    if gemini.uploaded_files and not gemini.undeleted_files:
+        print("  Загруженный файл удалён из Gemini.")
+    for name in gemini.undeleted_files:
+        print(
+            f"  Внимание: не удалось удалить файл {name} из Gemini. Google удаляет такие "
+            "файлы сам через 48 часов."
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Диагностика запроса к Gemini")
     parser.add_argument("--yes", action="store_true", help="не спрашивать подтверждение")
@@ -98,14 +111,22 @@ def main() -> int:
     except ConfigurationError as exc:
         print(f"Сбой: {exc}")
         return 1
+    fallbacks = settings.gemini_fallback_model_list
 
-    print(f"Модель из .env: {model_name}")
-    print("Будет до 9 маленьких запросов к Gemini (синтетический ролик 3 с), меньше $0.01.")
+    print(f"Модель из .env: {model_name}; запасные: {', '.join(fallbacks) or 'не заданы'}")
+    print(
+        f"Версия API: {ai_config.api_version}; "
+        f"таймаут запроса {ai_config.request_timeout_sec:.0f} с, "
+        f"ожидания файла {ai_config.file_ready_timeout_sec:.0f} с"
+    )
+    print("Будет до 12 маленьких запросов к Gemini (синтетический ролик 3 с), меньше $0.01.")
     if not args.yes and input("Продолжить? [y/N]: ").strip().lower() not in {"y", "yes", "д", "да"}:
         print("Отменено.")
         return 3
 
-    gemini = GeminiVideoModel(api_key=api_key, model=model_name, config=ai_config)
+    gemini = GeminiVideoModel(
+        api_key=api_key, model=model_name, fallback_models=fallbacks, config=ai_config
+    )
     client = gemini.client
     results: list[tuple[str, str]] = []
 
@@ -114,10 +135,13 @@ def main() -> int:
             interaction = call()
         except Exception as exc:  # нужен любой отказ SDK, чтобы показать ответ Google
             info = google_error_details(exc)
-            verdict = (
-                f"ОШИБКА: HTTP {info.get('http_status')}, {info.get('status')}: "
-                f"{info.get('message')}"
-            )
+            if info.get("http_status") is None and _is_timeout(exc):
+                verdict = f"ТАЙМАУТ: нет ответа за {ai_config.request_timeout_sec:.0f} с"
+            else:
+                verdict = (
+                    f"ОШИБКА: HTTP {info.get('http_status')}, {info.get('status')}: "
+                    f"{info.get('message')}"
+                )
             print(f"  {title}\n    {verdict}")
             results.append((title, verdict))
             return False
@@ -132,6 +156,11 @@ def main() -> int:
 
     print("\nШаги без видео:")
     step("1. Только текст (ключ, модель, доступ)", lambda: create(model=model_name, input=PROMPT))
+    for index, fallback in enumerate(fallbacks, start=1):
+        step(
+            f"1.{index}. Только текст, запасная модель {fallback}",
+            lambda fallback=fallback: create(model=fallback, input=PROMPT),
+        )
     step(
         "2. + generation_config (max_output_tokens, seed, thinking_level)",
         lambda: create(
@@ -203,11 +232,25 @@ def main() -> int:
                 step("8. + processing static fps", lambda: create(**fps))
 
                 step("9. Полный запрос, как в боевом клиенте", lambda: create(**full))
+
+                def with_fallback() -> Any:
+                    reply = session.generate(
+                        system_instruction="Ты проверяешь доступ к API.", prompt=PROMPT
+                    )
+                    print(f"    ответила модель: {reply.model_version}")
+                    return type("Done", (), {"status": "completed"})()
+
+                step("10. Полный запрос с повторами и запасными моделями", with_fallback)
+    except KeyboardInterrupt:
+        print("\nПрервано (Ctrl+C).")
+        _report_undeleted(gemini)
+        return 130
     except ExternalServiceError as exc:
         print(f"  Видео: {exc.describe()}")
         results.append(("Видео", exc.describe()))
     except PipelineError as exc:
         print(f"  Не удалось создать тестовый ролик: {exc}")
+    _report_undeleted(gemini)
 
     print("\nИтог:")
     for title, verdict in results:

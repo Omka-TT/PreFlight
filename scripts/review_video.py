@@ -77,6 +77,16 @@ def main() -> int:
 
     try:
         deps = build_deps(ai_config)
+    except ConfigurationError as exc:
+        print(f"Сбой: {exc}", file=sys.stderr)
+        return 1
+    video_model = deps.video_model
+    print(
+        f"Модели Gemini по порядку: {', '.join(getattr(video_model, 'models', []))}",
+        file=sys.stderr,
+    )
+
+    try:
         with tempfile.TemporaryDirectory(prefix="preflight-review-") as workdir:
             report = run_review(
                 args.video.resolve(),
@@ -88,6 +98,10 @@ def main() -> int:
                 language=language,
                 confirm=confirm,
             )
+    except KeyboardInterrupt:
+        print("Прервано (Ctrl+C).", file=sys.stderr)
+        _report_undeleted(video_model)
+        return 130
     except ReviewCancelled:
         print("Отменено: платные сервисы не вызывались.", file=sys.stderr)
         return 3
@@ -97,17 +111,23 @@ def main() -> int:
     except ExternalServiceError as exc:
         # Код HTTP, статус и текст ошибки сервиса; ключа и содержимого запроса здесь нет.
         print(f"Сбой {exc.service}: {exc.describe()}", file=sys.stderr)
+        _report_undeleted(video_model)
         return 1
     except (ConfigurationError, PipelineError) as exc:
         print(f"Сбой: {exc}", file=sys.stderr)
         return 1
 
+    _report_undeleted(video_model)
     text = report.model_dump_json(indent=2)
     if args.out is not None:
         args.out.write_text(text + "\n", encoding="utf-8")
         print(f"Отчёт сохранён: {args.out}", file=sys.stderr)
     print(text)
     if report.usage is not None:
+        primary = report.model_versions.get("gemini_primary_model")
+        answered = report.usage.gemini_model
+        note = f" (запасная, основная {primary} была недоступна)" if answered != primary else ""
+        print(f"Ответила модель: {answered}{note}", file=sys.stderr)
         print(
             f"Фактический расход: Gemini {report.usage.gemini_calls} запрос(ов), "
             f"{report.usage.gemini_input_tokens} / {report.usage.gemini_output_tokens} токенов, "
@@ -115,6 +135,15 @@ def main() -> int:
             file=sys.stderr,
         )
     return 0
+
+
+def _report_undeleted(video_model: object) -> None:
+    for name in getattr(video_model, "undeleted_files", []):
+        print(
+            f"Внимание: не удалось удалить файл {name} из Gemini. Google удаляет такие файлы "
+            "сам через 48 часов; удалить раньше можно повторным запуском или в Google AI Studio.",
+            file=sys.stderr,
+        )
 
 
 def build_deps(ai_config: AiConfig) -> ReviewDeps:
@@ -133,6 +162,7 @@ def build_deps(ai_config: AiConfig) -> ReviewDeps:
     video_model = GeminiVideoModel(
         api_key=settings.require_secret("gemini_api_key"),
         model=settings.require_model("gemini_model"),
+        fallback_models=settings.gemini_fallback_model_list,
         config=ai_config.ai_review,
     )
     return ReviewDeps(transcriber=transcriber, whisper_model=whisper_model, video_model=video_model)

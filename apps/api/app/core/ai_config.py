@@ -23,14 +23,18 @@ class TranscriptionConfig(_Strict):
 
 
 class AiReviewConfig(_Strict):
+    api_version: str = Field(min_length=1)
     max_video_sec: float = Field(gt=0)
     fps: float = Field(gt=0, le=10)
     seed: int
     thinking_level: Literal["minimal", "low", "medium", "high", "xhigh"]
     max_output_tokens: int = Field(ge=256)
     max_attempts: int = Field(ge=1, le=5)
-    file_ready_timeout_sec: float = Field(gt=0)
     request_timeout_sec: float = Field(gt=0)
+    file_ready_timeout_sec: float = Field(gt=0)
+    retry_delays_sec: tuple[float, ...] = Field(max_length=10)
+    model_time_budget_sec: float = Field(gt=0)
+    total_time_budget_sec: float = Field(gt=0)
     backoff_sec: float = Field(ge=0)
 
 

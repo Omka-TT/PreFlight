@@ -1,5 +1,6 @@
-"""Клиент Gemini с подменным SDK: формат запроса, ожидание файла, удаление, ошибки."""
+"""Клиент Gemini с подменным SDK: формат запроса, повторы, запасные модели, удаление файла."""
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,15 +10,20 @@ import pytest
 
 from app.core.ai_config import AiReviewConfig, load_ai_config
 from app.services.external import ExternalServiceError
-from app.services.gemini_client import GeminiVideoModel, google_error_details
+from app.services.gemini_client import GeminiVideoModel, google_error_details, make_sdk_client
 
 REPO_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 
 
 class SdkError(Exception):
-    def __init__(self, status_code: int) -> None:
+    def __init__(self, status_code: int, status: str = "", message: str = "") -> None:
         super().__init__(f"HTTP {status_code}")
         self.status_code = status_code
+        self.body = {"error": {"code": status_code, "status": status, "message": message}}
+
+
+class SdkTimeout(Exception):
+    """Как APITimeoutError в SDK: без кода HTTP, «Timeout» в имени класса."""
 
 
 @dataclass
@@ -26,6 +32,7 @@ class FakeFiles:
     deleted: list[str] = field(default_factory=list)
     uploads: list[dict[str, Any]] = field(default_factory=list)
     fail_upload: list[Exception] = field(default_factory=list)
+    fail_delete: BaseException | None = None
 
     def upload(self, *, file: str, config: dict[str, Any]) -> Any:
         if self.fail_upload:
@@ -43,6 +50,8 @@ class FakeFiles:
         )
 
     def delete(self, *, name: str) -> None:
+        if self.fail_delete is not None:
+            raise self.fail_delete
         self.deleted.append(name)
 
 
@@ -54,20 +63,35 @@ class FakeInteractions:
     def create(self, **kwargs: Any) -> Any:
         self.requests.append(kwargs)
         item = self.results.pop(0)
-        if isinstance(item, Exception):
+        if isinstance(item, BaseException):
             raise item
         return item
 
 
-def interaction(text: str = '{"ok": true}', status: str = "completed") -> Any:
+def interaction(
+    text: str = '{"ok": true}', status: str = "completed", model: str | None = None
+) -> Any:
     return SimpleNamespace(
         status=status,
         output_text=text,
-        model="gemini-3.8-flash",
+        model=model,
         usage=SimpleNamespace(
             total_input_tokens=1200, total_output_tokens=300, total_thought_tokens=50
         ),
     )
+
+
+@dataclass
+class Clock:
+    now: float = 0.0
+    sleeps: list[float] = field(default_factory=list)
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
 
 
 @pytest.fixture(scope="module")
@@ -75,22 +99,37 @@ def config() -> AiReviewConfig:
     return load_ai_config(REPO_CONFIG_DIR).ai_review
 
 
-def _model(config: AiReviewConfig, files: FakeFiles, calls: FakeInteractions) -> GeminiVideoModel:
-    client = SimpleNamespace(files=files, interactions=calls)
-    clock = iter(float(i) for i in range(1000))
+def _model(
+    config: AiReviewConfig,
+    files: FakeFiles,
+    calls: FakeInteractions,
+    *,
+    fallbacks: tuple[str, ...] = (),
+    clock: Clock | None = None,
+) -> GeminiVideoModel:
+    clock = clock or Clock()
     return GeminiVideoModel(
         api_key="k",
         model="gemini-3.8-flash",
+        fallback_models=fallbacks,
         config=config,
-        client=client,
-        sleep=lambda _s: None,
-        clock=lambda: next(clock),
+        client=SimpleNamespace(files=files, interactions=calls),
+        sleep=clock.sleep,
+        clock=clock.time,
     )
+
+
+def _generate(model: GeminiVideoModel, *, times: int = 1) -> list[Any]:
+    with model.open_video(Path("c.mp4"), "video/mp4", response_schema={}) as session:
+        return [session.generate(system_instruction="s", prompt="p") for _ in range(times)]
+
+
+# ---------- формат запроса ----------
 
 
 def test_request_uses_low_resolution_strict_json_and_no_storage(config: AiReviewConfig) -> None:
     files = FakeFiles(states=["PROCESSING", "PROCESSING", "ACTIVE"])
-    calls = FakeInteractions([interaction()])
+    calls = FakeInteractions([interaction(model="gemini-3.8-flash")])
     model = _model(config, files, calls)
 
     with model.open_video(
@@ -112,8 +151,8 @@ def test_request_uses_low_resolution_strict_json_and_no_storage(config: AiReview
     assert request["response_format"]["schema_"] == {"type": "object"}
     assert request["response_mime_type"] == "application/json"
     assert request["store"] is False
+    assert request["timeout"] <= config.request_timeout_sec
     assert "temperature" not in request["generation_config"]
-    assert request["generation_config"]["thinking_level"] == config.thinking_level
     assert files.uploads == [{"file": "clip.mov", "mime_type": "video/quicktime"}]
     assert files.deleted == ["files/abc"]
     assert reply.input_tokens == 1200
@@ -121,90 +160,242 @@ def test_request_uses_low_resolution_strict_json_and_no_storage(config: AiReview
     assert reply.model_version == "gemini-3.8-flash"
 
 
-def test_file_is_deleted_when_generation_fails(config: AiReviewConfig) -> None:
+def test_sdk_client_uses_v1beta_without_internal_retries(config: AiReviewConfig) -> None:
+    pytest.importorskip("google.genai")
+
+    client = make_sdk_client("test-key-not-real", config)
+
+    assert config.api_version == "v1beta"
+    sdk_config = client.interactions.sdk_configuration
+    assert sdk_config.globals.api_version == "v1beta"
+    assert sdk_config.retry_config.max_retries == 0
+    assert sdk_config.timeout_ms == int(config.request_timeout_sec * 1000)
+
+
+def test_real_sdk_sends_request_to_v1beta_once(config: AiReviewConfig) -> None:
+    """Настоящий SDK с подменённым транспортом: адрес, тело запроса, ни одного повтора."""
+    httpx2 = pytest.importorskip("httpx2")
+    from google import genai
+    from google.genai import types
+
+    seen: list[Any] = []
+
+    def handle(request: Any) -> Any:
+        seen.append(request)
+        return httpx2.Response(
+            503, json={"error": {"code": 503, "status": "UNAVAILABLE", "message": "high demand"}}
+        )
+
+    client = genai.Client(
+        api_key="test-key-not-real",
+        http_options=types.HttpOptions(
+            api_version=config.api_version,
+            timeout=5000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+            httpx_client=httpx2.Client(transport=httpx2.MockTransport(handle)),
+        ),
+    )
+    clock = Clock()
+    model = GeminiVideoModel(
+        api_key="k",
+        model="gemini-3.8-flash",
+        config=config,
+        client=SimpleNamespace(
+            files=FakeFiles(states=["ACTIVE"]), interactions=client.interactions
+        ),
+        sleep=clock.sleep,
+        clock=clock.time,
+    )
+
+    with pytest.raises(ExternalServiceError) as error:
+        _generate(model)
+
+    attempts = len(config.retry_delays_sec) + 1
+    assert len(seen) == attempts
+    assert str(seen[0].url) == "https://generativelanguage.googleapis.com/v1beta/interactions"
+    body = json.loads(seen[0].content)
+    assert body["response_mime_type"] == "application/json"
+    assert body["response_format"]["schema"] == {}
+    # SDK заворачивает список частей в шаг user_input.
+    video = body["input"][0]["content"][0]
+    assert video["type"] == "video"
+    assert video["resolution"] == "low"
+    assert video["processing"] == {"type": "static", "fps": config.fps}
+    assert body["store"] is False
+    assert error.value.details["status"] == "UNAVAILABLE"
+    assert clock.sleeps == list(config.retry_delays_sec)
+
+
+# ---------- повторы и запасные модели ----------
+
+
+def test_overload_is_retried_with_configured_delays(config: AiReviewConfig) -> None:
+    clock = Clock()
+    calls = FakeInteractions(
+        [SdkError(503, "UNAVAILABLE"), SdkError(429, "RESOURCE_EXHAUSTED"), interaction()]
+    )
+    model = _model(config, FakeFiles(states=["ACTIVE"]), calls, clock=clock)
+
+    _generate(model)
+
+    assert len(calls.requests) == 3
+    assert clock.sleeps == list(config.retry_delays_sec[:2])
+
+
+def test_fallback_model_answers_when_primary_is_overloaded(config: AiReviewConfig) -> None:
+    overloaded = [SdkError(503, "UNAVAILABLE")] * (len(config.retry_delays_sec) + 1)
+    calls = FakeInteractions([*overloaded, interaction(), interaction()])
+    model = _model(
+        config,
+        FakeFiles(states=["ACTIVE"]),
+        calls,
+        fallbacks=("gemini-3.6-flash", "gemini-3.5-flash-lite"),
+    )
+
+    first, second = _generate(model, times=2)
+
+    used = [request["model"] for request in calls.requests]
+    assert used[: len(overloaded)] == ["gemini-3.8-flash"] * len(overloaded)
+    assert used[len(overloaded)] == "gemini-3.6-flash"
+    # Следующий запрос сразу идёт в модель, которая ответила.
+    assert used[-1] == "gemini-3.6-flash"
+    assert first.model_version == "gemini-3.6-flash"
+    assert second.model_version == "gemini-3.6-flash"
+
+
+def test_all_models_overloaded_gives_clear_error(config: AiReviewConfig) -> None:
+    attempts = len(config.retry_delays_sec) + 1
+    calls = FakeInteractions([SdkError(503, "UNAVAILABLE", "high demand")] * (attempts * 2))
     files = FakeFiles(states=["ACTIVE"])
-    calls = FakeInteractions([SdkError(400)])
-    model = _model(config, files, calls)
+    model = _model(config, files, calls, fallbacks=("gemini-3.6-flash",))
 
-    with (
-        pytest.raises(ExternalServiceError) as error,
-        model.open_video(Path("c.mp4"), "video/mp4", response_schema={}) as session,
-    ):
-        session.generate(system_instruction="s", prompt="p")
+    with pytest.raises(ExternalServiceError) as error:
+        _generate(model)
 
-    assert error.value.retryable is False
+    assert "gemini-3.8-flash, gemini-3.6-flash" in error.value.message
+    assert error.value.details["status"] == "UNAVAILABLE"
     assert files.deleted == ["files/abc"]
 
 
-def test_server_errors_are_retried(config: AiReviewConfig) -> None:
+def test_bad_request_does_not_switch_models(config: AiReviewConfig) -> None:
+    calls = FakeInteractions([SdkError(400, "INVALID_ARGUMENT", "bad field")])
+    model = _model(config, FakeFiles(states=["ACTIVE"]), calls, fallbacks=("gemini-3.6-flash",))
+
+    with pytest.raises(ExternalServiceError) as error:
+        _generate(model)
+
+    assert len(calls.requests) == 1
+    assert error.value.retryable is False
+    assert error.value.details["message"] == "bad field"
+
+
+def test_timeouts_count_as_overload(config: AiReviewConfig) -> None:
+    calls = FakeInteractions([SdkTimeout("timed out"), interaction()])
+    model = _model(config, FakeFiles(states=["ACTIVE"]), calls)
+
+    _generate(model)
+
+    assert len(calls.requests) == 2
+
+
+def test_model_time_budget_limits_retries(config: AiReviewConfig) -> None:
+    clock = Clock()
+
+    class SlowInteractions(FakeInteractions):
+        def create(self, **kwargs: Any) -> Any:
+            clock.now += config.model_time_budget_sec  # каждый запрос съедает весь лимит
+            return super().create(**kwargs)
+
+    calls = SlowInteractions([SdkError(503)] * 10)
+    model = _model(config, FakeFiles(states=["ACTIVE"]), calls, clock=clock)
+
+    with pytest.raises(ExternalServiceError):
+        _generate(model)
+
+    assert len(calls.requests) == 1
+    assert clock.sleeps == []
+
+
+# ---------- файл в Files API ----------
+
+
+def test_file_is_deleted_when_generation_fails(config: AiReviewConfig) -> None:
     files = FakeFiles(states=["ACTIVE"])
-    calls = FakeInteractions([SdkError(503), SdkError(429), interaction()])
-    model = _model(config, files, calls)
+    model = _model(config, files, FakeInteractions([SdkError(400)]))
 
-    with model.open_video(Path("c.mp4"), "video/mp4", response_schema={}) as session:
-        session.generate(system_instruction="s", prompt="p")
+    with pytest.raises(ExternalServiceError):
+        _generate(model)
 
-    assert len(calls.requests) == 3
+    assert files.deleted == ["files/abc"]
+    assert model.undeleted_files == []
 
 
-def test_bad_key_is_reported_without_retry(config: AiReviewConfig) -> None:
-    files = FakeFiles(states=["ACTIVE"], fail_upload=[SdkError(403)])
-    model = _model(config, files, FakeInteractions([]))
+def test_file_is_deleted_on_ctrl_c(config: AiReviewConfig) -> None:
+    files = FakeFiles(states=["ACTIVE"])
+    model = _model(config, files, FakeInteractions([KeyboardInterrupt()]))
 
-    with (
-        pytest.raises(ExternalServiceError) as error,
-        model.open_video(Path("c.mp4"), "video/mp4", response_schema={}),
-    ):
-        pass
+    with pytest.raises(KeyboardInterrupt):
+        _generate(model)
 
-    assert "GEMINI_API_KEY" in error.value.message
-    assert files.deleted == []
+    assert files.deleted == ["files/abc"]
+
+
+def test_failed_delete_is_remembered(config: AiReviewConfig) -> None:
+    files = FakeFiles(states=["ACTIVE"], fail_delete=SdkError(503))
+    model = _model(config, files, FakeInteractions([interaction()]))
+
+    _generate(model)
+
+    assert model.uploaded_files == ["files/abc"]
+    assert model.undeleted_files == ["files/abc"]
+
+
+def test_file_processing_timeout(config: AiReviewConfig) -> None:
+    clock = Clock()
+    files = FakeFiles(states=["PROCESSING"] * 1000)
+    model = _model(config, files, FakeInteractions([]), clock=clock)
+
+    with pytest.raises(ExternalServiceError) as error:
+        _generate(model)
+
+    assert f"{config.file_ready_timeout_sec:.0f} с" in error.value.message
+    assert clock.now <= config.file_ready_timeout_sec + 5
+    assert files.deleted == ["files/abc"]
 
 
 def test_failed_file_processing_is_an_error(config: AiReviewConfig) -> None:
     files = FakeFiles(states=["PROCESSING", "FAILED"])
     model = _model(config, files, FakeInteractions([]))
 
-    with (
-        pytest.raises(ExternalServiceError),
-        model.open_video(Path("c.mp4"), "video/mp4", response_schema={}),
-    ):
-        pass
+    with pytest.raises(ExternalServiceError):
+        _generate(model)
 
     assert files.deleted == ["files/abc"]
 
 
+def test_bad_key_is_reported_without_retry(config: AiReviewConfig) -> None:
+    files = FakeFiles(states=["ACTIVE"], fail_upload=[SdkError(403)])
+    model = _model(config, files, FakeInteractions([]))
+
+    with pytest.raises(ExternalServiceError) as error:
+        _generate(model)
+
+    assert "GEMINI_API_KEY" in error.value.message
+    assert files.deleted == []
+
+
 def test_incomplete_interaction_is_an_error(config: AiReviewConfig) -> None:
-    files = FakeFiles(states=["ACTIVE"])
     calls = FakeInteractions([interaction(status="incomplete")])
-    model = _model(config, files, calls)
+    model = _model(config, FakeFiles(states=["ACTIVE"]), calls, fallbacks=("gemini-3.6-flash",))
 
-    with (
-        pytest.raises(ExternalServiceError) as error,
-        model.open_video(Path("c.mp4"), "video/mp4", response_schema={}) as session,
-    ):
-        session.generate(system_instruction="s", prompt="p")
+    with pytest.raises(ExternalServiceError) as error:
+        _generate(model)
 
-    assert error.value.retryable is True
+    assert "incomplete" in error.value.message
+    assert len(calls.requests) == 1
 
 
-def test_request_shape_is_accepted_by_sdk_models(config: AiReviewConfig) -> None:
-    """Запрос проходит проверку моделями самого google-genai (если пакет установлен)."""
-    interactions = pytest.importorskip("google.genai.interactions")
-    files = FakeFiles(states=["ACTIVE"])
-    calls = FakeInteractions([interaction()])
-    model = _model(config, files, calls)
-
-    with model.open_video(
-        Path("c.mp4"), "video/mp4", response_schema={"type": "object"}
-    ) as session:
-        session.generate(system_instruction="s", prompt="p")
-
-    request = {key: value for key, value in calls.requests[0].items() if key != "timeout"}
-    parsed = interactions.CreateModelInteraction.model_validate(request)
-    dumped = parsed.model_dump(by_alias=True, exclude_none=True)
-    assert dumped["response_format"]["schema"] == {"type": "object"}
-    assert dumped["input"][0]["resolution"] == "low"
+# ---------- подробности ошибок ----------
 
 
 def test_google_error_text_is_reported_without_key(config: AiReviewConfig) -> None:
@@ -214,14 +405,12 @@ def test_google_error_text_is_reported_without_key(config: AiReviewConfig) -> No
             "error": {
                 "code": 400,
                 "status": "INVALID_ARGUMENT",
-                "message": "Invalid value at 'generation_config.thinking_level' "
+                "message": "The field 'response_mime_type' is only available in v1beta "
                 "(key AIzaSyA1234567890abcdefghijklmnop)",
             }
         }
 
-    files = FakeFiles(states=["ACTIVE"])
-    calls = FakeInteractions([InteractionsError("bad")])
-    model = _model(config, files, calls)
+    model = _model(config, FakeFiles(states=["ACTIVE"]), FakeInteractions([InteractionsError()]))
 
     with (
         pytest.raises(ExternalServiceError) as error,
@@ -232,7 +421,7 @@ def test_google_error_text_is_reported_without_key(config: AiReviewConfig) -> No
     details = error.value.details
     assert details["http_status"] == 400
     assert details["status"] == "INVALID_ARGUMENT"
-    assert "thinking_level" in str(details["message"])
+    assert "response_mime_type" in str(details["message"])
     assert "AIza" not in str(details["message"])
     described = error.value.describe()
     assert "HTTP 400, INVALID_ARGUMENT" in described
