@@ -36,6 +36,7 @@
 - `ruff check .` / `ruff format --check .` / `mypy` / `pytest`
 - `scripts\check.cmd` (из корня) — установка зависимостей и все проверки разом, результат в `tmp\check.log`
 - `python ../../scripts/analyze_video.py <файл> [--mode clipping] [--keep <каталог>]` — прогнать пайплайн на своём видео, результат в JSON
+- `python ../../scripts/gemini_check.py` — пошаговая диагностика запроса к Gemini на синтетическом ролике (какое поле или условие отклоняет Google), меньше $0.01
 - `python ../../scripts/review_video.py <файл> [--language ru] [--out <файл.json>] [--yes]` — полная проверка ролика до 3 минут (Groq + Gemini, платно; сначала печатает оценку стоимости)
 - `alembic upgrade head --sql` — показать SQL миграций без применения; `alembic upgrade head` — применить (после согласования SQL)
 

@@ -3,13 +3,13 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
 from app.core.ai_config import AiReviewConfig, load_ai_config
 from app.services.external import ExternalServiceError
-from app.services.gemini_client import GeminiVideoModel
+from app.services.gemini_client import GeminiVideoModel, google_error_details
 
 REPO_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 
@@ -205,3 +205,51 @@ def test_request_shape_is_accepted_by_sdk_models(config: AiReviewConfig) -> None
     dumped = parsed.model_dump(by_alias=True, exclude_none=True)
     assert dumped["response_format"]["schema"] == {"type": "object"}
     assert dumped["input"][0]["resolution"] == "low"
+
+
+def test_google_error_text_is_reported_without_key(config: AiReviewConfig) -> None:
+    class InteractionsError(Exception):
+        status_code = 400
+        body: ClassVar[dict[str, Any]] = {
+            "error": {
+                "code": 400,
+                "status": "INVALID_ARGUMENT",
+                "message": "Invalid value at 'generation_config.thinking_level' "
+                "(key AIzaSyA1234567890abcdefghijklmnop)",
+            }
+        }
+
+    files = FakeFiles(states=["ACTIVE"])
+    calls = FakeInteractions([InteractionsError("bad")])
+    model = _model(config, files, calls)
+
+    with (
+        pytest.raises(ExternalServiceError) as error,
+        model.open_video(Path("c.mp4"), "video/mp4", response_schema={}) as session,
+    ):
+        session.generate(system_instruction="s", prompt="секретный транскрипт")
+
+    details = error.value.details
+    assert details["http_status"] == 400
+    assert details["status"] == "INVALID_ARGUMENT"
+    assert "thinking_level" in str(details["message"])
+    assert "AIza" not in str(details["message"])
+    described = error.value.describe()
+    assert "HTTP 400, INVALID_ARGUMENT" in described
+    assert "секретный транскрипт" not in described
+
+
+def test_files_api_error_details_are_read() -> None:
+    class FilesError(Exception):
+        code = 403
+        status = "PERMISSION_DENIED"
+        message = "API key not valid"
+        details = None
+
+    info = google_error_details(FilesError())
+
+    assert info == {
+        "http_status": 403,
+        "status": "PERMISSION_DENIED",
+        "message": "API key not valid",
+    }

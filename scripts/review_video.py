@@ -94,7 +94,11 @@ def main() -> int:
     except VideoValidationError as exc:
         print(f"Видео не прошло проверку [{exc.code}]: {exc.message}", file=sys.stderr)
         return 2
-    except (ConfigurationError, ExternalServiceError, PipelineError) as exc:
+    except ExternalServiceError as exc:
+        # Код HTTP, статус и текст ошибки сервиса; ключа и содержимого запроса здесь нет.
+        print(f"Сбой {exc.service}: {exc.describe()}", file=sys.stderr)
+        return 1
+    except (ConfigurationError, PipelineError) as exc:
         print(f"Сбой: {exc}", file=sys.stderr)
         return 1
 
@@ -116,7 +120,7 @@ def main() -> int:
 def build_deps(ai_config: AiConfig) -> ReviewDeps:
     """Настоящие клиенты Groq и Gemini с ключами и моделями из .env."""
     # Импорт здесь: SDK Gemini нужен только для настоящего прогона.
-    from app.services.gemini_client import GeminiVideoModel  # noqa: I001
+    from app.services.gemini_client import GeminiVideoModel
     from app.services.transcription import GroqTranscriber
 
     settings = get_settings()

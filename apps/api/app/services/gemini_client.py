@@ -12,7 +12,9 @@
 Содержимое видео, промптов и ответов в лог не пишется.
 """
 
+import json
 import logging
+import re
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -32,6 +34,9 @@ INTERACTIONS_MIME = {"video/mp4": "video/mp4", "video/quicktime": "video/mov"}
 RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504}
 POLL_INTERVAL_SEC = 2.0
 NETWORK_ATTEMPTS = 3
+DETAIL_MAX_CHARS = 500
+# Ключи Google API начинаются с «AIza»: вычищаются из текста ошибки на всякий случай.
+_KEY_PATTERN = re.compile(r"AIza[0-9A-Za-z_\-]{20,}")
 
 
 def _status_of(exc: Exception) -> int | None:
@@ -43,8 +48,44 @@ def _status_of(exc: Exception) -> int | None:
     return None
 
 
+def google_error_details(exc: Exception) -> dict[str, str | int | None]:
+    """Код HTTP, статус и текст ошибки Google из исключения SDK.
+
+    Interactions API кладёт разобранное тело ответа в exc.body, Files API — в
+    exc.details, а статус и текст ещё и в exc.status / exc.message. Берётся только
+    ответ сервиса: тело запроса (видео, промпт, транскрипт) здесь не участвует.
+    """
+    status: str | None = None
+    message: str | None = None
+    body: Any = getattr(exc, "body", None)
+    if body is None:
+        body = getattr(exc, "details", None)
+    if isinstance(body, bytes | str):
+        try:
+            body = json.loads(body)
+        except ValueError:
+            body = None
+    if isinstance(body, dict):
+        error = body.get("error", body)
+        if isinstance(error, dict):
+            raw_status = error.get("status")
+            raw_message = error.get("message")
+            status = raw_status if isinstance(raw_status, str) else None
+            message = raw_message if isinstance(raw_message, str) else None
+    if status is None:
+        raw_status = getattr(exc, "status", None)
+        status = raw_status if isinstance(raw_status, str) else None
+    if message is None:
+        raw_message = getattr(exc, "message", None)
+        message = raw_message if isinstance(raw_message, str) else str(exc) or None
+    if message is not None:
+        message = _KEY_PATTERN.sub("[ключ скрыт]", " ".join(message.split()))[:DETAIL_MAX_CHARS]
+    return {"http_status": _status_of(exc), "status": status, "message": message}
+
+
 def _to_service_error(exc: Exception, action: str) -> ExternalServiceError:
     status = _status_of(exc)
+    details = google_error_details(exc)
     if status in {401, 403}:
         message = "Ключ Gemini не подошёл. Проверь GEMINI_API_KEY в .env"
         retryable = False
@@ -60,7 +101,46 @@ def _to_service_error(exc: Exception, action: str) -> ExternalServiceError:
     else:
         message = f"Gemini временно недоступен ({action})"
         retryable = True
-    return ExternalServiceError(SERVICE, message, retryable=retryable)
+    return ExternalServiceError(SERVICE, message, retryable=retryable, details=details)
+
+
+def build_interaction_request(
+    *,
+    model: str,
+    file_uri: str,
+    mime_type: str,
+    prompt: str,
+    system_instruction: str,
+    response_schema: dict[str, Any],
+    config: AiReviewConfig,
+) -> dict[str, Any]:
+    """Запрос к Interactions API в том виде, в каком его отправляет клиент."""
+    return {
+        "model": model,
+        "input": [
+            {
+                "type": "video",
+                "uri": file_uri,
+                "mime_type": mime_type,
+                "resolution": "low",
+                "processing": {"type": "static", "fps": config.fps},
+            },
+            {"type": "text", "text": prompt},
+        ],
+        "system_instruction": system_instruction,
+        "generation_config": {
+            "max_output_tokens": config.max_output_tokens,
+            "seed": config.seed,
+            "thinking_level": config.thinking_level,
+        },
+        "response_format": {
+            "type": "text",
+            "mime_type": "application/json",
+            "schema_": response_schema,
+        },
+        "response_mime_type": "application/json",
+        "store": False,
+    }
 
 
 class _GeminiSession:
@@ -76,35 +156,22 @@ class _GeminiSession:
         self._mime_type = mime_type
         self._schema = response_schema
 
+    @property
+    def file_uri(self) -> str:
+        return self._file_uri
+
     def generate(self, *, system_instruction: str, prompt: str) -> ModelReply:
         owner = self._owner
         config = owner.config
-        request: dict[str, Any] = {
-            "model": owner.model,
-            "input": [
-                {
-                    "type": "video",
-                    "uri": self._file_uri,
-                    "mime_type": self._mime_type,
-                    "resolution": "low",
-                    "processing": {"type": "static", "fps": config.fps},
-                },
-                {"type": "text", "text": prompt},
-            ],
-            "system_instruction": system_instruction,
-            "generation_config": {
-                "max_output_tokens": config.max_output_tokens,
-                "seed": config.seed,
-                "thinking_level": config.thinking_level,
-            },
-            "response_format": {
-                "type": "text",
-                "mime_type": "application/json",
-                "schema_": self._schema,
-            },
-            "response_mime_type": "application/json",
-            "store": False,
-        }
+        request = build_interaction_request(
+            model=owner.model,
+            file_uri=self._file_uri,
+            mime_type=self._mime_type,
+            prompt=prompt,
+            system_instruction=system_instruction,
+            response_schema=self._schema,
+            config=config,
+        )
         interaction = owner.call_with_retries(
             lambda: owner.client.interactions.create(**request, timeout=config.request_timeout_sec),
             action="оценка видео",
@@ -178,6 +245,7 @@ class GeminiVideoModel:
                         "action": action,
                         "attempt": attempt,
                         "status": _status_of(exc),
+                        "google_status": error.details.get("status"),
                         "error": type(exc).__name__,
                     },
                 )
