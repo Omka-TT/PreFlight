@@ -4,6 +4,7 @@
 четыре подоценки и итог. Все веса и кривые — в config/scoring.yaml; они не откалиброваны.
 """
 
+import re
 from typing import Literal
 
 from app.core.scoring_config import (
@@ -32,6 +33,37 @@ from app.schemas.review import (
 )
 
 Verdict = Literal["high", "medium", "low"]
+
+# Упоминания времени в тексте совета («на 53 секунде», «в 0:53», «(0:53)»): секунду
+# подставляет код в начале совета, в самом тексте она дублировалась бы.
+_PREPOSITION = r"(?:,?\s*(?:например|скажем)?,?\s*(?:на|в|во|около|после|до|к|с))"
+# Длинные варианты раньше коротких, иначе «сек» съест начало «секунде».
+_SECONDS_UNIT = r"(?:секунд\w*|сек\.?|с(?=\W|$))"
+# Тайм-код ролика до 3 минут: «0:53», «2:05». «16:9» и «9:16» под это не подходят.
+_TIMECODE = r"[0-3]:[0-5]\d"
+_TIME_MENTIONS = [
+    re.compile(
+        _PREPOSITION + r"\s+" + _TIMECODE + r"(?:\s*" + _SECONDS_UNIT + r")?", re.IGNORECASE
+    ),
+    re.compile(
+        _PREPOSITION + r"\s+\d+(?:[.,]\d+)?\s*-?(?:й|ой|ей|ю)?\s*" + _SECONDS_UNIT,
+        re.IGNORECASE,
+    ),
+    re.compile(r"\s*\(\s*" + _TIMECODE + r"\s*\)"),
+    re.compile(r"\s*\(\s*\d+(?:[.,]\d+)?\s*" + _SECONDS_UNIT + r"\s*\)", re.IGNORECASE),
+]
+
+
+def strip_time_mentions(text: str) -> str:
+    """Убирает из текста совета упоминания секунд и тайм-кодов."""
+    cleaned = text
+    for pattern in _TIME_MENTIONS:
+        cleaned = pattern.sub("", cleaned)
+    cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
+    cleaned = re.sub(r",\s*([.;!?])", r"\1", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    return cleaned
+
 
 DISCLAIMER = "Диагностика на основе анализа видео. Не гарантирует результат"
 CALIBRATION_NOTE = "Не откалибровано: веса оценки пока не проверены на реальных просмотрах"
@@ -157,19 +189,30 @@ def _criterion(
     measured: float | None,
     config: ScoringConfig,
     duration_sec: float,
+    *,
+    cta_present: bool,
 ) -> CriterionReport:
     weight = config.criteria[key].measured_weight
+    ai_score = float(ai.score)
+    labels = [AI_LABEL]
+    if key == "cta" and not cta_present:
+        # Призыва нет — критерий не может быть «средним», как бы ИИ его ни оценил.
+        cap = config.rules.cta_absent_max_score
+        if ai_score > cap:
+            ai_score = float(cap)
+            labels.append(f"не выше {cap}: призыва нет")
     if measured is None or weight == 0:
-        score = _clamp_score(ai.score)
+        score = _clamp_score(ai_score)
         source: SourceLabel = "по оценке ИИ"
     else:
-        score = _clamp_score(weight * measured + (1 - weight) * ai.score)
+        score = _clamp_score(weight * measured + (1 - weight) * ai_score)
         source = "измерено + по оценке ИИ"
 
-    labels = [AI_LABEL]
     if key == "pace":
         # Склейки считает детектор с пропусками и ложными срабатываниями (см. CLAUDE.md).
         labels.insert(0, ESTIMATE_LABEL)
+    # Совет только для слабого критерия, и без упоминания времени: его подставит код.
+    fix = strip_time_mentions(ai.fix) if score < config.advice.max_score else ""
     evidence = ai.evidence_sec
     if evidence is not None:
         evidence = round(min(evidence, duration_sec), 1)
@@ -183,7 +226,7 @@ def _criterion(
         ai_score=_clamp_score(ai.score),
         reason=ai.reason,
         evidence_sec=evidence,
-        fix=ai.fix,
+        fix=fix,
         labels=labels,
     )
 
@@ -405,7 +448,14 @@ def build_report(
     measured = measured_parts(analysis, speech, config)
     duration = analysis.probe.duration_sec
     criteria = [
-        _criterion(key, getattr(ai.criteria, key), measured[key], config, duration)
+        _criterion(
+            key,
+            getattr(ai.criteria, key),
+            measured[key],
+            config,
+            duration,
+            cta_present=ai.observations.cta_present,
+        )
         for key in CRITERIA
     ]
     by_key: dict[str, float] = {item.key: float(item.score) for item in criteria}

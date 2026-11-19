@@ -156,7 +156,7 @@ def test_orientation_is_shown_in_russian(config: ScoringConfig) -> None:
 
 # ---------- советы ----------
 
-TEST1_LIKE = {
+TEST1_LIKE: dict[str, dict[str, object]] = {
     "hook": {"score": 85},
     "pace": {"score": 90},
     "sound": {"score": 75, "evidence_sec": 12.0},
@@ -274,3 +274,92 @@ def test_subtitle_position_observation(config: ScoringConfig) -> None:
     position = next(item for item in report.observations if item.key == "subtitles_position")
     assert position.value == "внизу (кадры 1, 2)"
     assert position.label == "по оценке ИИ"
+
+
+# ---------- правило призыва и текст совета ----------
+
+
+def _no_cta(score: int, cta_score: int) -> AiReviewResult:
+    payload = ai_payload(score, cta={"score": cta_score, "evidence_sec": None})
+    payload["observations"]["cta_present"] = False
+    payload["observations"]["cta_sec"] = None
+    return AiReviewResult.model_validate(payload)
+
+
+def test_absent_cta_is_capped_and_triggers_weakness(config: ScoringConfig) -> None:
+    """Как во втором прогоне test1: «призыва нет», но ИИ поставил 40."""
+    report = build_report(make_analysis(), SPEECH, _no_cta(95, 40), config, model_versions={})
+
+    cta = next(item for item in report.criteria if item.key == "cta")
+    cap = config.rules.cta_absent_max_score
+    assert cta.score == cap
+    assert cta.ai_score == 40
+    assert f"не выше {cap}: призыва нет" in cta.labels
+    assert report.main_weakness is not None
+    assert report.main_weakness.criterion == "cta"
+    assert report.verdict != "high"
+
+
+def test_present_cta_is_not_capped(config: ScoringConfig) -> None:
+    report = build_report(
+        make_analysis(), SPEECH, _ai(90, cta={"score": 40}), config, model_versions={}
+    )
+
+    cta = next(item for item in report.criteria if item.key == "cta")
+    assert cta.score == 40
+
+
+def test_advice_text_has_no_duplicated_time(config: ScoringConfig) -> None:
+    ai = _no_cta(90, 10)
+    payload = ai.model_dump()
+    payload["criteria"]["cta"]["fix"] = (
+        "Добавь призыв подписаться в самом конце ролика, например на 53 секунде."
+    )
+    report = build_report(
+        make_analysis(), SPEECH, AiReviewResult.model_validate(payload), config, model_versions={}
+    )
+
+    cta = next(item for item in report.advice if item.criterion == "cta")
+    assert (
+        cta.text == "В конце ролика (около 0:27) — Добавь призыв подписаться в самом конце ролика."
+    )
+
+
+def test_strong_criterion_has_no_fix_even_if_ai_wrote_one(config: ScoringConfig) -> None:
+    ai = _ai(
+        90,
+        subtitles={
+            "score": 85,
+            "fix": "Подними субтитры, чтобы не сливались с интерфейсом игры.",
+        },
+    )
+
+    report = build_report(make_analysis(), SPEECH, ai, config, model_versions={})
+
+    subtitles = next(item for item in report.criteria if item.key == "subtitles")
+    assert subtitles.fix == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Добавь призыв подписаться в самом конце ролика, например на 53 секунде.",
+            "Добавь призыв подписаться в самом конце ролика.",
+        ),
+        (
+            "Подними субтитры на 0:12, чтобы их было видно.",
+            "Подними субтитры, чтобы их было видно.",
+        ),
+        ("Сократи паузу (0:21) между фразами.", "Сократи паузу между фразами."),
+        ("Сделай склейку на 3-й секунде.", "Сделай склейку."),
+        ("Убери паузу в 12,5 с.", "Убери паузу."),
+        ("Добавь вопрос в первые 2 секунды.", "Добавь вопрос в первые 2 секунды."),
+        ("Перейди с 16:9 на 9:16.", "Перейди с 16:9 на 9:16."),
+        ("Начни с вопроса.", "Начни с вопроса."),
+    ],
+)
+def test_strip_time_mentions(text: str, expected: str) -> None:
+    from app.services.scoring import strip_time_mentions
+
+    assert strip_time_mentions(text) == expected

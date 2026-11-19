@@ -101,6 +101,10 @@ class SoundConfig(_Strict):
     no_audio_score: float = Field(ge=0, le=100)
 
 
+class RulesConfig(_Strict):
+    cta_absent_max_score: int = Field(ge=0, le=100)
+
+
 class AdviceConfig(_Strict):
     max_score: int = Field(ge=0, le=100)
     max_items: int = Field(ge=1)
@@ -112,6 +116,7 @@ class ScoringConfig(_Strict):
     version: str = Field(min_length=1)
     calibrated: bool
     verdict: Verdict
+    rules: RulesConfig
     final_weights: dict[SubscoreKey, float]
     subscores: dict[SubscoreKey, dict[str, float]]
     criteria: dict[CriterionKey, CriterionConfig]

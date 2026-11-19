@@ -315,7 +315,9 @@ def test_loudness_is_removed_from_audio_issues(config: AiConfig) -> None:
 def test_rubric_forbids_loudness_and_generic_advice() -> None:
     from app.services.ai_prompts import RUBRIC_VERSION, SYSTEM_INSTRUCTION
 
-    assert RUBRIC_VERSION == "rubric-2026-11-v2"
+    assert RUBRIC_VERSION == "rubric-2026-11-v3"
     assert "Не оценивай громкость" in SYSTEM_INSTRUCTION
     assert "unsure" in SYSTEM_INSTRUCTION
     assert "fix — пустая строка" in SYSTEM_INSTRUCTION
+    assert "не пиши время и секунды" in SYSTEM_INSTRUCTION
+    assert "укажи номер кадра в reason" in SYSTEM_INSTRUCTION
