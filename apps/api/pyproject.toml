@@ -24,6 +24,8 @@ dependencies = [
     "opencv-python>=4.9",
     # Официальный SDK Gemini: Interactions API и загрузка видео через Files API.
     "google-genai>=2.3.0",
+    # Официальный SDK Anthropic: потоковый ответ тренера с вызовом инструментов (этап 6).
+    "anthropic>=0.110,<1",
 ]
 
 [project.optional-dependencies]

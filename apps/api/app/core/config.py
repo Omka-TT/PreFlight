@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     gemini_model: str | None = None
     # Запасные модели через запятую: пробуются по порядку, если основная перегружена.
     gemini_fallback_models: str | None = None
+    # ИИ-тренер (этап 6): провайдер gemini или anthropic, модели только из .env.
+    agent_provider: Literal["gemini", "anthropic"] | None = None
+    agent_model: str | None = None
+    # Запасные модели через запятую (Gemini): пробуются по порядку при перегрузке.
+    agent_fallback_models: str | None = None
+    anthropic_api_key: SecretStr | None = None
     # Строка подключения Session pooler (порт 5432).
     database_url: SecretStr | None = None
 
@@ -87,6 +93,18 @@ class Settings(BaseSettings):
     def gemini_fallback_model_list(self) -> list[str]:
         raw = self.gemini_fallback_models or ""
         return [name.strip() for name in raw.split(",") if name.strip()]
+
+    @property
+    def agent_fallback_model_list(self) -> list[str]:
+        raw = self.agent_fallback_models or ""
+        return [name.strip() for name in raw.split(",") if name.strip()]
+
+    def require_agent_provider(self) -> Literal["gemini", "anthropic"]:
+        if self.agent_provider is None:
+            raise ConfigurationError(
+                "Не задана переменная AGENT_PROVIDER в .env (gemini или anthropic)"
+            )
+        return self.agent_provider
 
     @property
     def sqlalchemy_database_url(self) -> str:

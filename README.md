@@ -126,6 +126,27 @@ AI-студия и тренер для авторов коротких виде�
    Нажми «Проверить» — экран обработки обновляется раз в 2 секунды, затем появляется отчёт.
    Остановка воркера: Ctrl+C (текущая задача вернётся в очередь).
 
+## ИИ-тренер (этап 6)
+
+1. В корневой `.env` (названия моделей сверены с документацией Google и Anthropic 19.11.2026):
+
+   ```
+   AGENT_PROVIDER=gemini
+   AGENT_MODEL=gemini-3.5-flash-lite
+   AGENT_FALLBACK_MODELS=gemini-3.1-flash-lite
+   ```
+
+   Для Claude вместо этого: `AGENT_PROVIDER=anthropic`, `AGENT_MODEL=claude-haiku-5-5`,
+   `ANTHROPIC_API_KEY=` (ключ из Claude Console), `AGENT_FALLBACK_MODELS` пустой.
+   Квота бесплатного уровня Gemini общая на проект: тренер и проверка видео тратят одни
+   и те же запросы, поэтому для тренера — flash-lite.
+
+2. Проверка модели на вымышленных данных (каталог `apps\api`, venv активирован; 3-4 запроса):
+
+   ```powershell
+   python ..\..\scripts\coach_check.py
+   ```
+
 ## Проверки
 
 ```powershell
