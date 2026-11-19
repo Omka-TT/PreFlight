@@ -1,6 +1,68 @@
 {
   "components": {
     "schemas": {
+      "AdviceItem": {
+        "properties": {
+          "criterion": {
+            "enum": [
+              "hook",
+              "pace",
+              "sound",
+              "subtitles",
+              "clarity",
+              "cta"
+            ],
+            "title": "Criterion",
+            "type": "string"
+          },
+          "evidence_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Sec"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "impact": {
+            "title": "Impact",
+            "type": "number"
+          },
+          "source": {
+            "default": "по оценке ИИ",
+            "enum": [
+              "по оценке ИИ",
+              "измерено"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "criterion",
+          "title",
+          "text",
+          "evidence_sec",
+          "impact"
+        ],
+        "title": "AdviceItem",
+        "type": "object"
+      },
       "CreateProjectRequest": {
         "properties": {
           "mode": {
@@ -52,6 +114,94 @@
         "title": "CreateProjectRequest",
         "type": "object"
       },
+      "CriterionReport": {
+        "properties": {
+          "ai_score": {
+            "title": "Ai Score",
+            "type": "integer"
+          },
+          "evidence_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Sec"
+          },
+          "fix": {
+            "title": "Fix",
+            "type": "string"
+          },
+          "key": {
+            "enum": [
+              "hook",
+              "pace",
+              "sound",
+              "subtitles",
+              "clarity",
+              "cta"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "measured_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Score"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "измерено",
+              "по оценке ИИ",
+              "измерено + по оценке ИИ"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "score",
+          "source",
+          "measured_score",
+          "ai_score",
+          "reason",
+          "evidence_sec",
+          "fix",
+          "labels"
+        ],
+        "title": "CriterionReport",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -87,6 +237,148 @@
           "environment"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "JobOut": {
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "progress": {
+            "title": "Progress",
+            "type": "integer"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "step": {
+            "enum": [
+              "queued",
+              "download",
+              "probe",
+              "analyze",
+              "transcribe",
+              "ai_review",
+              "report",
+              "done"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "step",
+          "progress",
+          "error",
+          "retryable",
+          "attempt",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "JobOut",
+        "type": "object"
+      },
+      "MainWeakness": {
+        "description": "Критерий ниже порога из scoring.yaml: из-за него вердикт не выше «среднего».",
+        "properties": {
+          "criterion": {
+            "enum": [
+              "hook",
+              "pace",
+              "sound",
+              "subtitles",
+              "clarity",
+              "cta"
+            ],
+            "title": "Criterion",
+            "type": "string"
+          },
+          "criterion_title": {
+            "title": "Criterion Title",
+            "type": "string"
+          },
+          "evidence_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Sec"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "const": "Главная слабость",
+            "default": "Главная слабость",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "criterion",
+          "criterion_title",
+          "score",
+          "text",
+          "evidence_sec"
+        ],
+        "title": "MainWeakness",
         "type": "object"
       },
       "MeResponse": {
@@ -136,6 +428,85 @@
           "upload_limits"
         ],
         "title": "MeResponse",
+        "type": "object"
+      },
+      "MeasuredValue": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "default": "измерено",
+            "enum": [
+              "измерено",
+              "оценка"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "value"
+        ],
+        "title": "MeasuredValue",
+        "type": "object"
+      },
+      "ObservationReport": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "const": "по оценке ИИ",
+            "default": "по оценке ИИ",
+            "title": "Label",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "value"
+        ],
+        "title": "ObservationReport",
+        "type": "object"
+      },
+      "PlaybackOut": {
+        "properties": {
+          "expires_in_sec": {
+            "title": "Expires In Sec",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_in_sec"
+        ],
+        "title": "PlaybackOut",
         "type": "object"
       },
       "ProjectListResponse": {
@@ -299,6 +670,261 @@
         "title": "ProjectOut",
         "type": "object"
       },
+      "ProjectStatusOut": {
+        "properties": {
+          "can_start": {
+            "title": "Can Start",
+            "type": "boolean"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_status": {
+            "title": "Project Status",
+            "type": "string"
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
+          },
+          "source_available": {
+            "title": "Source Available",
+            "type": "boolean"
+          },
+          "source_delete_after": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Delete After"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_status",
+          "job",
+          "report_id",
+          "can_start",
+          "source_available",
+          "source_delete_after"
+        ],
+        "title": "ProjectStatusOut",
+        "type": "object"
+      },
+      "PublicReviewReport": {
+        "description": "Отчёт для пользователя: без внутреннего расхода токенов и долларов.",
+        "properties": {
+          "advice": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceItem"
+            },
+            "title": "Advice",
+            "type": "array"
+          },
+          "calibrated": {
+            "title": "Calibrated",
+            "type": "boolean"
+          },
+          "calibration_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Note"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionReport"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "disclaimer": {
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "main_weakness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MainWeakness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measured": {
+            "items": {
+              "$ref": "#/components/schemas/MeasuredValue"
+            },
+            "title": "Measured",
+            "type": "array"
+          },
+          "model_versions": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Model Versions",
+            "type": "object"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationReport"
+            },
+            "title": "Observations",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "subscores": {
+            "items": {
+              "$ref": "#/components/schemas/SubscoreReport"
+            },
+            "title": "Subscores",
+            "type": "array"
+          },
+          "usage": {
+            "title": "Usage",
+            "type": "null"
+          },
+          "verdict": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          },
+          "verdict_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict Note"
+          },
+          "verdict_title": {
+            "title": "Verdict Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "score",
+          "verdict",
+          "verdict_title",
+          "disclaimer",
+          "calibrated",
+          "calibration_note",
+          "subscores",
+          "criteria",
+          "advice",
+          "observations",
+          "measured",
+          "model_versions"
+        ],
+        "title": "PublicReviewReport",
+        "type": "object"
+      },
+      "ReportOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "from_cache": {
+            "title": "From Cache",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/PublicReviewReport"
+          },
+          "source_available": {
+            "title": "Source Available",
+            "type": "boolean"
+          },
+          "source_delete_after": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Delete After"
+          },
+          "video_duration_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Duration Sec"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "created_at",
+          "video_duration_sec",
+          "from_cache",
+          "source_available",
+          "source_delete_after",
+          "report"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
       "SignUploadRequest": {
         "properties": {
           "content_type": {
@@ -358,6 +984,46 @@
           "max_size_bytes"
         ],
         "title": "SignUploadResponse",
+        "type": "object"
+      },
+      "SubscoreReport": {
+        "properties": {
+          "key": {
+            "enum": [
+              "hook",
+              "flow",
+              "value",
+              "trend"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "score": {
+            "title": "Score",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "score"
+        ],
+        "title": "SubscoreReport",
         "type": "object"
       },
       "UploadLimitsOut": {
@@ -776,6 +1442,245 @@
         "summary": "Get Project",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/playback": {
+      "get": {
+        "description": "Временная ссылка на исходник для плеера. После удаления исходника — 410.",
+        "operationId": "get_playback_api_v1_projects__project_id__playback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Playback",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/report": {
+      "get": {
+        "operationId": "get_report_api_v1_projects__project_id__report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Report",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/report/markers.csv": {
+      "get": {
+        "operationId": "get_markers_api_v1_projects__project_id__report_markers_csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "Маркеры CSV"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Markers",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/review": {
+      "post": {
+        "description": "Ставит проверку в очередь. Повторное нажатие возвращает уже поставленную задачу.",
+        "operationId": "start_review_api_v1_projects__project_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Review",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/status": {
+      "get": {
+        "description": "Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды.",
+        "operationId": "get_status_api_v1_projects__project_id__status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Status",
+        "tags": [
+          "reviews"
         ]
       }
     },

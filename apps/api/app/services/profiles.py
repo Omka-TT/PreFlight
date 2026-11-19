@@ -2,12 +2,15 @@
 
 import datetime as dt
 import uuid
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.errors import ServiceError
+from app.core.plans import PlansConfig
+from app.core.security import AuthenticatedUser
 from app.db.models import Profile, UsageCounter
 
 
@@ -46,3 +49,34 @@ def get_minutes_used(db: Session, user_id: uuid.UUID, period: dt.date) -> Decima
         )
     )
     return value if value is not None else Decimal(0)
+
+
+def minutes_limit(db: Session, user_id: uuid.UUID, email: str | None, plans: PlansConfig) -> int:
+    profile = get_or_create_profile(db, user_id, email)
+    return plans.limits_for(profile.plan).minutes_per_month
+
+
+def check_minutes_available(db: Session, user: AuthenticatedUser, plans: PlansConfig) -> None:
+    """Лимит проверяется до дорогих операций: без минут загрузка и проверка не начинаются."""
+    limit = minutes_limit(db, user.id, user.email, plans)
+    used = get_minutes_used(db, user.id, current_period())
+    if used >= limit:
+        raise ServiceError(
+            403,
+            f"Минуты обработки на этот месяц закончились ({limit} из {limit}). "
+            "Они обновятся в начале следующего месяца, либо можно улучшить тариф",
+        )
+
+
+def billed_minutes(duration_sec: float) -> Decimal:
+    """1 кредит = 1 минута исходного видео; списание с точностью до сотой минуты, вверх."""
+    return (Decimal(str(duration_sec)) / 60).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+
+
+def charge_minutes(db: Session, user_id: uuid.UUID, minutes: Decimal, period: dt.date) -> None:
+    """Прибавляет минуты к счётчику месяца. Коммит делает вызывающий код вместе с отчётом."""
+    counter = db.get(UsageCounter, (user_id, period), with_for_update=True)
+    if counter is None:
+        db.add(UsageCounter(user_id=user_id, period=period, minutes_used=minutes))
+        return
+    counter.minutes_used = counter.minutes_used + minutes

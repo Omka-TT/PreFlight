@@ -166,6 +166,8 @@ class SubscoreReport(BaseModel):
 
 
 class AdviceItem(BaseModel):
+    # Устойчивый идентификатор: одинаков у версий одного ролика (сравнение на этапе 7).
+    id: str
     criterion: CriterionKey
     title: str
     text: str

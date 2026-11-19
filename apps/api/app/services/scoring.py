@@ -274,6 +274,7 @@ def _advice(
             place = f"На {_timecode(evidence)}"
         items.append(
             AdviceItem(
+                id=f"ai-{item.key}",
                 criterion=item.key,
                 title=item.title,
                 text=f"{place} — {item.fix}",
@@ -289,6 +290,7 @@ def _advice(
     if lufs is not None and lufs < rules.quiet_below_lufs and len(items) < rules.max_items:
         items.append(
             AdviceItem(
+                id="measured-loudness",
                 criterion="sound",
                 title="Громкость",
                 text=(

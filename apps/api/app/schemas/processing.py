@@ -1,0 +1,63 @@
+"""Ответы API очереди обработки и отчёта (этап 5)."""
+
+import datetime as dt
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel
+
+from app.schemas.review import ReviewReport
+
+JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+# Шаги для экрана обработки. Порядок совпадает с ходом работы воркера.
+JobStep = Literal[
+    "queued", "download", "probe", "analyze", "transcribe", "ai_review", "report", "done"
+]
+
+
+class JobOut(BaseModel):
+    id: uuid.UUID
+    status: JobStatus
+    step: JobStep
+    progress: int
+    # Текст для пользователя, по-русски. Технические подробности только в логе воркера.
+    error: str | None
+    # Можно ли нажать «Проверить» ещё раз после этой ошибки.
+    retryable: bool
+    attempt: int
+    created_at: dt.datetime
+    finished_at: dt.datetime | None
+
+
+class ProjectStatusOut(BaseModel):
+    project_id: uuid.UUID
+    project_status: str
+    job: JobOut | None
+    report_id: uuid.UUID | None
+    # Кнопка «Проверить» доступна: исходник на месте и активной задачи нет.
+    can_start: bool
+    source_available: bool
+    source_delete_after: dt.datetime | None
+
+
+class PublicReviewReport(ReviewReport):
+    """Отчёт для пользователя: без внутреннего расхода токенов и долларов."""
+
+    usage: None = None
+
+
+class ReportOut(BaseModel):
+    id: uuid.UUID
+    project_id: uuid.UUID
+    created_at: dt.datetime
+    video_duration_sec: float | None
+    # Отчёт взят из кеша: тот же файл уже проверялся той же рубрикой и формулой.
+    from_cache: bool
+    source_available: bool
+    source_delete_after: dt.datetime | None
+    report: PublicReviewReport
+
+
+class PlaybackOut(BaseModel):
+    url: str
+    expires_in_sec: int

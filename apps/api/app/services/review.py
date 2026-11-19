@@ -1,7 +1,7 @@
 """Полная проверка готового видео (режим A): пайплайн → речь → Gemini → балл → отчёт.
 
-Работает с локальным файлом и временным каталогом. Запись в БД, кеш и очередь — этап 5.
-Видео и аудио не копируются за пределы workdir и не пишутся в лог.
+Работает с локальным файлом и временным каталогом. Запись в БД, кеш и очередь —
+services/processing.py. Видео и аудио не копируются за пределы workdir и не пишутся в лог.
 """
 
 import logging
@@ -9,11 +9,20 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Literal
 
 from app.core.ai_config import AiConfig
 from app.core.pipeline_config import PipelineConfig
 from app.core.scoring_config import ScoringConfig
-from app.schemas.review import CostEstimate, ReviewReport, Transcript, Usage
+from app.schemas.analysis import VideoAnalysis
+from app.schemas.review import (
+    AiReviewResult,
+    CostEstimate,
+    ReviewReport,
+    SpeechMetrics,
+    Transcript,
+    Usage,
+)
 from app.services.ai_prompts import RUBRIC_VERSION
 from app.services.ai_review import VideoModel, review_with_ai
 from app.services.scoring import build_report
@@ -29,9 +38,33 @@ logger = logging.getLogger(__name__)
 
 MIME_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime"}
 
+# Шаги для экрана обработки: воркер показывает их пользователю.
+ReviewStep = Literal["probe", "analyze", "transcribe", "ai_review", "report"]
+
 
 class ReviewCancelled(Exception):
     """Пользователь отказался от прогона после оценки стоимости."""
+
+
+@dataclass(frozen=True)
+class ReviewRun:
+    """Отчёт и всё, что нужно сохранить: слова речи и входы для пересчёта формулы."""
+
+    report: ReviewReport
+    transcript: Transcript | None
+    analysis: VideoAnalysis
+    speech: SpeechMetrics
+    ai_result: AiReviewResult
+    duration_sec: float
+
+    def inputs(self, language: str | None) -> dict[str, Any]:
+        """Входы формулы без путей к временным файлам и без слов речи."""
+        return {
+            "analysis": self.analysis.model_dump(mode="json", exclude={"artifacts"}),
+            "speech": self.speech.model_dump(mode="json"),
+            "ai_result": self.ai_result.model_dump(mode="json"),
+            "language": language,
+        }
 
 
 @dataclass(frozen=True)
@@ -97,6 +130,37 @@ def run_review(
     confirm: Callable[[CostEstimate], bool] | None = None,
 ) -> ReviewReport:
     """Проверяет ролик. confirm вызывается до первого платного запроса."""
+    return run_review_full(
+        source,
+        workdir,
+        deps=deps,
+        pipeline_config=pipeline_config,
+        ai_config=ai_config,
+        scoring_config=scoring_config,
+        language=language,
+        confirm=confirm,
+    ).report
+
+
+def run_review_full(
+    source: Path,
+    workdir: Path,
+    *,
+    deps: ReviewDeps,
+    pipeline_config: PipelineConfig,
+    ai_config: AiConfig,
+    scoring_config: ScoringConfig,
+    language: str | None = None,
+    confirm: Callable[[CostEstimate], bool] | None = None,
+    on_step: Callable[[ReviewStep], None] | None = None,
+) -> ReviewRun:
+    """Как run_review, но возвращает и данные для сохранения. on_step — отметки шагов."""
+
+    def step(name: ReviewStep) -> None:
+        if on_step is not None:
+            on_step(name)
+
+    step("probe")
     mime_type = MIME_TYPES.get(source.suffix.lower())
     if mime_type is None:
         raise VideoValidationError(
@@ -117,11 +181,13 @@ def run_review(
     if confirm is not None and not confirm(estimate):
         raise ReviewCancelled
 
+    step("analyze")
     analysis = analyze_video(source, "review", workdir, pipeline_config)
 
     transcript: Transcript | None = None
     audio_sec = 0.0
     if analysis.artifacts.audio_path is not None:
+        step("transcribe")
         transcript = deps.transcriber.transcribe(analysis.artifacts.audio_path, language)
         audio_sec = analysis.probe.duration_sec
         logger.info(
@@ -132,6 +198,7 @@ def run_review(
     speech = speech_metrics(
         transcript, analysis.probe.duration_sec, pipeline_config.extraction.hook_seconds
     )
+    step("ai_review")
     outcome = review_with_ai(
         source,
         analysis,
@@ -174,6 +241,15 @@ def run_review(
         "gemini_primary_model": deps.video_model.model,
         **analysis.tool_versions,
     }
-    return build_report(
+    step("report")
+    report = build_report(
         analysis, speech, outcome.result, scoring_config, model_versions=versions, usage=usage
+    )
+    return ReviewRun(
+        report=report,
+        transcript=transcript,
+        analysis=analysis,
+        speech=speech,
+        ai_result=outcome.result,
+        duration_sec=analysis.probe.duration_sec,
     )

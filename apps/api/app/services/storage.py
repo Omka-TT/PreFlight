@@ -1,4 +1,4 @@
-"""Клиент Supabase Storage: подписанные ссылки на загрузку, сведения о файле, удаление.
+"""Клиент Supabase Storage: подписанные ссылки, сведения о файле, скачивание, удаление.
 
 Используется ключ service role, поэтому путь к файлу всегда формирует бэкенд
 (см. services/uploads.py) и никогда не принимает от клиента.
@@ -8,6 +8,7 @@ import logging
 import time
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import quote
 
@@ -18,12 +19,19 @@ from app.core.config import ConfigurationError, get_settings
 logger = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT_SECONDS = 15.0
+# Скачивание исходника воркером: соединение 15 с, между порциями данных до 60 с.
+DOWNLOAD_TIMEOUT = httpx.Timeout(60.0, connect=15.0)
+DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 MAX_ATTEMPTS = 3
 BACKOFF_SECONDS = 0.5
 
 
 class StorageError(Exception):
     """Хранилище недоступно или вернуло неожиданный ответ."""
+
+
+class StorageObjectMissing(StorageError):
+    """Файла по этому пути нет."""
 
 
 @dataclass(frozen=True)
@@ -42,6 +50,14 @@ class Storage(Protocol):
         ...
 
     def delete_object(self, path: str) -> None: ...
+
+    def create_signed_download_url(self, path: str, expires_in_sec: int) -> str:
+        """Временная ссылка на чтение одного файла (плеер в отчёте)."""
+        ...
+
+    def download_to(self, path: str, target: Path, max_bytes: int) -> int:
+        """Скачивает файл в target и возвращает размер. Больше max_bytes — ошибка."""
+        ...
 
 
 class SupabaseStorage:
@@ -90,6 +106,60 @@ class SupabaseStorage:
         if response.status_code != httpx.codes.OK:
             raise self._unexpected("delete_object", response)
 
+    def create_signed_download_url(self, path: str, expires_in_sec: int) -> str:
+        response = self._request(
+            "POST", f"/object/sign/{self._object_path(path)}", json={"expiresIn": expires_in_sec}
+        )
+        if _is_not_found(response):
+            raise StorageObjectMissing("Файл не найден в хранилище")
+        if response.status_code != httpx.codes.OK:
+            raise self._unexpected("create_signed_download_url", response)
+        relative_url = _json_object(response).get("signedURL")
+        if not isinstance(relative_url, str) or "token=" not in relative_url:
+            raise StorageError("Хранилище не вернуло ссылку на чтение")
+        return f"{self._storage_url}{relative_url}"
+
+    def download_to(self, path: str, target: Path, max_bytes: int) -> int:
+        """Потоковое скачивание с повторами при сетевых сбоях и ответах 5xx."""
+        url = f"{self._storage_url}/object/{self._object_path(path)}"
+        last_error: Exception | None = None
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                return self._download_once(url, target, max_bytes)
+            except httpx.TransportError as exc:
+                last_error = exc
+                logger.warning(
+                    "Сбой скачивания из хранилища",
+                    extra={"attempt": attempt, "error": type(exc).__name__},
+                )
+            except _RetryableStatus as exc:
+                last_error = exc
+            if attempt < MAX_ATTEMPTS:
+                time.sleep(BACKOFF_SECONDS * 2 ** (attempt - 1))
+        raise StorageError("Хранилище недоступно") from last_error
+
+    def _download_once(self, url: str, target: Path, max_bytes: int) -> int:
+        with self._client.stream(
+            "GET", url, headers=self._headers, timeout=DOWNLOAD_TIMEOUT
+        ) as response:
+            if response.status_code >= httpx.codes.INTERNAL_SERVER_ERROR:
+                raise _RetryableStatus(response.status_code)
+            if response.status_code in {httpx.codes.NOT_FOUND, httpx.codes.BAD_REQUEST}:
+                response.read()
+                if _is_not_found(response):
+                    raise StorageObjectMissing("Файл не найден в хранилище")
+            if response.status_code != httpx.codes.OK:
+                response.read()
+                raise self._unexpected("download_to", response)
+            written = 0
+            with target.open("wb") as file:
+                for chunk in response.iter_bytes(DOWNLOAD_CHUNK_BYTES):
+                    written += len(chunk)
+                    if written > max_bytes:
+                        raise StorageError("Файл в хранилище больше допустимого размера")
+                    file.write(chunk)
+            return written
+
     def _object_path(self, path: str) -> str:
         return f"{self._bucket}/{quote(path, safe='/')}"
 
@@ -126,6 +196,12 @@ class SupabaseStorage:
             },
         )
         return StorageError(f"Хранилище ответило кодом {response.status_code}")
+
+
+class _RetryableStatus(Exception):
+    def __init__(self, status: int) -> None:
+        super().__init__(f"Хранилище ответило кодом {status}")
+        self.status = status
 
 
 def _json_object(response: httpx.Response) -> dict[str, Any]:

@@ -89,6 +89,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Playback
+         * @description Временная ссылка на исходник для плеера. После удаления исходника — 410.
+         */
+        get: operations["get_playback_api_v1_projects__project_id__playback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Report */
+        get: operations["get_report_api_v1_projects__project_id__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/report/markers.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Markers */
+        get: operations["get_markers_api_v1_projects__project_id__report_markers_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Review
+         * @description Ставит проверку в очередь. Повторное нажатие возвращает уже поставленную задачу.
+         */
+        post: operations["start_review_api_v1_projects__project_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Status
+         * @description Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды.
+         */
+        get: operations["get_status_api_v1_projects__project_id__status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads/sign": {
         parameters: {
             query?: never;
@@ -113,6 +207,30 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdviceItem */
+        AdviceItem: {
+            /**
+             * Criterion
+             * @enum {string}
+             */
+            criterion: "hook" | "pace" | "sound" | "subtitles" | "clarity" | "cta";
+            /** Evidence Sec */
+            evidence_sec: number | null;
+            /** Id */
+            id: string;
+            /** Impact */
+            impact: number;
+            /**
+             * Source
+             * @default по оценке ИИ
+             * @enum {string}
+             */
+            source: "по оценке ИИ" | "измерено";
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
         /** CreateProjectRequest */
         CreateProjectRequest: {
             /**
@@ -125,6 +243,35 @@ export interface components {
             source: components["schemas"]["UploadSource"] | components["schemas"]["YoutubeSource"];
             /** Title */
             title?: string | null;
+        };
+        /** CriterionReport */
+        CriterionReport: {
+            /** Ai Score */
+            ai_score: number;
+            /** Evidence Sec */
+            evidence_sec: number | null;
+            /** Fix */
+            fix: string;
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "hook" | "pace" | "sound" | "subtitles" | "clarity" | "cta";
+            /** Labels */
+            labels: string[];
+            /** Measured Score */
+            measured_score: number | null;
+            /** Reason */
+            reason: string;
+            /** Score */
+            score: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "измерено" | "по оценке ИИ" | "измерено + по оценке ИИ";
+            /** Title */
+            title: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -142,6 +289,64 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /** JobOut */
+        JobOut: {
+            /** Attempt */
+            attempt: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Progress */
+            progress: number;
+            /** Retryable */
+            retryable: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "queued" | "download" | "probe" | "analyze" | "transcribe" | "ai_review" | "report" | "done";
+        };
+        /**
+         * MainWeakness
+         * @description Критерий ниже порога из scoring.yaml: из-за него вердикт не выше «среднего».
+         */
+        MainWeakness: {
+            /**
+             * Criterion
+             * @enum {string}
+             */
+            criterion: "hook" | "pace" | "sound" | "subtitles" | "clarity" | "cta";
+            /** Criterion Title */
+            criterion_title: string;
+            /** Evidence Sec */
+            evidence_sec: number | null;
+            /** Score */
+            score: number;
+            /** Text */
+            text: string;
+            /**
+             * Title
+             * @default Главная слабость
+             * @constant
+             */
+            title: "Главная слабость";
         };
         /** MeResponse */
         MeResponse: {
@@ -161,6 +366,43 @@ export interface components {
             plan: "free" | "starter" | "pro";
             upload_limits: components["schemas"]["UploadLimitsOut"];
             usage: components["schemas"]["UsageOut"];
+        };
+        /** MeasuredValue */
+        MeasuredValue: {
+            /** Key */
+            key: string;
+            /**
+             * Label
+             * @default измерено
+             * @enum {string}
+             */
+            label: "измерено" | "оценка";
+            /** Title */
+            title: string;
+            /** Value */
+            value: string;
+        };
+        /** ObservationReport */
+        ObservationReport: {
+            /** Key */
+            key: string;
+            /**
+             * Label
+             * @default по оценке ИИ
+             * @constant
+             */
+            label: "по оценке ИИ";
+            /** Title */
+            title: string;
+            /** Value */
+            value: string;
+        };
+        /** PlaybackOut */
+        PlaybackOut: {
+            /** Expires In Sec */
+            expires_in_sec: number;
+            /** Url */
+            url: string;
         };
         /** ProjectListResponse */
         ProjectListResponse: {
@@ -222,6 +464,92 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ProjectStatusOut */
+        ProjectStatusOut: {
+            /** Can Start */
+            can_start: boolean;
+            job: components["schemas"]["JobOut"] | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Status */
+            project_status: string;
+            /** Report Id */
+            report_id: string | null;
+            /** Source Available */
+            source_available: boolean;
+            /** Source Delete After */
+            source_delete_after: string | null;
+        };
+        /**
+         * PublicReviewReport
+         * @description Отчёт для пользователя: без внутреннего расхода токенов и долларов.
+         */
+        PublicReviewReport: {
+            /** Advice */
+            advice: components["schemas"]["AdviceItem"][];
+            /** Calibrated */
+            calibrated: boolean;
+            /** Calibration Note */
+            calibration_note: string | null;
+            /** Criteria */
+            criteria: components["schemas"]["CriterionReport"][];
+            /** Disclaimer */
+            disclaimer: string;
+            main_weakness?: components["schemas"]["MainWeakness"] | null;
+            /** Measured */
+            measured: components["schemas"]["MeasuredValue"][];
+            /** Model Versions */
+            model_versions: {
+                [key: string]: string;
+            };
+            /** Observations */
+            observations: components["schemas"]["ObservationReport"][];
+            /** Score */
+            score: number;
+            /** Subscores */
+            subscores: components["schemas"]["SubscoreReport"][];
+            /** Usage */
+            usage?: null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "high" | "medium" | "low";
+            /** Verdict Note */
+            verdict_note?: string | null;
+            /** Verdict Title */
+            verdict_title: string;
+        };
+        /** ReportOut */
+        ReportOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** From Cache */
+            from_cache: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            report: components["schemas"]["PublicReviewReport"];
+            /** Source Available */
+            source_available: boolean;
+            /** Source Delete After */
+            source_delete_after: string | null;
+            /** Video Duration Sec */
+            video_duration_sec: number | null;
+        };
         /** SignUploadRequest */
         SignUploadRequest: {
             /** Content Type */
@@ -247,6 +575,20 @@ export interface components {
             upload_id: string;
             /** Upload Url */
             upload_url: string;
+        };
+        /** SubscoreReport */
+        SubscoreReport: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "hook" | "flow" | "value" | "trend";
+            /** Note */
+            note?: string | null;
+            /** Score */
+            score: number;
+            /** Title */
+            title: string;
         };
         /**
          * UploadLimitsOut
@@ -475,6 +817,161 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_playback_api_v1_projects__project_id__playback_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybackOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_report_api_v1_projects__project_id__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_markers_api_v1_projects__project_id__report_markers_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Маркеры CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_review_api_v1_projects__project_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_status_api_v1_projects__project_id__status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectStatusOut"];
+                };
             };
             /** @description Validation Error */
             422: {

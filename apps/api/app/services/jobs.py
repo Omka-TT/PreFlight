@@ -1,0 +1,320 @@
+"""Очередь задач в таблице jobs: постановка, захват воркером, отметки, зависшие задачи.
+
+Запросы от пользователя фильтруются по user_id из токена. Воркер работает с задачей
+по её id и пишет строки от имени job.user_id: чужие данные ему не передаются.
+"""
+
+import datetime as dt
+import logging
+import uuid
+from collections.abc import Callable
+from typing import Any
+
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.errors import ServiceError
+from app.core.plans import PlansConfig
+from app.core.processing_config import WorkerConfig
+from app.core.security import AuthenticatedUser
+from app.db.models import ACTIVE_JOB_STATUSES, Job, Project, Report, Video
+from app.schemas.processing import JobOut, JobStatus, JobStep, ProjectStatusOut
+from app.services import projects as projects_service
+from app.services.profiles import check_minutes_available
+
+logger = logging.getLogger(__name__)
+
+KIND_REVIEW = "review"
+
+# Прогресс на экране обработки по шагам. Шаги ИИ самые долгие, поэтому до них ближе к началу.
+STEP_PROGRESS: dict[JobStep, int] = {
+    "queued": 0,
+    "download": 5,
+    "probe": 10,
+    "analyze": 15,
+    "transcribe": 35,
+    "ai_review": 50,
+    "report": 90,
+    "done": 100,
+}
+
+PROJECT_QUEUED = "queued"
+PROJECT_PROCESSING = "processing"
+PROJECT_READY = "ready"
+PROJECT_FAILED = "failed"
+
+# Сообщения задачи для пользователя.
+STALE_FAILED_MESSAGE = (
+    "Обработка прервалась несколько раз подряд. Нажми «Проверить», чтобы попробовать снова"
+)
+
+Clock = Callable[[], dt.datetime]
+
+
+def utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
+def _aware(value: dt.datetime | None) -> dt.datetime | None:
+    """SQLite в тестах возвращает время без пояса; в PostgreSQL оно всегда с поясом."""
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=dt.UTC)
+
+
+def current_video(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> Video | None:
+    """Последняя версия ролика в проекте (на этапе 7 версий станет больше одной)."""
+    return db.scalar(
+        select(Video)
+        .where(
+            Video.project_id == project_id,
+            Video.user_id == user_id,
+            Video.deleted_at.is_(None),
+        )
+        .order_by(Video.version_number.desc(), Video.created_at.desc())
+        .limit(1)
+    )
+
+
+def active_job(db: Session, video_id: uuid.UUID) -> Job | None:
+    return db.scalar(
+        select(Job).where(Job.video_id == video_id, Job.status.in_(ACTIVE_JOB_STATUSES)).limit(1)
+    )
+
+
+def latest_job(db: Session, user_id: uuid.UUID, video_id: uuid.UUID) -> Job | None:
+    return db.scalar(
+        select(Job)
+        .where(Job.video_id == video_id, Job.user_id == user_id)
+        .order_by(Job.created_at.desc())
+        .limit(1)
+    )
+
+
+def latest_report(db: Session, user_id: uuid.UUID, video_id: uuid.UUID) -> Report | None:
+    return db.scalar(
+        select(Report)
+        .where(Report.video_id == video_id, Report.user_id == user_id)
+        .order_by(Report.created_at.desc())
+        .limit(1)
+    )
+
+
+def _require_review_project(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> Project:
+    project = projects_service.get_project(db, user_id, project_id)
+    if project is None:
+        raise ServiceError(404, "Проект не найден")
+    if project.mode != "review":
+        raise ServiceError(409, "Нарезка длинных видео появится в следующих обновлениях")
+    return project
+
+
+def enqueue_review(
+    db: Session,
+    user: AuthenticatedUser,
+    plans: PlansConfig,
+    project_id: uuid.UUID,
+    *,
+    now: Clock = utc_now,
+) -> Job:
+    """Ставит проверку в очередь (кнопка «Проверить»). Повторное нажатие — та же задача."""
+    project = _require_review_project(db, user.id, project_id)
+    video = current_video(db, user.id, project.id)
+    if video is None or video.storage_path is None:
+        if video is not None and video.source_deleted_at is not None:
+            raise ServiceError(
+                410,
+                "Исходник удалён: видео хранится 48 часов после проверки. "
+                "Загрузи ролик заново, чтобы проверить ещё раз",
+            )
+        raise ServiceError(409, "В проекте нет загруженного видео")
+
+    existing = active_job(db, video.id)
+    if existing is not None:
+        return existing
+
+    check_minutes_available(db, user, plans)
+
+    options: dict[str, Any] = project.options or {}
+    language = options.get("language")
+    job = Job(
+        project_id=project.id,
+        user_id=user.id,
+        video_id=video.id,
+        kind=KIND_REVIEW,
+        step="queued",
+        status="queued",
+        progress=0,
+        attempt=0,
+        payload={"language": None if language in (None, "auto") else language},
+        created_at=now(),
+    )
+    db.add(job)
+    project.status = PROJECT_QUEUED
+    try:
+        db.commit()
+    except IntegrityError:
+        # Параллельное нажатие успело поставить задачу (уникальный индекс uq_jobs_active_video).
+        db.rollback()
+        raced = active_job(db, video.id)
+        if raced is None:
+            raise
+        return raced
+    db.refresh(job)
+    logger.info("Проверка поставлена в очередь", extra={"job_id": str(job.id)})
+    return job
+
+
+def claim_next(db: Session, *, now: Clock = utc_now) -> Job | None:
+    """Берёт самую старую задачу из очереди. SKIP LOCKED: два воркера не возьмут одну."""
+    job = db.scalar(
+        select(Job)
+        .where(Job.status == "queued")
+        .order_by(Job.created_at)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    if job is None:
+        db.rollback()
+        return None
+    moment = now()
+    job.status = "running"
+    job.attempt = job.attempt + 1
+    job.step = "download"
+    job.progress = STEP_PROGRESS["download"]
+    job.error = None
+    job.started_at = moment
+    job.heartbeat_at = moment
+    project = db.get(Project, job.project_id)
+    if project is not None:
+        project.status = PROJECT_PROCESSING
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def mark_step(db: Session, job_id: uuid.UUID, step: JobStep, *, now: Clock = utc_now) -> None:
+    db.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.status == "running")
+        .values(step=step, progress=STEP_PROGRESS[step], heartbeat_at=now())
+    )
+    db.commit()
+
+
+def heartbeat(db: Session, job_id: uuid.UUID, *, now: Clock = utc_now) -> None:
+    db.execute(
+        update(Job).where(Job.id == job_id, Job.status == "running").values(heartbeat_at=now())
+    )
+    db.commit()
+
+
+def fail_job(
+    db: Session,
+    job: Job,
+    message: str,
+    *,
+    retryable: bool,
+    now: Clock = utc_now,
+) -> None:
+    job.status = "failed"
+    job.error = message
+    job.finished_at = now()
+    job.payload = {**(job.payload or {}), "retryable": retryable}
+    project = db.get(Project, job.project_id)
+    if project is not None and project.deleted_at is None:
+        project.status = PROJECT_FAILED
+    db.commit()
+
+
+def requeue(db: Session, job: Job, *, now: Clock = utc_now) -> None:
+    """Возвращает задачу в очередь (сбой сервиса или остановка воркера)."""
+    job.status = "queued"
+    job.step = "queued"
+    job.progress = 0
+    job.heartbeat_at = None
+    job.created_at = job.created_at or now()
+    project = db.get(Project, job.project_id)
+    if project is not None and project.deleted_at is None:
+        project.status = PROJECT_QUEUED
+    db.commit()
+
+
+def recover_stale(db: Session, config: WorkerConfig, *, now: Clock = utc_now) -> int:
+    """Задачи «в работе» без отметки дольше stale_after_sec: в очередь или в ошибку."""
+    cutoff = now() - dt.timedelta(seconds=config.stale_after_sec)
+    stale = db.scalars(select(Job).where(Job.status == "running", Job.heartbeat_at < cutoff)).all()
+    for job in stale:
+        if job.attempt < config.max_attempts:
+            logger.warning("Зависшая задача возвращена в очередь", extra={"job_id": str(job.id)})
+            requeue(db, job, now=now)
+        else:
+            logger.warning("Зависшая задача остановлена", extra={"job_id": str(job.id)})
+            fail_job(db, job, STALE_FAILED_MESSAGE, retryable=True, now=now)
+    return len(stale)
+
+
+def cancel_active_jobs(db: Session, project_id: uuid.UUID, *, now: Clock = utc_now) -> None:
+    """При удалении проекта: задачи в очереди отменяются, воркер их не возьмёт."""
+    db.execute(
+        update(Job)
+        .where(Job.project_id == project_id, Job.status.in_(ACTIVE_JOB_STATUSES))
+        .values(status="cancelled", finished_at=now())
+    )
+
+
+_STATUSES: tuple[JobStatus, ...] = ("queued", "running", "succeeded", "failed", "cancelled")
+
+
+def _known_status(value: str) -> JobStatus:
+    for status in _STATUSES:
+        if status == value:
+            return status
+    return "failed"
+
+
+def _known_step(value: str) -> JobStep:
+    for step in STEP_PROGRESS:
+        if step == value:
+            return step
+    return "queued"
+
+
+def job_out(job: Job) -> JobOut:
+    payload = job.payload or {}
+    return JobOut(
+        id=job.id,
+        status=_known_status(job.status),
+        step=_known_step(job.step),
+        progress=job.progress,
+        error=job.error,
+        retryable=bool(payload.get("retryable", job.status == "failed")),
+        attempt=job.attempt,
+        created_at=_aware(job.created_at) or utc_now(),
+        finished_at=_aware(job.finished_at),
+    )
+
+
+def project_status(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> ProjectStatusOut:
+    project = projects_service.get_project(db, user_id, project_id)
+    if project is None:
+        raise ServiceError(404, "Проект не найден")
+    video = current_video(db, user_id, project.id)
+    job = latest_job(db, user_id, video.id) if video is not None else None
+    report = latest_report(db, user_id, video.id) if video is not None else None
+    source_available = video is not None and video.storage_path is not None
+    job_is_active = job is not None and job.status in ACTIVE_JOB_STATUSES
+    # Ошибка в самом файле (формат, длина, ориентация) повторится: нужен другой файл.
+    blocked = job is not None and job.status == "failed" and not job_out(job).retryable
+    return ProjectStatusOut(
+        project_id=project.id,
+        project_status=project.status,
+        job=job_out(job) if job is not None else None,
+        report_id=report.id if report is not None else None,
+        can_start=(
+            project.mode == "review" and source_available and not job_is_active and not blocked
+        ),
+        source_available=source_available,
+        source_delete_after=_aware(video.source_delete_after) if video is not None else None,
+    )

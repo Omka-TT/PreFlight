@@ -1,4 +1,4 @@
-"""Модели БД (этап 1). Таблицы clips, brand_kits, connected_accounts и scheduled_posts
+"""Модели БД (этапы 1-5). Таблицы clips, brand_kits, connected_accounts и scheduled_posts
 добавятся миграциями на этапах 8-10.
 
 Бэкенд подключается к БД напрямую и обходит RLS, поэтому каждый запрос обязан
@@ -30,6 +30,7 @@ from sqlalchemy import (
     Uuid,
     false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -127,8 +128,16 @@ class Video(Base):
     __tablename__ = "videos"
     __table_args__ = (
         CheckConstraint("size_bytes IS NULL OR size_bytes >= 0", name="size_bytes"),
+        CheckConstraint("version_number >= 1", name="version_number"),
         # Один загруженный файл нельзя зарегистрировать дважды.
         UniqueConstraint("storage_path", name="uq_videos_storage_path"),
+        Index("ix_videos_user_id_content_sha256", "user_id", "content_sha256"),
+        Index(
+            "ix_videos_source_delete_after",
+            "source_delete_after",
+            postgresql_where=text("source_deleted_at IS NULL"),
+            sqlite_where=text("source_deleted_at IS NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -146,6 +155,12 @@ class Video(Base):
     )
     status: Mapped[str] = mapped_column(Text, server_default="created")
     duration: Mapped[Decimal | None] = mapped_column(Numeric(10, 3))
+    # SHA-256 содержимого: кеш отчёта внутри одного пользователя и сравнение версий.
+    content_sha256: Mapped[str | None] = mapped_column(Text)
+    version_number: Mapped[int] = mapped_column(Integer, server_default="1")
+    # Исходник удаляется из хранилища после этого момента (48 часов после проверки).
+    source_delete_after: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    source_deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = _created_at()
     deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -163,17 +178,49 @@ class Transcript(Base):
     created_at: Mapped[dt.datetime] = _created_at()
 
 
+JOB_STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
+ACTIVE_JOB_STATUSES = ("queued", "running")
+_ACTIVE_JOB_WHERE = "status IN ('queued', 'running')"
+
+
 class Job(Base):
     __tablename__ = "jobs"
-    __table_args__ = (CheckConstraint("progress BETWEEN 0 AND 100", name="progress"),)
+    __table_args__ = (
+        CheckConstraint("progress BETWEEN 0 AND 100", name="progress"),
+        CheckConstraint(
+            "status IN ('queued', 'running', 'succeeded', 'failed', 'cancelled')", name="status"
+        ),
+        Index(
+            "ix_jobs_queue",
+            "created_at",
+            postgresql_where=text("status = 'queued'"),
+            sqlite_where=text("status = 'queued'"),
+        ),
+        # Одна активная задача на видео: двойное нажатие «Проверить» не запустит две оплаты.
+        Index(
+            "uq_jobs_active_video",
+            "video_id",
+            unique=True,
+            postgresql_where=text(_ACTIVE_JOB_WHERE),
+            sqlite_where=text(_ACTIVE_JOB_WHERE),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     project_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
     user_id: Mapped[uuid.UUID] = _owner()
+    video_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("videos.id", ondelete="CASCADE")
+    )
+    kind: Mapped[str] = mapped_column(Text, server_default="review")
     step: Mapped[str] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    status: Mapped[str] = mapped_column(Text, server_default="queued")
+    attempt: Mapped[int] = mapped_column(Integer, server_default="0")
+    # Воркер обновляет отметку, пока работает; зависшую задачу возвращают в очередь.
+    heartbeat_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    payload: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
     progress: Mapped[int] = mapped_column(SmallInteger, server_default="0")
     error: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
@@ -182,8 +229,13 @@ class Job(Base):
 
 
 class Report(Base):
+    """Отчёт проверки. Неизменяемый: в PostgreSQL UPDATE запрещён триггером (миграция 0004)."""
+
     __tablename__ = "reports"
-    __table_args__ = (CheckConstraint("score IS NULL OR score BETWEEN 0 AND 100", name="score"),)
+    __table_args__ = (
+        CheckConstraint("score IS NULL OR score BETWEEN 0 AND 100", name="score"),
+        Index("ix_reports_cache", "user_id", "content_sha256", "rubric_version", "scoring_version"),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     video_id: Mapped[uuid.UUID] = mapped_column(
@@ -193,10 +245,16 @@ class Report(Base):
     score: Mapped[int | None] = mapped_column(SmallInteger)
     verdict: Mapped[str | None] = mapped_column(Text)
     subscores: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
-    criteria: Mapped[list[dict[str, Any]]] = mapped_column(JsonType, default=list)
-    advice: Mapped[list[dict[str, Any]]] = mapped_column(JsonType, default=list)
     # Версии моделей ИИ и рубрики, которыми получен отчёт.
     model_versions: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
+    # Отчёт целиком (ReviewReport) и входы для пересчёта формулы без платных вызовов:
+    # метрики пайплайна, метрики речи и ответ ИИ. Слова речи лежат в transcripts.
+    report: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
+    inputs: Mapped[dict[str, Any] | None] = mapped_column(JsonType)
+    content_sha256: Mapped[str | None] = mapped_column(Text)
+    rubric_version: Mapped[str | None] = mapped_column(Text)
+    scoring_version: Mapped[str | None] = mapped_column(Text)
+    language: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = _created_at()
 
 
@@ -251,13 +309,20 @@ class Result(Base):
     __table_args__ = (
         CheckConstraint("views_48h IS NULL OR views_48h >= 0", name="views_48h"),
         CheckConstraint("views_7d IS NULL OR views_7d >= 0", name="views_7d"),
+        CheckConstraint(
+            "platform IN ('tiktok', 'youtube_shorts', 'instagram_reels')", name="platform"
+        ),
+        UniqueConstraint("video_id", "platform", name="uq_results_video_id_platform"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
-    video_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("videos.id", ondelete="CASCADE"), unique=True
-    )
+    video_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("videos.id", ondelete="CASCADE"))
     user_id: Mapped[uuid.UUID] = _owner()
+    report_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("reports.id", ondelete="SET NULL")
+    )
+    platform: Mapped[str] = mapped_column(Text)
+    published_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     views_48h: Mapped[int | None] = mapped_column(BigInteger)
     views_7d: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[dt.datetime] = _created_at()

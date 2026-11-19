@@ -1,0 +1,625 @@
+"""Очередь, воркер, кеш, минуты, очистка и отчёт (этап 5). Нужен ffmpeg в PATH.
+
+Groq и Gemini подменены, хранилище в памяти, база — SQLite.
+"""
+
+import datetime as dt
+import uuid
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.ai_config import load_ai_config
+from app.core.pipeline_config import load_pipeline_config
+from app.core.plans import get_plans
+from app.core.processing_config import ProcessingConfig, load_processing_config
+from app.core.scoring_config import load_scoring_config
+from app.db.models import Job, Report, Transcript, UsageCounter, Video
+from app.services import jobs as jobs_service
+from app.services import reports as reports_service
+from app.services.cleanup import run_cleanup
+from app.services.external import ExternalServiceError
+from app.services.processing import ProcessingDeps
+from app.services.profiles import billed_minutes, current_period
+from app.services.review import ReviewDeps
+from app.services.uploads import storage_path_for
+from app.worker import Worker
+from tests.conftest import AuthHeaders, FakeStorage
+from tests.review_fakes import FakeTranscriber, FakeVideoModel, ai_payload, replies
+from tests.video_factory import make_video
+
+REPO_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
+USER_A = uuid.UUID("aaaaaaaa-0000-4000-8000-000000000001")
+USER_B = uuid.UUID("bbbbbbbb-0000-4000-8000-000000000002")
+START = dt.datetime(2026, 11, 19, 10, 0, tzinfo=dt.UTC)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.moment = START
+
+    def __call__(self) -> dt.datetime:
+        return self.moment
+
+    def advance(self, **delta: float) -> None:
+        self.moment = self.moment + dt.timedelta(**delta)
+
+
+class FailingTranscriber:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+        self.calls = 0
+
+    def transcribe(self, audio_path: Path, language: str | None) -> object:
+        self.calls += 1
+        raise self.error
+
+
+@pytest.fixture(scope="module")
+def clip(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return make_video(tmp_path_factory.mktemp("processing") / "clip.mp4")
+
+
+@pytest.fixture
+def processing_config() -> ProcessingConfig:
+    return load_processing_config(REPO_CONFIG_DIR)
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+def _deps(
+    storage: FakeStorage,
+    clock: Clock,
+    processing_config: ProcessingConfig,
+    *,
+    model: FakeVideoModel | None = None,
+    transcriber: object | None = None,
+) -> ProcessingDeps:
+    # Пайплайн режима проверки считает склейки через PySceneDetect.
+    pytest.importorskip("scenedetect")
+    return ProcessingDeps(
+        storage=storage,
+        review_deps=ReviewDeps(
+            transcriber=transcriber or FakeTranscriber([("привет", 0.2, 0.6)]),  # type: ignore[arg-type]
+            whisper_model="whisper-test",
+            video_model=model or FakeVideoModel(replies(ai_payload())),
+        ),
+        plans=get_plans(),
+        pipeline_config=load_pipeline_config(REPO_CONFIG_DIR),
+        ai_config=load_ai_config(REPO_CONFIG_DIR),
+        scoring_config=load_scoring_config(REPO_CONFIG_DIR),
+        processing_config=processing_config,
+        now=clock,
+    )
+
+
+def _project(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    user_id: uuid.UUID = USER_A,
+    *,
+    mode: str = "review",
+) -> str:
+    upload_id = uuid.uuid4()
+    storage.put_file(storage_path_for(user_id, upload_id), clip)
+    response = client.post(
+        "/api/v1/projects",
+        headers=auth_headers(user_id),
+        json={
+            "mode": mode,
+            "options": {"language": "ru"},
+            "source": {"type": "upload", "upload_id": str(upload_id), "filename": "ролик.mp4"},
+        },
+    )
+    assert response.status_code == 201, response.text
+    return str(response.json()["id"])
+
+
+def _start(client: TestClient, auth_headers: AuthHeaders, project_id: str) -> dict[str, object]:
+    response = client.post(f"/api/v1/projects/{project_id}/review", headers=auth_headers(USER_A))
+    assert response.status_code == 202, response.text
+    body: dict[str, object] = response.json()
+    return body
+
+
+def _status(client: TestClient, auth_headers: AuthHeaders, project_id: str) -> dict[str, object]:
+    response = client.get(f"/api/v1/projects/{project_id}/status", headers=auth_headers(USER_A))
+    assert response.status_code == 200, response.text
+    body: dict[str, object] = response.json()
+    return body
+
+
+def _job(status: dict[str, object]) -> dict[str, object]:
+    job = status["job"]
+    assert isinstance(job, dict)
+    return job
+
+
+# ---------- Кнопка «Проверить» и статус ----------
+
+
+def test_review_is_queued_once_even_on_double_click(
+    client: TestClient, auth_headers: AuthHeaders, storage: FakeStorage, clip: Path, db: Session
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    before = _status(client, auth_headers, project_id)
+    assert before["job"] is None
+    assert before["can_start"] is True
+
+    first = _start(client, auth_headers, project_id)
+    second = _start(client, auth_headers, project_id)
+
+    assert _job(first)["id"] == _job(second)["id"]
+    assert _job(first)["status"] == "queued"
+    assert first["can_start"] is False
+    assert first["project_status"] == "queued"
+    assert len(db.scalars(select(Job)).all()) == 1
+
+
+def test_other_user_cannot_start_or_see_review(
+    client: TestClient, auth_headers: AuthHeaders, storage: FakeStorage, clip: Path
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    for method, path in (
+        ("POST", "review"),
+        ("GET", "status"),
+        ("GET", "report"),
+        ("GET", "playback"),
+        ("GET", "report/markers.csv"),
+    ):
+        response = client.request(
+            method, f"/api/v1/projects/{project_id}/{path}", headers=auth_headers(USER_B)
+        )
+        assert response.status_code == 404, (method, path)
+
+
+def test_clipping_project_cannot_be_reviewed(
+    client: TestClient, auth_headers: AuthHeaders, storage: FakeStorage, clip: Path
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip, mode="clipping")
+    response = client.post(f"/api/v1/projects/{project_id}/review", headers=auth_headers(USER_A))
+    assert response.status_code == 409
+
+
+def test_review_is_refused_when_minutes_are_used_up(
+    client: TestClient, auth_headers: AuthHeaders, storage: FakeStorage, clip: Path, db: Session
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    limit = get_plans().limits_for("free").minutes_per_month
+    db.add(UsageCounter(user_id=USER_A, period=current_period(), minutes_used=Decimal(limit)))
+    db.commit()
+
+    response = client.post(f"/api/v1/projects/{project_id}/review", headers=auth_headers(USER_A))
+
+    assert response.status_code == 403
+    assert "закончились" in response.json()["detail"]
+
+
+# ---------- Воркер ----------
+
+
+def _worker(session_factory: sessionmaker[Session], deps: ProcessingDeps) -> Worker:
+    return Worker(session_factory, deps, sleep=lambda _sec: None)
+
+
+def test_worker_builds_report_saves_words_and_charges_minutes(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    model = FakeVideoModel(replies(ai_payload()))
+    deps = _deps(storage, clock, processing_config, model=model)
+
+    assert _worker(session_factory, deps).run_once() is True
+
+    status = _status(client, auth_headers, project_id)
+    job = _job(status)
+    assert job["status"] == "succeeded"
+    assert job["progress"] == 100
+    assert status["project_status"] == "ready"
+    assert status["report_id"] is not None
+    assert status["can_start"] is True
+
+    report = db.scalars(select(Report)).one()
+    assert report.rubric_version is not None
+    assert report.content_sha256 is not None and len(report.content_sha256) == 64
+    assert report.report is not None and report.inputs is not None
+    assert "artifacts" not in report.inputs["analysis"]
+    assert report.inputs["language"] == "ru"
+    assert len(model.opened) == 1
+
+    words = db.scalars(select(Transcript)).one()
+    assert words.user_id == USER_A
+    assert words.words[0]["word"] == "привет"
+
+    video = db.scalars(select(Video)).one()
+    assert video.status == "reviewed"
+    assert video.source_delete_after is not None
+    delete_after = jobs_service._aware(video.source_delete_after)
+    assert delete_after == START + dt.timedelta(hours=48)
+
+    counter = db.get(UsageCounter, (USER_A, current_period(START.date())))
+    assert counter is not None
+    assert counter.minutes_used == billed_minutes(float(video.duration or 0))
+    assert counter.minutes_used > 0
+
+
+def test_report_endpoint_hides_internal_costs_and_has_disclaimer(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+
+    response = client.get(f"/api/v1/projects/{project_id}/report", headers=auth_headers(USER_A))
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    report = body["report"]
+    assert report["usage"] is None
+    assert report["disclaimer"] == "Диагностика на основе анализа видео. Не гарантирует результат"
+    assert body["from_cache"] is False
+    assert body["source_available"] is True
+    assert all(item["id"] for item in report["advice"])
+
+    playback = client.get(f"/api/v1/projects/{project_id}/playback", headers=auth_headers(USER_A))
+    assert playback.status_code == 200
+    assert "token=read" in playback.json()["url"]
+
+
+def test_same_file_again_uses_cache_without_paid_calls_or_minutes(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    first = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, first)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+    used_after_first = db.get(UsageCounter, (USER_A, current_period(START.date())))
+    assert used_after_first is not None
+    minutes = used_after_first.minutes_used
+
+    second = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, second)
+    model = FakeVideoModel(replies(ai_payload()))
+    transcriber = FakeTranscriber([])
+    deps = _deps(storage, clock, processing_config, model=model, transcriber=transcriber)
+    _worker(session_factory, deps).run_once()
+
+    assert model.opened == []
+    assert transcriber.calls == 0
+    db.expire_all()
+    counter = db.get(UsageCounter, (USER_A, current_period(START.date())))
+    assert counter is not None and counter.minutes_used == minutes
+    body = client.get(f"/api/v1/projects/{second}/report", headers=auth_headers(USER_A)).json()
+    assert body["from_cache"] is True
+    assert len(db.scalars(select(Transcript)).all()) == 2
+
+
+def test_cache_is_not_shared_between_users(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+) -> None:
+    mine = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, mine)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+
+    theirs = _project(client, auth_headers, storage, clip, user_id=USER_B)
+    response = client.post(f"/api/v1/projects/{theirs}/review", headers=auth_headers(USER_B))
+    assert response.status_code == 202
+    model = FakeVideoModel(replies(ai_payload()))
+    _worker(session_factory, _deps(storage, clock, processing_config, model=model)).run_once()
+
+    assert len(model.opened) == 1
+
+
+def test_service_failure_is_retried_then_reported(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    transcriber = FailingTranscriber(
+        ExternalServiceError("Groq", "Сервис распознавания речи недоступен", retryable=True)
+    )
+    worker = _worker(
+        session_factory, _deps(storage, clock, processing_config, transcriber=transcriber)
+    )
+
+    assert worker.run_once() is True
+    assert _job(_status(client, auth_headers, project_id))["status"] == "queued"
+    assert worker.run_once() is True
+
+    job = _job(_status(client, auth_headers, project_id))
+    assert transcriber.calls == processing_config.worker.max_attempts
+    assert job["status"] == "failed"
+    assert job["retryable"] is True
+    assert "Проверить" in str(job["error"])
+    assert db.scalars(select(Report)).all() == []
+    assert db.scalars(select(UsageCounter)).all() == []
+    assert _status(client, auth_headers, project_id)["can_start"] is True
+
+
+def test_invalid_video_fails_without_retry_or_charge(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    tmp_path: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    horizontal = make_video(tmp_path / "wide.mp4", size="480x270")
+    project_id = _project(client, auth_headers, storage, horizontal)
+    _start(client, auth_headers, project_id)
+    model = FakeVideoModel(replies(ai_payload()))
+
+    _worker(session_factory, _deps(storage, clock, processing_config, model=model)).run_once()
+
+    status = _status(client, auth_headers, project_id)
+    job = _job(status)
+    assert job["status"] == "failed"
+    assert job["retryable"] is False
+    assert job["attempt"] == 1
+    assert status["can_start"] is False
+    assert model.opened == []
+    assert db.scalars(select(UsageCounter)).all() == []
+
+
+def test_video_longer_than_minutes_left_is_refused_before_paid_calls(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    limit = get_plans().limits_for("free").minutes_per_month
+    db.add(
+        UsageCounter(
+            user_id=USER_A,
+            period=current_period(START.date()),
+            minutes_used=Decimal(limit) - Decimal("0.01"),
+        )
+    )
+    db.commit()
+    model = FakeVideoModel(replies(ai_payload()))
+
+    _worker(session_factory, _deps(storage, clock, processing_config, model=model)).run_once()
+
+    job = _job(_status(client, auth_headers, project_id))
+    assert job["status"] == "failed"
+    assert "Не хватает минут" in str(job["error"])
+    assert job["retryable"] is True
+    assert model.opened == []
+
+
+def test_stale_running_job_is_requeued_then_failed(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    config = processing_config.worker
+
+    for _attempt in range(config.max_attempts):
+        claimed = jobs_service.claim_next(db, now=clock)
+        assert claimed is not None
+        clock.advance(seconds=config.stale_after_sec + 1)
+        jobs_service.recover_stale(db, config, now=clock)
+
+    job = _job(_status(client, auth_headers, project_id))
+    assert job["status"] == "failed"
+    assert job["retryable"] is True
+    assert jobs_service.claim_next(db, now=clock) is None
+
+
+def test_deleted_project_job_is_cancelled(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    deleted = client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers(USER_A))
+    assert deleted.status_code == 204
+
+    assert _worker(session_factory, _deps(storage, clock, processing_config)).run_once() is False
+    assert db.scalars(select(Job)).one().status == "cancelled"
+
+
+# ---------- Очистка ----------
+
+
+def test_source_is_deleted_after_48_hours_and_report_stays(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+    retention = processing_config.retention
+
+    clock.advance(hours=47)
+    run_cleanup(db, storage, retention, orphan_finder=None, now=clock)
+    assert storage.deleted_paths == []
+
+    clock.advance(hours=2)
+    result = run_cleanup(db, storage, retention, orphan_finder=None, now=clock)
+
+    assert result.expired_sources == 1
+    assert len(storage.deleted_paths) == 1
+    status = _status(client, auth_headers, project_id)
+    assert status["source_available"] is False
+    assert status["can_start"] is False
+    report = client.get(f"/api/v1/projects/{project_id}/report", headers=auth_headers(USER_A))
+    assert report.status_code == 200
+    assert report.json()["source_available"] is False
+    playback = client.get(f"/api/v1/projects/{project_id}/playback", headers=auth_headers(USER_A))
+    assert playback.status_code == 410
+    again = client.post(f"/api/v1/projects/{project_id}/review", headers=auth_headers(USER_A))
+    assert again.status_code == 410
+
+
+class FakeOrphans:
+    def __init__(self, paths: list[str]) -> None:
+        self.paths = paths
+        self.cutoffs: list[dt.datetime] = []
+
+    def find(self, older_than: dt.datetime, limit: int) -> list[str]:
+        self.cutoffs.append(older_than)
+        return self.paths[:limit]
+
+
+def test_orphan_uploads_are_deleted_but_foreign_paths_are_kept(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    registered = db.scalars(select(Video.storage_path)).one()
+    assert registered is not None and project_id
+    orphan = storage_path_for(USER_A, uuid.uuid4())
+    storage.put(orphan, 10)
+    finder = FakeOrphans([orphan, registered, "manual/notes.txt"])
+
+    result = run_cleanup(db, storage, processing_config.retention, orphan_finder=finder, now=clock)
+
+    assert result.orphans == 1
+    assert storage.deleted_paths == [orphan]
+    assert finder.cutoffs == [START - dt.timedelta(hours=24)]
+
+
+def test_cleanup_retries_files_of_deleted_projects(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    storage.fail_delete = True
+    assert (
+        client.delete(f"/api/v1/projects/{project_id}", headers=auth_headers(USER_A)).status_code
+        == 204
+    )
+    storage.fail_delete = False
+
+    result = run_cleanup(db, storage, processing_config.retention, orphan_finder=None, now=clock)
+
+    assert result.deleted_projects == 1
+    db.expire_all()
+    assert db.scalars(select(Video)).one().storage_path is None
+
+
+# ---------- Маркеры ----------
+
+
+def test_markers_csv_has_header_bom_and_advice_rows(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    payload = ai_payload(
+        score=50,
+        hook={"score": 20, "evidence_sec": 1.0, "fix": "Сразу покажи результат"},
+    )
+    model = FakeVideoModel(replies(payload))
+    _worker(session_factory, _deps(storage, clock, processing_config, model=model)).run_once()
+
+    response = client.get(
+        f"/api/v1/projects/{project_id}/report/markers.csv", headers=auth_headers(USER_A)
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    text = response.content.decode("utf-8")
+    assert text.startswith("﻿Таймкод;Секунда;Тип;Критерий;Текст;Источник")
+    lines = text.strip().splitlines()
+    assert len(lines) >= 2
+    assert any(";Совет;" in line for line in lines)
+    assert "Сразу покажи результат" in text
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("=1+1", "'=1+1"),
+        ("-громче", "'-громче"),
+        ("@x", "'@x"),
+        ("На 0:01 — текст", "На 0:01 — текст"),
+    ],
+)
+def test_csv_cells_cannot_start_a_formula(value: str, expected: str) -> None:
+    assert reports_service._cell(value) == expected

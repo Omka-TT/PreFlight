@@ -21,8 +21,9 @@ from app.core.security import AuthenticatedUser
 from app.db.models import Project, Video
 from app.schemas.project import CreateProjectRequest, UploadSource, YoutubeSource
 from app.schemas.upload import SignUploadRequest, SignUploadResponse
+from app.services import jobs as jobs_service
 from app.services import projects as projects_service
-from app.services.profiles import current_period, get_minutes_used, get_or_create_profile
+from app.services.profiles import check_minutes_available
 from app.services.storage import Storage, StorageError
 
 logger = logging.getLogger(__name__)
@@ -74,19 +75,6 @@ def _check_file_type(filename: str, content_type: str, limits: UploadLimits) -> 
         raise ServiceError(415, "Поддерживаются только видео в форматах MP4 и MOV")
 
 
-def _check_minutes_available(db: Session, user: AuthenticatedUser, plans: PlansConfig) -> None:
-    """Лимит проверяется до дорогих операций: без минут загрузка не начинается."""
-    profile = get_or_create_profile(db, user.id, user.email)
-    limit = plans.limits_for(profile.plan).minutes_per_month
-    used = get_minutes_used(db, user.id, current_period())
-    if used >= limit:
-        raise ServiceError(
-            403,
-            f"Минуты обработки на этот месяц закончились ({limit} из {limit}). "
-            "Они обновятся в начале следующего месяца, либо можно улучшить тариф",
-        )
-
-
 def sign_upload(
     db: Session,
     storage: Storage,
@@ -99,7 +87,7 @@ def sign_upload(
     max_mb = limits.max_file_mb(request.mode)
     if request.size_bytes > limits.max_file_bytes(request.mode):
         raise ServiceError(413, too_large_message(request.size_bytes, max_mb))
-    _check_minutes_available(db, user, plans)
+    check_minutes_available(db, user, plans)
 
     upload_id = uuid.uuid4()
     upload_url = storage.create_signed_upload_url(storage_path_for(user.id, upload_id))
@@ -117,7 +105,7 @@ def create_project(
     user: AuthenticatedUser,
     request: CreateProjectRequest,
 ) -> Project:
-    _check_minutes_available(db, user, plans)
+    check_minutes_available(db, user, plans)
     if isinstance(request.source, UploadSource):
         return _create_from_upload(db, storage, plans.upload, user, request, request.source)
     return _create_from_youtube(db, user, request, request.source)
@@ -229,6 +217,8 @@ def delete_project(
         # Если хранилище не ответило, путь остаётся в строке: файл доудалит плановая очистка.
         video.deleted_at = now
     project.deleted_at = now
+    # Воркер не возьмёт отменённую задачу, а взятую бросит, увидев удалённый проект.
+    jobs_service.cancel_active_jobs(db, project.id)
     db.commit()
     return True
 

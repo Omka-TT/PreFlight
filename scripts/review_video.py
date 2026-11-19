@@ -20,11 +20,12 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "apps" / "api"))
 
 from app.core.ai_config import AiConfig, load_ai_config  # noqa: E402
-from app.core.config import ConfigurationError, get_settings  # noqa: E402
+from app.core.config import ConfigurationError  # noqa: E402
 from app.core.logging import configure_console_logging  # noqa: E402
 from app.core.pipeline_config import load_pipeline_config  # noqa: E402
 from app.core.scoring_config import load_scoring_config  # noqa: E402
 from app.schemas.review import CostEstimate  # noqa: E402
+from app.services.clients import build_review_deps  # noqa: E402
 from app.services.external import ExternalServiceError  # noqa: E402
 from app.services.ffmpeg_tools import PipelineError  # noqa: E402
 from app.services.review import ReviewCancelled, ReviewDeps, run_review  # noqa: E402
@@ -150,24 +151,7 @@ def _report_undeleted(video_model: object) -> None:
 
 def build_deps(ai_config: AiConfig) -> ReviewDeps:
     """Настоящие клиенты Groq и Gemini с ключами и моделями из .env."""
-    # Импорт здесь: SDK Gemini нужен только для настоящего прогона.
-    from app.services.gemini_client import GeminiVideoModel
-    from app.services.transcription import GroqTranscriber
-
-    settings = get_settings()
-    whisper_model = settings.require_model("whisper_model")
-    transcriber = GroqTranscriber(
-        api_key=settings.require_secret("groq_api_key"),
-        model=whisper_model,
-        config=ai_config.transcription,
-    )
-    video_model = GeminiVideoModel(
-        api_key=settings.require_secret("gemini_api_key"),
-        model=settings.require_model("gemini_model"),
-        fallback_models=settings.gemini_fallback_model_list,
-        config=ai_config.ai_review,
-    )
-    return ReviewDeps(transcriber=transcriber, whisper_model=whisper_model, video_model=video_model)
+    return build_review_deps(ai_config)
 
 
 if __name__ == "__main__":

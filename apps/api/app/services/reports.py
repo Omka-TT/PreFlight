@@ -1,0 +1,129 @@
+"""Отчёт проверки для пользователя: JSON, ссылка на видео для плеера, маркеры CSV."""
+
+import csv
+import io
+import uuid
+
+from sqlalchemy.orm import Session
+
+from app.core.errors import ServiceError
+from app.core.processing_config import PlaybackConfig
+from app.db.models import Report, Video
+from app.schemas.processing import PlaybackOut, PublicReviewReport, ReportOut
+from app.schemas.review import ReviewReport
+from app.services import jobs as jobs_service
+from app.services import projects as projects_service
+from app.services.storage import Storage, StorageObjectMissing
+
+NO_REPORT_MESSAGE = "Отчёта пока нет: нажми «Проверить»"
+SOURCE_GONE_MESSAGE = "Видео удалено через 48 часов после проверки. Отчёт остаётся доступным"
+
+# Первый символ, с которого Excel начинает формулу: такие ячейки экранируются.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+CSV_HEADER = ("Таймкод", "Секунда", "Тип", "Критерий", "Текст", "Источник")
+
+
+def _project_video_report(
+    db: Session, user_id: uuid.UUID, project_id: uuid.UUID
+) -> tuple[Video, Report]:
+    project = projects_service.get_project(db, user_id, project_id)
+    if project is None:
+        raise ServiceError(404, "Проект не найден")
+    video = jobs_service.current_video(db, user_id, project.id)
+    report = jobs_service.latest_report(db, user_id, video.id) if video is not None else None
+    if video is None or report is None or report.report is None:
+        raise ServiceError(404, NO_REPORT_MESSAGE)
+    return video, report
+
+
+def parse_report(report: Report) -> ReviewReport:
+    return ReviewReport.model_validate(report.report)
+
+
+def get_report(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> ReportOut:
+    video, report = _project_video_report(db, user_id, project_id)
+    stored = parse_report(report)
+    public = PublicReviewReport.model_validate(stored.model_dump(exclude={"usage"}))
+    return ReportOut(
+        id=report.id,
+        project_id=project_id,
+        created_at=jobs_service._aware(report.created_at) or jobs_service.utc_now(),
+        video_duration_sec=float(video.duration) if video.duration is not None else None,
+        from_cache="cache_of" in (report.model_versions or {}),
+        source_available=video.storage_path is not None,
+        source_delete_after=jobs_service._aware(video.source_delete_after),
+        report=public,
+    )
+
+
+def playback_url(
+    db: Session,
+    storage: Storage,
+    config: PlaybackConfig,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID,
+) -> PlaybackOut:
+    project = projects_service.get_project(db, user_id, project_id)
+    if project is None:
+        raise ServiceError(404, "Проект не найден")
+    video = jobs_service.current_video(db, user_id, project.id)
+    if video is None or video.storage_path is None:
+        raise ServiceError(410, SOURCE_GONE_MESSAGE)
+    try:
+        url = storage.create_signed_download_url(video.storage_path, config.url_ttl_sec)
+    except StorageObjectMissing as exc:
+        raise ServiceError(410, SOURCE_GONE_MESSAGE) from exc
+    return PlaybackOut(url=url, expires_in_sec=config.url_ttl_sec)
+
+
+def timecode(seconds: float) -> str:
+    total = max(round(seconds), 0)
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def _cell(value: str) -> str:
+    return f"'{value}" if value.startswith(_FORMULA_PREFIXES) else value
+
+
+def markers_csv(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> str:
+    """Маркеры для монтажа: главная слабость и советы с секундой, по времени.
+
+    Разделитель «;» и BOM: так файл без настройки открывается в Excel с русской локалью.
+    Монтажная программа пока не выбрана, поэтому формат общий (этап 9 добавит нужный).
+    """
+    _video, report = _project_video_report(db, user_id, project_id)
+    parsed = parse_report(report)
+    rows: list[tuple[float, str, str, str, str]] = []
+    weakness = parsed.main_weakness
+    if weakness is not None and weakness.evidence_sec is not None:
+        rows.append(
+            (
+                weakness.evidence_sec,
+                weakness.title,
+                weakness.criterion_title,
+                weakness.text,
+                "по оценке ИИ",
+            )
+        )
+    for advice in parsed.advice:
+        if advice.evidence_sec is None:
+            continue
+        rows.append((advice.evidence_sec, "Совет", advice.title, advice.text, advice.source))
+    rows.sort(key=lambda row: row[0])
+
+    buffer = io.StringIO()
+    buffer.write("﻿")
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    writer.writerow(CSV_HEADER)
+    for seconds, kind, criterion, text, source in rows:
+        writer.writerow(
+            (
+                timecode(seconds),
+                f"{seconds:.1f}".replace(".", ","),
+                kind,
+                _cell(criterion),
+                _cell(text),
+                source,
+            )
+        )
+    return buffer.getvalue()

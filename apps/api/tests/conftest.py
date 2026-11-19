@@ -17,7 +17,7 @@ from app.core.security import get_token_verifier
 from app.db.models import Base
 from app.db.session import get_db
 from app.main import app
-from app.services.storage import StorageError, StoredObject, get_storage
+from app.services.storage import StorageError, StorageObjectMissing, StoredObject, get_storage
 from tests.jwt_helpers import AUDIENCE, ISSUER, generate_key, make_token
 
 REPO_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
@@ -33,6 +33,10 @@ class FakeStorage:
         self.signed_paths: list[str] = []
         self.deleted_paths: list[str] = []
         self.fail_delete = False
+        self.fail_download = False
+        # Содержимое «загруженных» файлов для скачивания воркером.
+        self.contents: dict[str, bytes] = {}
+        self.downloads: list[str] = []
 
     def put(self, path: str, size_bytes: int, content_type: str | None = "video/mp4") -> None:
         self.objects[path] = StoredObject(size_bytes=size_bytes, content_type=content_type)
@@ -44,11 +48,34 @@ class FakeStorage:
     def get_object_info(self, path: str) -> StoredObject | None:
         return self.objects.get(path)
 
+    def put_file(self, path: str, source: Path, content_type: str = "video/mp4") -> None:
+        data = source.read_bytes()
+        self.contents[path] = data
+        self.put(path, len(data), content_type)
+
     def delete_object(self, path: str) -> None:
         if self.fail_delete:
             raise StorageError("Хранилище недоступно")
         self.deleted_paths.append(path)
         self.objects.pop(path, None)
+        self.contents.pop(path, None)
+
+    def create_signed_download_url(self, path: str, expires_in_sec: int) -> str:
+        if path not in self.objects:
+            raise StorageObjectMissing("Файл не найден в хранилище")
+        return f"https://storage.test/object/sign/videos/{path}?token=read&ttl={expires_in_sec}"
+
+    def download_to(self, path: str, target: Path, max_bytes: int) -> int:
+        if self.fail_download:
+            raise StorageError("Хранилище недоступно")
+        if path not in self.contents:
+            raise StorageObjectMissing("Файл не найден в хранилище")
+        data = self.contents[path]
+        if len(data) > max_bytes:
+            raise StorageError("Файл в хранилище больше допустимого размера")
+        self.downloads.append(path)
+        target.write_bytes(data)
+        return len(data)
 
 
 @pytest.fixture(autouse=True)
