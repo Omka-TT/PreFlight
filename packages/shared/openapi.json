@@ -1,6 +1,35 @@
 {
   "components": {
     "schemas": {
+      "ActionResultOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "confirmed",
+              "declined"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "project_id"
+        ],
+        "title": "ActionResultOut",
+        "type": "object"
+      },
       "AdviceItem": {
         "properties": {
           "criterion": {
@@ -61,6 +90,183 @@
           "impact"
         ],
         "title": "AdviceItem",
+        "type": "object"
+      },
+      "ChatMessageOut": {
+        "properties": {
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "title": "Meta",
+            "type": "object"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant",
+              "tool"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "content",
+          "meta",
+          "created_at"
+        ],
+        "title": "ChatMessageOut",
+        "type": "object"
+      },
+      "ChatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "advice_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "pattern": "^[a-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advice Id"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "quick_action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "priorities",
+                  "rewrite_hook",
+                  "caption"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quick Action"
+          }
+        },
+        "title": "ChatRequest",
+        "type": "object"
+      },
+      "CoachUsage": {
+        "properties": {
+          "conversation_limit": {
+            "title": "Conversation Limit",
+            "type": "integer"
+          },
+          "conversation_tokens": {
+            "title": "Conversation Tokens",
+            "type": "integer"
+          },
+          "left_today": {
+            "title": "Left Today",
+            "type": "integer"
+          },
+          "limit_today": {
+            "title": "Limit Today",
+            "type": "integer"
+          },
+          "used_today": {
+            "title": "Used Today",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "used_today",
+          "limit_today",
+          "left_today",
+          "conversation_tokens",
+          "conversation_limit"
+        ],
+        "title": "CoachUsage",
+        "type": "object"
+      },
+      "ConversationOut": {
+        "properties": {
+          "greeting": {
+            "enum": [
+              "none",
+              "needed",
+              "pending",
+              "ready"
+            ],
+            "title": "Greeting",
+            "type": "string"
+          },
+          "has_report": {
+            "title": "Has Report",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessageOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/CoachUsage"
+          }
+        },
+        "required": [
+          "items",
+          "usage",
+          "greeting",
+          "has_report"
+        ],
+        "title": "ConversationOut",
         "type": "object"
       },
       "CreateProjectRequest": {
@@ -200,6 +406,21 @@
           "labels"
         ],
         "title": "CriterionReport",
+        "type": "object"
+      },
+      "GreetingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "GreetingRequest",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1184,6 +1405,298 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/agent/actions/{action_id}/confirm": {
+      "post": {
+        "description": "Кнопка «Подтвердить» на карточке. Повторное нажатие — 409, чужая карточка — 404.",
+        "operationId": "confirm_action_api_v1_agent_actions__action_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Action Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm Action",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/actions/{action_id}/decline": {
+      "post": {
+        "operationId": "decline_action_api_v1_agent_actions__action_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Action Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decline Action",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/chat": {
+      "post": {
+        "description": "Сообщение тренеру. Дневной лимит проверяется до потока (429).",
+        "operationId": "chat_api_v1_agent_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/x-ndjson": {}
+            },
+            "description": "Поток событий"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Chat",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/conversation": {
+      "delete": {
+        "description": "«Новый диалог»: сообщения удаляются (учёт расходов в agent_runs остаётся).",
+        "operationId": "clear_conversation_api_v1_agent_conversation_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Clear Conversation",
+        "tags": [
+          "agent"
+        ]
+      },
+      "get": {
+        "description": "Сообщения диалога (проект или общий чат), остаток лимита, состояние приветствия.",
+        "operationId": "get_conversation_api_v1_agent_conversation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Conversation",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
+    "/api/v1/agent/greeting": {
+      "post": {
+        "description": "Первое сообщение с планом по отчёту. Не идёт в дневной лимит; одно на отчёт.",
+        "operationId": "greeting_api_v1_agent_greeting_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GreetingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/x-ndjson": {}
+            },
+            "description": "Поток событий"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Greeting",
+        "tags": [
+          "agent"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "description": "Проверка, что API запущен.",

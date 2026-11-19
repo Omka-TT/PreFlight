@@ -4,6 +4,107 @@
  */
 
 export interface paths {
+    "/api/v1/agent/actions/{action_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Action
+         * @description Кнопка «Подтвердить» на карточке. Повторное нажатие — 409, чужая карточка — 404.
+         */
+        post: operations["confirm_action_api_v1_agent_actions__action_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/actions/{action_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline Action */
+        post: operations["decline_action_api_v1_agent_actions__action_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chat
+         * @description Сообщение тренеру. Дневной лимит проверяется до потока (429).
+         */
+        post: operations["chat_api_v1_agent_chat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Conversation
+         * @description Сообщения диалога (проект или общий чат), остаток лимита, состояние приветствия.
+         */
+        get: operations["get_conversation_api_v1_agent_conversation_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Clear Conversation
+         * @description «Новый диалог»: сообщения удаляются (учёт расходов в agent_runs остаётся).
+         */
+        delete: operations["clear_conversation_api_v1_agent_conversation_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/greeting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Greeting
+         * @description Первое сообщение с планом по отчёту. Не идёт в дневной лимит; одно на отчёт.
+         */
+        post: operations["greeting_api_v1_agent_greeting_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -207,6 +308,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActionResultOut */
+        ActionResultOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "confirmed" | "declined";
+        };
         /** AdviceItem */
         AdviceItem: {
             /**
@@ -230,6 +349,64 @@ export interface components {
             text: string;
             /** Title */
             title: string;
+        };
+        /** ChatMessageOut */
+        ChatMessageOut: {
+            /** Content */
+            content: string;
+            /** Created At */
+            created_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Meta */
+            meta: {
+                [key: string]: unknown;
+            };
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant" | "tool";
+        };
+        /** ChatRequest */
+        ChatRequest: {
+            /** Advice Id */
+            advice_id?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Quick Action */
+            quick_action?: ("priorities" | "rewrite_hook" | "caption") | null;
+        };
+        /** CoachUsage */
+        CoachUsage: {
+            /** Conversation Limit */
+            conversation_limit: number;
+            /** Conversation Tokens */
+            conversation_tokens: number;
+            /** Left Today */
+            left_today: number;
+            /** Limit Today */
+            limit_today: number;
+            /** Used Today */
+            used_today: number;
+        };
+        /** ConversationOut */
+        ConversationOut: {
+            /**
+             * Greeting
+             * @enum {string}
+             */
+            greeting: "none" | "needed" | "pending" | "ready";
+            /** Has Report */
+            has_report: boolean;
+            /** Items */
+            items: components["schemas"]["ChatMessageOut"][];
+            usage: components["schemas"]["CoachUsage"];
         };
         /** CreateProjectRequest */
         CreateProjectRequest: {
@@ -272,6 +449,14 @@ export interface components {
             source: "измерено" | "по оценке ИИ" | "измерено + по оценке ИИ";
             /** Title */
             title: string;
+        };
+        /** GreetingRequest */
+        GreetingRequest: {
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -663,6 +848,196 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    confirm_action_api_v1_agent_actions__action_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_action_api_v1_agent_actions__action_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    chat_api_v1_agent_chat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Поток событий */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/x-ndjson": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_conversation_api_v1_agent_conversation_get: {
+        parameters: {
+            query?: {
+                project_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_conversation_api_v1_agent_conversation_delete: {
+        parameters: {
+            query?: {
+                project_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    greeting_api_v1_agent_greeting_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GreetingRequest"];
+            };
+        };
+        responses: {
+            /** @description Поток событий */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/x-ndjson": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;

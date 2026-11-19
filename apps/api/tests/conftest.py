@@ -15,7 +15,7 @@ from app.core.jwt_verifier import TokenVerifier
 from app.core.plans import get_plans
 from app.core.security import get_token_verifier
 from app.db.models import Base
-from app.db.session import get_db
+from app.db.session import get_db, get_db_factory
 from app.main import app
 from app.services.storage import StorageError, StorageObjectMissing, StoredObject, get_storage
 from tests.jwt_helpers import AUDIENCE, ISSUER, generate_key, make_token
@@ -150,6 +150,7 @@ def client(
             session.close()
 
     app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_db_factory] = lambda: session_factory
     app.dependency_overrides[get_token_verifier] = lambda: verifier
     app.dependency_overrides[get_storage] = lambda: storage
     with TestClient(app) as test_client:

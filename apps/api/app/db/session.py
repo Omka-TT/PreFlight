@@ -38,3 +38,11 @@ def get_db() -> Iterator[Session]:
 
 
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+def get_db_factory() -> sessionmaker[Session]:
+    """Фабрика сессий для потоковых ответов: сессия живёт, пока идёт поток, а не запрос."""
+    return get_session_factory()
+
+
+DbFactory = Annotated[sessionmaker[Session], Depends(get_db_factory)]
