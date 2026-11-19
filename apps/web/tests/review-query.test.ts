@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AdviceItem, Job, MainWeakness, ProjectStatus } from "@/lib/api-types";
 import {
   ApiQueryError,
+  formatMinutes,
   formatTimecode,
   projectStatusQueryOptions,
   STATUS_POLL_INTERVAL_MS,
@@ -121,5 +122,14 @@ describe("таймкоды и отметки на шкале", () => {
     expect(markers.map((marker) => marker.id)).toEqual(["weakness-hook", "ai-cta"]);
     expect(markers[1]?.percent).toBeCloseTo((51 / 54) * 100);
     expect(timelineMarkers(advice, weakness, null)).toEqual([]);
+  });
+});
+
+describe("минуты в окне подтверждения", () => {
+  it("пишет дробные минуты по-русски", () => {
+    expect(formatMinutes(0.9)).toBe("0,9");
+    expect(formatMinutes(59.1)).toBe("59,1");
+    expect(formatMinutes(60)).toBe("60");
+    expect(formatMinutes(-1)).toBe("0");
   });
 });

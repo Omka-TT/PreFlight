@@ -8,6 +8,7 @@ import datetime as dt
 import logging
 import uuid
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select, update
@@ -15,13 +16,27 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ServiceError
-from app.core.plans import PlansConfig
+from app.core.plans import PlansConfig, get_plans
 from app.core.processing_config import WorkerConfig
+from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
 from app.db.models import ACTIVE_JOB_STATUSES, Job, Project, Report, Video
-from app.schemas.processing import JobOut, JobStatus, JobStep, ProjectStatusOut
+from app.schemas.processing import (
+    JobOut,
+    JobStatus,
+    JobStep,
+    ProjectStatusOut,
+    RecheckEstimate,
+)
 from app.services import projects as projects_service
-from app.services.profiles import check_minutes_available
+from app.services.profiles import (
+    billed_minutes,
+    check_minutes_available,
+    current_period,
+    get_minutes_used,
+    minutes_limit,
+)
+from app.services.review_cache import find_cached_report, project_language
 
 logger = logging.getLogger(__name__)
 
@@ -296,7 +311,32 @@ def job_out(job: Job) -> JobOut:
     )
 
 
-def project_status(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> ProjectStatusOut:
+def recheck_estimate(
+    db: Session, user_id: uuid.UUID, project: Project, video: Video, plans: PlansConfig
+) -> RecheckEstimate | None:
+    """Повтор того же файла бесплатен, если для него есть отчёт текущей рубрики и формулы."""
+    if video.content_sha256 is None or video.duration is None:
+        return None
+    scoring_version = get_scoring_config().version
+    cached = find_cached_report(
+        db, user_id, video.content_sha256, project_language(project.options), scoring_version
+    )
+    limit = minutes_limit(db, user_id, None, plans)
+    used = get_minutes_used(db, user_id, current_period())
+    return RecheckEstimate(
+        free=cached is not None,
+        minutes=float(billed_minutes(float(video.duration))),
+        minutes_left=float(max(Decimal(limit) - used, Decimal(0))),
+        minutes_limit=limit,
+    )
+
+
+def project_status(
+    db: Session,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID,
+    plans: PlansConfig | None = None,
+) -> ProjectStatusOut:
     project = projects_service.get_project(db, user_id, project_id)
     if project is None:
         raise ServiceError(404, "Проект не найден")
@@ -317,4 +357,9 @@ def project_status(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> Pr
         ),
         source_available=source_available,
         source_delete_after=_aware(video.source_delete_after) if video is not None else None,
+        recheck=(
+            recheck_estimate(db, user_id, project, video, plans or get_plans())
+            if video is not None and report is not None
+            else None
+        ),
     )

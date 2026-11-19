@@ -916,6 +916,16 @@
             "title": "Project Status",
             "type": "string"
           },
+          "recheck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecheckEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "report_id": {
             "anyOf": [
               {
@@ -1079,6 +1089,35 @@
           "model_versions"
         ],
         "title": "PublicReviewReport",
+        "type": "object"
+      },
+      "RecheckEstimate": {
+        "description": "Что будет при «Проверить ещё раз»: бесплатно (кеш) или сколько минут спишется.",
+        "properties": {
+          "free": {
+            "title": "Free",
+            "type": "boolean"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "number"
+          },
+          "minutes_left": {
+            "title": "Minutes Left",
+            "type": "number"
+          },
+          "minutes_limit": {
+            "title": "Minutes Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "free",
+          "minutes",
+          "minutes_left",
+          "minutes_limit"
+        ],
+        "title": "RecheckEstimate",
         "type": "object"
       },
       "ReportOut": {

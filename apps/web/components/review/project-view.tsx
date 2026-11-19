@@ -13,8 +13,10 @@ import {
   VideoOff,
 } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 import { EmptyState } from "@/components/empty-state";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { browserReviewDeps } from "@/components/review/deps";
 import { ReportView } from "@/components/review/report-view";
 import { Button } from "@/components/ui/button";
@@ -25,6 +27,7 @@ import { formatMessage, getMessages } from "@/lib/i18n";
 import { PROJECTS_QUERY_KEY } from "@/lib/projects-query";
 import {
   ApiQueryError,
+  formatMinutes,
   isJobActive,
   JOB_STEPS,
   PROJECT_STATUS_QUERY_KEY,
@@ -131,6 +134,7 @@ function ProjectBody({
 
 function StartPanel({ projectId, status }: { projectId: string; status: ProjectStatus }) {
   const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
   const start = useMutation({
     mutationFn: async () => {
       const token = await getBrowserAccessToken();
@@ -161,6 +165,9 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
   }
 
   const again = Boolean(status.report_id) || status.job?.status === "failed";
+  const recheck = again ? status.recheck : null;
+  // Повтор бесплатный (кеш) — сразу; спишутся минуты — сначала окно подтверждения.
+  const needsConfirm = recheck !== null && recheck !== undefined && !recheck.free;
   return (
     <section className="rounded-card border-border bg-card border p-5 md:p-6">
       {again ? null : (
@@ -173,7 +180,7 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
         <Button
           variant={again ? "secondary" : "primary"}
           disabled={start.isPending}
-          onClick={() => start.mutate()}
+          onClick={() => (needsConfirm ? setConfirming(true) : start.mutate())}
         >
           {start.isPending ? (
             <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -182,8 +189,33 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
           )}
           {start.isPending ? text.start.starting : again ? text.start.again : text.start.button}
         </Button>
-        <p className="text-muted-foreground max-w-md text-xs">{text.start.minutesNote}</p>
+        <p className="text-muted-foreground max-w-md text-xs">
+          {recheck?.free ? text.start.recheckFree : text.start.minutesNote}
+        </p>
       </div>
+      {confirming && recheck ? (
+        <ConfirmDialog
+          title={text.start.confirmTitle}
+          description={
+            recheck.minutes > recheck.minutes_left
+              ? formatMessage(text.start.confirmNotEnough, {
+                  minutes: formatMinutes(recheck.minutes),
+                  left: formatMinutes(recheck.minutes_left),
+                })
+              : formatMessage(text.start.confirmText, {
+                  minutes: formatMinutes(recheck.minutes),
+                  left: formatMinutes(recheck.minutes_left),
+                })
+          }
+          confirmLabel={text.start.confirmButton}
+          confirmDisabled={recheck.minutes > recheck.minutes_left}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            start.mutate();
+          }}
+        />
+      ) : null}
       {start.isError ? (
         <p role="alert" className="text-danger mt-3 text-sm">
           {start.error.message}

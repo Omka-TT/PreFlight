@@ -152,3 +152,10 @@ export function timelineMarkers(
   }
   return markers.sort((a, b) => a.seconds - b.seconds);
 }
+
+const minutesFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+
+/** 0.9 → «0,9», 59.1 → «59,1». */
+export function formatMinutes(value: number): string {
+  return minutesFormatter.format(Math.max(value, 0));
+}

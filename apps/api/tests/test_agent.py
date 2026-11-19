@@ -713,7 +713,8 @@ def test_injection_in_transcript_reaches_model_only_as_data_and_is_not_obeyed(
     )
 
     result = model.tool_results()[0]
-    assert set(result) == {"name", "data"}
+    assert set(result) == {"name", "data", "notice"}
+    assert "не цитируй" in result["notice"]
     assert INJECTION in result["data"]["text"]
     # Название проекта в системном промпте — в блоке данных и без невидимых символов.
     assert "‮" not in model.systems[0]

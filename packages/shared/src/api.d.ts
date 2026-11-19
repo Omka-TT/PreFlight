@@ -661,6 +661,7 @@ export interface components {
             project_id: string;
             /** Project Status */
             project_status: string;
+            recheck?: components["schemas"]["RecheckEstimate"] | null;
             /** Report Id */
             report_id: string | null;
             /** Source Available */
@@ -707,6 +708,20 @@ export interface components {
             verdict_note?: string | null;
             /** Verdict Title */
             verdict_title: string;
+        };
+        /**
+         * RecheckEstimate
+         * @description Что будет при «Проверить ещё раз»: бесплатно (кеш) или сколько минут спишется.
+         */
+        RecheckEstimate: {
+            /** Free */
+            free: boolean;
+            /** Minutes */
+            minutes: number;
+            /** Minutes Left */
+            minutes_left: number;
+            /** Minutes Limit */
+            minutes_limit: number;
         };
         /** ReportOut */
         ReportOut: {

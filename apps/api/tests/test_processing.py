@@ -356,6 +356,37 @@ def test_recheck_of_same_file_in_same_project_is_shown_as_cache(
     assert len(db.scalars(select(Report)).all()) == 1
 
 
+def test_status_tells_if_recheck_is_free_or_how_many_minutes(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    assert _status(client, auth_headers, project_id)["recheck"] is None
+    _start(client, auth_headers, project_id)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+
+    free = _status(client, auth_headers, project_id)["recheck"]
+    assert isinstance(free, dict)
+    assert free["free"] is True
+    assert free["minutes"] > 0
+    assert free["minutes_limit"] == get_plans().limits_for("free").minutes_per_month
+
+    # Рубрика сменилась: кеш не подходит, повтор спишет минуты.
+    report = db.scalars(select(Report)).one()
+    report.rubric_version = "rubric-old"
+    db.commit()
+    paid = _status(client, auth_headers, project_id)["recheck"]
+    assert isinstance(paid, dict)
+    assert paid["free"] is False
+    assert paid["minutes_left"] == pytest.approx(paid["minutes_limit"] - paid["minutes"])
+
+
 def test_cache_is_not_shared_between_users(
     client: TestClient,
     auth_headers: AuthHeaders,

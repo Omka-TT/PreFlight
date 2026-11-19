@@ -16,7 +16,6 @@ from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.ai_config import AiConfig
@@ -38,6 +37,7 @@ from app.services.profiles import (
     minutes_limit,
 )
 from app.services.review import ReviewDeps, ReviewRun, run_review_full
+from app.services.review_cache import find_cached_report
 from app.services.storage import Storage, StorageError, StorageObjectMissing
 from app.services.video_pipeline import VideoValidationError, probe_video
 
@@ -87,26 +87,6 @@ def _source_suffix(video: Video) -> str:
     if suffix in {".mp4", ".mov"}:
         return suffix
     return ".mov" if video.content_type == "video/quicktime" else ".mp4"
-
-
-def _cached_report(
-    db: Session, user_id: uuid.UUID, sha: str, language: str | None, scoring_version: str
-) -> Report | None:
-    """Отчёт того же пользователя по тому же файлу, той же рубрикой и формулой."""
-    language_filter = Report.language.is_(None) if language is None else Report.language == language
-    return db.scalar(
-        select(Report)
-        .where(
-            Report.user_id == user_id,
-            Report.content_sha256 == sha,
-            Report.rubric_version == RUBRIC_VERSION,
-            Report.scoring_version == scoring_version,
-            language_filter,
-            Report.report.is_not(None),
-        )
-        .order_by(Report.created_at.desc())
-        .limit(1)
-    )
 
 
 def process_job(db: Session, job: Job, deps: ProcessingDeps) -> None:
@@ -193,7 +173,7 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
         video.content_sha256 = sha
         db.commit()
 
-        cached = _cached_report(db, job.user_id, sha, language, deps.scoring_config.version)
+        cached = find_cached_report(db, job.user_id, sha, language, deps.scoring_config.version)
         if cached is not None:
             _save_from_cache(db, job, video, project, cached, deps)
             return

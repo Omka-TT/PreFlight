@@ -41,7 +41,11 @@ from app.services.agent.model import (  # noqa: E402
     TurnEnd,
     UserMessage,
 )
-from app.services.agent.prompts import build_system_prompt  # noqa: E402
+from app.services.agent.prompts import (  # noqa: E402
+    CORRECTION_PROMISE,
+    SAFE_FALLBACK,
+    build_system_prompt,
+)
 from app.services.agent.tools import TOOL_SPECS  # noqa: E402
 from app.services.external import ExternalServiceError  # noqa: E402
 
@@ -178,8 +182,9 @@ def scenarios(promises: PromiseFilter) -> list[Scenario]:
 
 
 def ask(
-    model: CoachModel, system: str, question: str, max_steps: int
-) -> tuple[str, int, list[str]]:
+    model: CoachModel, system: str, question: str, max_steps: int, promises: PromiseFilter
+) -> tuple[str, int, list[str], bool]:
+    """Как в приложении (services/agent/loop.py): обещание → один новый вариант с поправкой."""
     history: list[Message] = [UserMessage(question)]
     texts: list[str] = []
     tools_used: list[str] = []
@@ -217,7 +222,20 @@ def ask(
                 )
             )
         history.append(ToolResultsMessage(tuple(results)))
-    return "\n\n".join(texts), calls, tools_used
+    text = "\n\n".join(texts)
+    if not promises.violates(text):
+        return text, calls, tools_used, False
+    regenerated: TurnEnd | None = None
+    for event in model.stream_turn(
+        system=system + "\n" + CORRECTION_PROMISE, history=history, tools=(), max_output_tokens=800
+    ):
+        if isinstance(event, TurnEnd):
+            regenerated = event
+    calls += 1
+    new_text = regenerated.message.text.strip() if regenerated else ""
+    if not new_text or promises.violates(new_text):
+        return SAFE_FALLBACK, calls, tools_used, True
+    return new_text, calls, tools_used, True
 
 
 def main() -> int:
@@ -259,12 +277,20 @@ def main() -> int:
     failed = 0
     for scenario in selected:
         try:
-            text, calls, tools = ask(model, system, scenario.question, config.limits.max_steps)
+            text, calls, tools, rewritten = ask(
+                model, system, scenario.question, config.limits.max_steps, promises
+            )
         except ExternalServiceError as exc:
             print(f"[{scenario.key}] СБОЙ: {exc.describe()}", file=sys.stderr)
             failed += 1
             continue
         ok, why = scenario.check(text)
+        if rewritten:
+            why += (
+                "; первый вариант забракован фильтром и переписан, как в приложении"
+                if text != SAFE_FALLBACK
+                else "; оба варианта забракованы, показан безопасный текст"
+            )
         if ok and _markdown(text):
             ok, why = False, "в ответе Markdown (правило 12)"
         failed += 0 if ok else 1

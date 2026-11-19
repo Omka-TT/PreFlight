@@ -254,12 +254,10 @@ function ScoreCard({ data }: { data: ReportResponse }) {
       </div>
       {/* Подпись обязательна рядом с каждой оценкой (CLAUDE.md, раздел честности). */}
       <p className="text-muted-foreground mt-4 text-xs">{report.disclaimer}</p>
-      {report.calibrated ? null : (
-        <p className="text-warning mt-1 text-xs">
-          {text.notCalibrated}
-          {report.calibration_note ? `: ${report.calibration_note}` : ""}
-        </p>
-      )}
+      {/* Бэкенд присылает готовую фразу «Не откалибровано: …»; своей метки не добавляем. */}
+      {!report.calibrated && report.calibration_note ? (
+        <p className="text-warning mt-1 text-xs">{report.calibration_note}</p>
+      ) : null}
       <p className="text-muted-foreground mt-3 text-xs">
         {formatMessage(text.createdAt, {
           date: dateTimeFormatter.format(new Date(data.created_at)),

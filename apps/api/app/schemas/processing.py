@@ -29,6 +29,15 @@ class JobOut(BaseModel):
     finished_at: dt.datetime | None
 
 
+class RecheckEstimate(BaseModel):
+    """Что будет при «Проверить ещё раз»: бесплатно (кеш) или сколько минут спишется."""
+
+    free: bool
+    minutes: float
+    minutes_left: float
+    minutes_limit: int
+
+
 class ProjectStatusOut(BaseModel):
     project_id: uuid.UUID
     project_status: str
@@ -38,6 +47,8 @@ class ProjectStatusOut(BaseModel):
     can_start: bool
     source_available: bool
     source_delete_after: dt.datetime | None
+    # Только когда отчёт уже есть и длина ролика известна; для первой проверки — None.
+    recheck: RecheckEstimate | None = None
 
 
 class PublicReviewReport(ReviewReport):
