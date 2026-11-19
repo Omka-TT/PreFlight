@@ -84,26 +84,6 @@ def test_mixed_criterion_combines_measured_and_ai(config: ScoringConfig) -> None
     assert sound.score == round(weight * measured + (1 - weight) * 80)
 
 
-def test_quiet_audio_adds_measured_fact_to_advice(config: ScoringConfig) -> None:
-    report = build_report(
-        make_analysis(), SPEECH, _ai(90, sound={"score": 20}), config, model_versions={}
-    )
-
-    sound_advice = next(item for item in report.advice if item.criterion == "sound")
-    assert "−24.6 LUFS" in sound_advice.text.replace("-", "−")
-    assert sound_advice.text.endswith("Совет для sound.")
-
-
-def test_advice_count_and_order(config: ScoringConfig) -> None:
-    weak = _ai(95, hook={"score": 10}, clarity={"score": 40})
-    report = build_report(make_analysis(), SPEECH, weak, config, model_versions={})
-
-    assert config.advice.min_items <= len(report.advice) <= config.advice.max_items
-    assert report.advice[0].criterion == "hook"
-    impacts = [item.impact for item in report.advice]
-    assert impacts == sorted(impacts, reverse=True)
-
-
 def test_video_without_audio_and_speech(config: ScoringConfig) -> None:
     analysis = make_analysis()
     silent = VideoAnalysis(
@@ -167,28 +147,130 @@ def test_weights_must_sum_to_one() -> None:
         ScoringConfig.model_validate(raw)
 
 
-def test_advice_is_sorted_even_when_filled_to_minimum(config: ScoringConfig) -> None:
-    """Как в первом настоящем отчёте: слабые только CTA и звук, хук добавлен до минимума."""
-    ai = _ai(
-        90,
-        hook={"score": 85},
-        pace={"score": 90},
-        sound={"score": 80},
-        subtitles={"score": 90},
-        clarity={"score": 95},
-        cta={"score": 10},
-    )
-
-    report = build_report(make_analysis(), SPEECH, ai, config, model_versions={})
-
-    impacts = [item.impact for item in report.advice]
-    assert len(report.advice) >= config.advice.min_items
-    assert impacts == sorted(impacts, reverse=True)
-    assert report.advice[0].criterion == "cta"
-
-
 def test_orientation_is_shown_in_russian(config: ScoringConfig) -> None:
     report = build_report(make_analysis(), SPEECH, _ai(), config, model_versions={})
 
     frame = next(item for item in report.measured if item.key == "resolution")
     assert frame.value == "1080×1920, вертикальный"
+
+
+# ---------- советы ----------
+
+TEST1_LIKE = {
+    "hook": {"score": 85},
+    "pace": {"score": 90},
+    "sound": {"score": 75, "evidence_sec": 12.0},
+    "subtitles": {"score": 90},
+    "clarity": {"score": 95},
+    "cta": {"score": 10, "evidence_sec": None},
+}
+
+
+def test_no_advice_for_criteria_from_80(config: ScoringConfig) -> None:
+    report = build_report(make_analysis(), SPEECH, _ai(90, **TEST1_LIKE), config, model_versions={})
+
+    advised = [item.criterion for item in report.advice if item.source == "по оценке ИИ"]
+    assert advised == ["cta", "sound"]
+    assert all(
+        item.score < config.advice.max_score for item in report.criteria if item.key in advised
+    )
+
+
+def test_advice_names_a_place_in_the_video(config: ScoringConfig) -> None:
+    report = build_report(make_analysis(), SPEECH, _ai(90, **TEST1_LIKE), config, model_versions={})
+
+    cta = next(item for item in report.advice if item.criterion == "cta")
+    sound = next(item for item in report.advice if item.title == "Звук")
+    duration = make_analysis().probe.duration_sec
+    assert cta.evidence_sec == duration - config.advice.cta_tail_sec
+    assert cta.text.startswith("В конце ролика (около 0:27) — ")
+    assert sound.text == "На 0:12 — Совет для sound."
+
+
+def test_advice_without_place_is_dropped(config: ScoringConfig) -> None:
+    ai = _ai(90, pace={"score": 40, "evidence_sec": None})
+
+    report = build_report(make_analysis(), SPEECH, ai, config, model_versions={})
+
+    assert not any(item.criterion == "pace" for item in report.advice)
+
+
+def test_fewer_than_three_advice_items_is_fine(config: ScoringConfig) -> None:
+    quiet_free = make_analysis()
+    assert quiet_free.metrics.audio is not None
+    loud_enough = quiet_free.model_copy(
+        update={
+            "metrics": quiet_free.metrics.model_copy(
+                update={
+                    "audio": quiet_free.metrics.audio.model_copy(update={"integrated_lufs": -14.0})
+                }
+            )
+        }
+    )
+
+    report = build_report(
+        loud_enough, SPEECH, _ai(90, cta={"score": 20}), config, model_versions={}
+    )
+
+    assert [item.criterion for item in report.advice] == ["cta"]
+
+
+def test_loudness_advice_is_measured_and_last(config: ScoringConfig) -> None:
+    report = build_report(make_analysis(), SPEECH, _ai(90, **TEST1_LIKE), config, model_versions={})
+
+    last = report.advice[-1]
+    assert last.source == "измерено"
+    assert last.text == (
+        "Общая громкость −24,6 LUFS ниже типичного уровня для соцсетей (ориентир справочный). "
+        "Если голос слышен нормально, смотри на баланс голоса и фона."
+    )
+    impacts = [item.impact for item in report.advice]
+    assert impacts == sorted(impacts, reverse=True)
+
+
+# ---------- главная слабость ----------
+
+
+def test_weak_criterion_caps_verdict_and_is_shown(config: ScoringConfig) -> None:
+    ai = _ai(100, cta={"score": 10})
+
+    report = build_report(make_analysis(), SPEECH, ai, config, model_versions={})
+
+    assert report.score >= config.verdict.high_from  # балл не меняется
+    assert report.verdict == "medium"
+    assert report.verdict_title == "Средний потенциал"
+    assert report.verdict_note is not None
+    assert "Призыв к действию" in report.verdict_note
+    assert report.main_weakness is not None
+    assert report.main_weakness.title == "Главная слабость"
+    assert report.main_weakness.criterion == "cta"
+    assert report.main_weakness.text.startswith("Призыв к действию: 10 из 100.")
+
+
+def test_threshold_is_strict(config: ScoringConfig) -> None:
+    at_threshold = _ai(100, cta={"score": config.verdict.weak_criterion_below})
+
+    report = build_report(make_analysis(), SPEECH, at_threshold, config, model_versions={})
+
+    assert report.verdict == "high"
+    assert report.main_weakness is None
+    assert report.verdict_note is None
+
+
+def test_low_verdict_is_not_raised_by_cap(config: ScoringConfig) -> None:
+    report = build_report(
+        make_analysis(), SPEECH, _ai(20, cta={"score": 5}), config, model_versions={}
+    )
+
+    assert report.verdict == "low"
+    assert report.main_weakness is not None
+    assert report.main_weakness.criterion == "cta"
+    assert report.verdict_note is None
+
+
+def test_subtitle_position_observation(config: ScoringConfig) -> None:
+    report = build_report(make_analysis(), SPEECH, _ai(), config, model_versions={})
+
+    position = next(item for item in report.observations if item.key == "subtitles_position")
+    assert position.value == "внизу (кадры 1, 2)"
+    assert position.label == "по оценке ИИ"

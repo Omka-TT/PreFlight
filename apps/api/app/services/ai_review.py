@@ -7,7 +7,7 @@ SDK Gemini спрятан за интерфейсом VideoModel (см. services
 import json
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,6 +47,15 @@ _SCHEMA_KEYS = {
 
 
 @dataclass(frozen=True)
+class FrameImage:
+    """Кадр, который модель получает отдельным изображением (номер с 1)."""
+
+    number: int
+    time_sec: float
+    path: Path
+
+
+@dataclass(frozen=True)
 class ModelReply:
     text: str
     input_tokens: int | None
@@ -65,9 +74,14 @@ class VideoModel(Protocol):
     def model(self) -> str: ...
 
     def open_video(
-        self, video_path: Path, mime_type: str, *, response_schema: dict[str, Any]
+        self,
+        video_path: Path,
+        mime_type: str,
+        *,
+        response_schema: dict[str, Any],
+        frames: Sequence[FrameImage] = (),
     ) -> AbstractContextManager[VideoSession]:
-        """Загружает ролик; при выходе из контекста файл удаляется из сервиса."""
+        """Загружает ролик (и прикладывает кадры); при выходе файл удаляется из сервиса."""
         ...
 
 
@@ -115,6 +129,42 @@ def gemini_schema(model: type[BaseModel]) -> dict[str, Any]:
         return result
 
     return dict(convert(raw))
+
+
+def _postprocess(
+    result: AiReviewResult, frame_count: int, loudness_patterns: tuple[str, ...]
+) -> AiReviewResult:
+    """Проверки, которые схема не выражает.
+
+    - Положение субтитров должно опираться на существующие номера кадров, иначе «не уверен».
+    - Из проблем звука на слух убираются выводы о громкости: её измеряет код.
+    """
+    obs = result.observations
+    frames = sorted({n for n in obs.subtitles_position_frames if 1 <= n <= frame_count})
+    position = obs.subtitles_position
+    if obs.burned_subtitles == "no":
+        position, frames = "none", []
+    elif position in {"top", "center", "bottom", "mixed"} and not frames:
+        position = "unsure"
+    compiled = [re.compile(pattern, re.IGNORECASE) for pattern in loudness_patterns]
+    issues = [
+        issue for issue in obs.audio_issues if not any(regex.search(issue) for regex in compiled)
+    ]
+    updated = obs.model_copy(
+        update={
+            "subtitles_position": position,
+            "subtitles_position_frames": frames,
+            "audio_issues": issues,
+        }
+    )
+    return result.model_copy(update={"observations": updated})
+
+
+def frame_images(analysis: VideoAnalysis) -> list[FrameImage]:
+    return [
+        FrameImage(number=index, time_sec=frame.time_sec, path=frame.path)
+        for index, frame in enumerate(analysis.artifacts.frames, start=1)
+    ]
 
 
 def find_promises(texts: list[str], patterns: tuple[str, ...]) -> list[str]:
@@ -190,6 +240,8 @@ def review_with_ai(
 
     metrics_json = metrics_for_prompt(analysis, speech, language)
     lines = transcript_lines(transcript)
+    frames = frame_images(analysis)
+    frame_lines = [f"Кадр {frame.number}: {frame.time_sec:.1f} с" for frame in frames]
     patterns = config.forbidden_phrases
     attempts = config.ai_review.max_attempts
 
@@ -202,12 +254,12 @@ def review_with_ai(
     model_version = video_model.model
 
     with video_model.open_video(
-        video_path, mime_type, response_schema=gemini_schema(AiReviewResult)
+        video_path, mime_type, response_schema=gemini_schema(AiReviewResult), frames=frames
     ) as session:
         for _attempt in _range(attempts):
             reply = session.generate(
                 system_instruction=SYSTEM_INSTRUCTION,
-                prompt=build_prompt(metrics_json, lines, correction),
+                prompt=build_prompt(metrics_json, lines, frame_lines, correction),
             )
             calls += 1
             model_version = reply.model_version or model_version
@@ -215,7 +267,11 @@ def review_with_ai(
             output_tokens = _add(output_tokens, reply.output_tokens)
 
             try:
-                result = AiReviewResult.model_validate_json(_strip_fences(reply.text))
+                result = _postprocess(
+                    AiReviewResult.model_validate_json(_strip_fences(reply.text)),
+                    len(frames),
+                    config.loudness_patterns,
+                )
             except ValidationError as exc:
                 reason = _short_validation_error(exc)
                 rejections.append(f"невалидный ответ: {reason}")

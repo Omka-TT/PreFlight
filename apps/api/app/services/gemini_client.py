@@ -9,6 +9,9 @@
   HTTP-запрос (в том числе к Files API);
 - видео: часть {"type": "video", "uri", "mime_type", "resolution": "low",
   "processing": {"type": "static", "fps"}}; MOV в Interactions называется "video/mov";
+- кадры: перед каждым текст «Кадр N: X с», затем {"type": "image", "data": <base64>,
+  "mime_type": "image/jpeg", "resolution": "low"} (ImageContentParam в SDK). Кадры
+  читаются из временного каталога в память и никуда не сохраняются;
 - строгий JSON: response_format={"type": "text", "mime_type": "application/json",
   "schema_": ...} и response_mime_type="application/json";
 - store=False: Google не хранит запрос и ответ;
@@ -21,6 +24,7 @@
 через 48 часов). Содержимое видео, промптов и ответов в лог не пишется.
 """
 
+import base64
 import json
 import logging
 import math
@@ -28,12 +32,13 @@ import re
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from app.core.ai_config import AiReviewConfig
-from app.services.ai_review import ModelReply
+from app.services.ai_review import FrameImage, ModelReply
 from app.services.external import ExternalServiceError
 
 logger = logging.getLogger(__name__)
@@ -165,6 +170,25 @@ def _to_service_error(
     return ExternalServiceError(SERVICE, message, retryable=retryable, details=details)
 
 
+@dataclass(frozen=True)
+class EncodedFrame:
+    number: int
+    time_sec: float
+    data_base64: str
+
+
+def encode_frames(frames: Sequence[FrameImage]) -> list[EncodedFrame]:
+    """Кадры JPEG в base64 для частей image; файлы остаются во временном каталоге."""
+    return [
+        EncodedFrame(
+            number=frame.number,
+            time_sec=frame.time_sec,
+            data_base64=base64.b64encode(frame.path.read_bytes()).decode("ascii"),
+        )
+        for frame in frames
+    ]
+
+
 def build_interaction_request(
     *,
     model: str,
@@ -174,20 +198,32 @@ def build_interaction_request(
     system_instruction: str,
     response_schema: dict[str, Any],
     config: AiReviewConfig,
+    frames: Sequence[EncodedFrame] = (),
 ) -> dict[str, Any]:
     """Запрос к Interactions API в том виде, в каком его отправляет клиент."""
+    parts: list[dict[str, Any]] = [
+        {
+            "type": "video",
+            "uri": file_uri,
+            "mime_type": mime_type,
+            "resolution": "low",
+            "processing": {"type": "static", "fps": config.fps},
+        }
+    ]
+    for frame in frames:
+        parts.append({"type": "text", "text": f"Кадр {frame.number}: {frame.time_sec:.1f} с"})
+        parts.append(
+            {
+                "type": "image",
+                "data": frame.data_base64,
+                "mime_type": "image/jpeg",
+                "resolution": "low",
+            }
+        )
+    parts.append({"type": "text", "text": prompt})
     return {
         "model": model,
-        "input": [
-            {
-                "type": "video",
-                "uri": file_uri,
-                "mime_type": mime_type,
-                "resolution": "low",
-                "processing": {"type": "static", "fps": config.fps},
-            },
-            {"type": "text", "text": prompt},
-        ],
+        "input": parts,
         "system_instruction": system_instruction,
         "generation_config": {
             "max_output_tokens": config.max_output_tokens,
@@ -226,11 +262,13 @@ class _GeminiSession:
         file_uri: str,
         mime_type: str,
         response_schema: dict[str, Any],
+        frames: Sequence[EncodedFrame] = (),
     ) -> None:
         self._owner = owner
         self._file_uri = file_uri
         self._mime_type = mime_type
         self._schema = response_schema
+        self._frames = list(frames)
 
     @property
     def file_uri(self) -> str:
@@ -248,6 +286,7 @@ class _GeminiSession:
                 system_instruction=system_instruction,
                 response_schema=self._schema,
                 config=owner.config,
+                frames=self._frames,
             )
 
         interaction, model = owner.create_with_fallback(request_for)
@@ -414,7 +453,12 @@ class GeminiVideoModel:
 
     @contextmanager
     def open_video(
-        self, video_path: Path, mime_type: str, *, response_schema: dict[str, Any]
+        self,
+        video_path: Path,
+        mime_type: str,
+        *,
+        response_schema: dict[str, Any],
+        frames: Sequence[FrameImage] = (),
     ) -> Iterator[_GeminiSession]:
         interactions_mime = INTERACTIONS_MIME.get(mime_type)
         if interactions_mime is None:
@@ -436,7 +480,9 @@ class GeminiVideoModel:
                 raise ExternalServiceError(
                     SERVICE, "Gemini не вернул ссылку на загруженное видео", retryable=True
                 )
-            yield _GeminiSession(self, uri, interactions_mime, response_schema)
+            yield _GeminiSession(
+                self, uri, interactions_mime, response_schema, encode_frames(frames)
+            )
         finally:
             # Выполняется и при ошибке, и при Ctrl+C (KeyboardInterrupt).
             if name:

@@ -224,3 +224,98 @@ def test_long_texts_are_trimmed_not_rejected() -> None:
     result = AiReviewResult.model_validate(payload)
 
     assert len(result.criteria.hook.reason) <= 400
+
+
+# ---------- доказательства по кадрам и громкость ----------
+
+
+def _with_frames(count: int) -> VideoAnalysis:
+    from app.schemas.analysis import FrameArtifact
+
+    analysis = make_analysis()
+    frames = [FrameArtifact(time_sec=float(i), path=Path(f"frame_{i}.jpg")) for i in range(count)]
+    return analysis.model_copy(
+        update={"artifacts": analysis.artifacts.model_copy(update={"frames": frames})}
+    )
+
+
+def _run_with(model: FakeVideoModel, config: AiConfig, analysis: VideoAnalysis):  # type: ignore[no-untyped-def]
+    return review_with_ai(
+        Path("video.mp4"),
+        analysis,
+        TRANSCRIPT,
+        SPEECH,
+        video_model=model,
+        config=config,
+        language="ru",
+    )
+
+
+def test_frames_are_passed_and_listed_in_prompt(config: AiConfig) -> None:
+    model = FakeVideoModel(replies(ai_payload()))
+
+    _run_with(model, config, _with_frames(3))
+
+    assert [frame.number for frame in model.frames] == [1, 2, 3]
+    assert model.session is not None
+    assert (
+        "<frames>\nКадр 1: 0.0 с\nКадр 2: 1.0 с\nКадр 3: 2.0 с\n</frames>"
+        in (model.session.prompts[0])
+    )
+
+
+def test_position_without_valid_frames_becomes_unsure(config: AiConfig) -> None:
+    payload = ai_payload()
+    payload["observations"]["subtitles_position"] = "center"
+    payload["observations"]["subtitles_position_frames"] = [7, 99]
+    model = FakeVideoModel(replies(payload))
+
+    outcome = _run_with(model, config, _with_frames(3))
+
+    assert outcome.result.observations.subtitles_position == "unsure"
+    assert outcome.result.observations.subtitles_position_frames == []
+
+
+def test_valid_frame_evidence_is_kept(config: AiConfig) -> None:
+    payload = ai_payload()
+    payload["observations"]["subtitles_position_frames"] = [3, 1, 9, 3]
+    model = FakeVideoModel(replies(payload))
+
+    outcome = _run_with(model, config, _with_frames(3))
+
+    assert outcome.result.observations.subtitles_position == "bottom"
+    assert outcome.result.observations.subtitles_position_frames == [1, 3]
+
+
+def test_no_subtitles_means_no_position(config: AiConfig) -> None:
+    payload = ai_payload()
+    payload["observations"]["burned_subtitles"] = "no"
+    model = FakeVideoModel(replies(payload))
+
+    outcome = _run_with(model, config, _with_frames(3))
+
+    assert outcome.result.observations.subtitles_position == "none"
+
+
+def test_loudness_is_removed_from_audio_issues(config: AiConfig) -> None:
+    payload = ai_payload()
+    payload["observations"]["audio_issues"] = [
+        "низкий уровень громкости",
+        "Голос тихий",
+        "фоновый шум кондиционера",
+        "Volume is low",
+    ]
+    model = FakeVideoModel(replies(payload))
+
+    outcome = _run_with(model, config, _with_frames(1))
+
+    assert outcome.result.observations.audio_issues == ["фоновый шум кондиционера"]
+
+
+def test_rubric_forbids_loudness_and_generic_advice() -> None:
+    from app.services.ai_prompts import RUBRIC_VERSION, SYSTEM_INSTRUCTION
+
+    assert RUBRIC_VERSION == "rubric-2026-11-v2"
+    assert "Не оценивай громкость" in SYSTEM_INSTRUCTION
+    assert "unsure" in SYSTEM_INSTRUCTION
+    assert "fix — пустая строка" in SYSTEM_INSTRUCTION

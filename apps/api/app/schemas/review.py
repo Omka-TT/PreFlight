@@ -72,12 +72,28 @@ class AiObservations(BaseModel):
     burned_subtitles: Literal["yes", "partial", "no"] = Field(
         description="Есть ли в кадре субтитры или текст речи"
     )
+    subtitles_position: Literal["top", "center", "bottom", "mixed", "none", "unsure"] = Field(
+        description=(
+            "Где в кадре субтитры, по приложенным кадрам: top — верхняя треть, center — "
+            "средняя, bottom — нижняя, mixed — меняется, none — субтитров нет, "
+            "unsure — не уверен"
+        )
+    )
+    subtitles_position_frames: list[int] = Field(
+        default_factory=list,
+        max_length=12,
+        description="Номера приложенных кадров, на которых видно положение субтитров",
+    )
     face_in_first_3s: bool = Field(description="Видно ли лицо человека в первые 3 секунды")
     audio_quality_score: int = Field(
-        ge=0, le=100, description="Качество звука на слух: разборчивость, шум, искажения"
+        ge=0,
+        le=100,
+        description="Разборчивость и чистота голоса на слух; громкость не учитывать",
     )
     audio_issues: list[ShortText] = Field(
-        default_factory=list, max_length=5, description="Проблемы звука на слух, до 5 пунктов"
+        default_factory=list,
+        max_length=5,
+        description="Проблемы разборчивости и чистоты голоса, до 5 пунктов; без громкости",
     )
     cta_present: bool = Field(description="Есть ли призыв к действию")
     cta_sec: float | None = Field(default=None, ge=0, description="Секунда призыва к действию")
@@ -156,6 +172,18 @@ class AdviceItem(BaseModel):
     evidence_sec: float | None
     # Чем больше, тем сильнее исправление поднимет балл (вес × недобор до 100).
     impact: float
+    source: Literal["по оценке ИИ", "измерено"] = "по оценке ИИ"
+
+
+class MainWeakness(BaseModel):
+    """Критерий ниже порога из scoring.yaml: из-за него вердикт не выше «среднего»."""
+
+    title: Literal["Главная слабость"] = "Главная слабость"
+    criterion: CriterionKey
+    criterion_title: str
+    score: int
+    text: str
+    evidence_sec: float | None
 
 
 class ObservationReport(BaseModel):
@@ -176,6 +204,9 @@ class ReviewReport(BaseModel):
     score: int
     verdict: Literal["high", "medium", "low"]
     verdict_title: str
+    # Пояснение, если вердикт ограничен из-за слабого критерия.
+    verdict_note: str | None = None
+    main_weakness: MainWeakness | None = None
     disclaimer: str
     calibrated: bool
     calibration_note: str | None

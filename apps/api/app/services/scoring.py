@@ -21,6 +21,7 @@ from app.schemas.review import (
     AiCriterion,
     AiReviewResult,
     CriterionReport,
+    MainWeakness,
     MeasuredValue,
     ObservationReport,
     ReviewReport,
@@ -57,6 +58,14 @@ VERDICT_TITLES: dict[Verdict, str] = {
     "low": "Низкий потенциал",
 }
 SUBTITLE_VALUES = {"yes": "есть", "partial": "частично", "no": "нет"}
+SUBTITLE_POSITIONS = {
+    "top": "вверху",
+    "center": "по центру",
+    "bottom": "внизу",
+    "mixed": "меняется",
+    "none": "нет субтитров",
+    "unsure": "не уверен",
+}
 ORIENTATION_VALUES = {
     "vertical": "вертикальный",
     "square": "квадратный",
@@ -187,67 +196,100 @@ def _verdict(score: int, config: ScoringConfig) -> Verdict:
     return "low"
 
 
+def _ru_number(value: float, digits: int = 1) -> str:
+    """Число по-русски: десятичная запятая и знак минуса «−»."""
+    return f"{value:.{digits}f}".replace(".", ",").replace("-", "−")
+
+
+def _timecode(seconds: float) -> str:
+    total = max(round(seconds), 0)
+    return f"{total // 60}:{total % 60:02d}"
+
+
 def _advice(
     criteria: list[CriterionReport], analysis: VideoAnalysis, config: ScoringConfig
 ) -> list[AdviceItem]:
-    """3-5 советов по убыванию эффекта: вклад критерия в итог × недобор до 100."""
-    ranked = sorted(
-        criteria,
-        key=lambda item: config.effective_weight(item.key) * (100 - item.score),
-        reverse=True,
-    )
-    rules = config.advice
-    weak = [item for item in ranked if item.score < rules.skip_from_score]
-    chosen = weak[: rules.max_items]
-    for item in ranked:
-        if len(chosen) >= rules.min_items:
-            break
-        if item not in chosen:
-            chosen.append(item)
-    # Добавленные для минимума критерии могут быть важнее слабых: итог — строго по эффекту.
-    chosen.sort(
-        key=lambda item: config.effective_weight(item.key) * (100 - item.score), reverse=True
-    )
+    """Советы только по слабым критериям и только с конкретным местом ролика.
 
-    audio = analysis.metrics.audio
-    advice: list[AdviceItem] = []
-    for item in chosen:
-        text = item.fix
-        if item.key == "sound" and audio is not None:
-            notes: list[str] = []
-            lufs = audio.integrated_lufs
-            if lufs is not None and lufs < rules.quiet_below_lufs:
-                notes.append(
-                    f"Измерено: громкость {lufs:.1f} LUFS — "
-                    "ролик тише, чем обычно звучат ролики в ленте."
-                )
-            if audio.true_peak_over_limit and audio.true_peak_dbtp is not None:
-                notes.append(
-                    f"Измерено: пик {audio.true_peak_dbtp:.1f} dBTP, "
-                    "при перекодировании возможны искажения."
-                )
-            if notes:
-                text = " ".join([*notes, text])
-        advice.append(
+    Критерий с баллом не ниже advice.max_score совета не получает. Совет без секунды не
+    показывается; исключение — отсутствующий призыв к действию: он привязывается к концу.
+    Меньше трёх советов — нормально. Измеренная громкость — отдельный совет в самом конце.
+    """
+    rules = config.advice
+    duration = analysis.probe.duration_sec
+    items: list[AdviceItem] = []
+    for item in criteria:
+        if item.score >= rules.max_score or not item.fix.strip():
+            continue
+        evidence = item.evidence_sec
+        if evidence is None and item.key == "cta":
+            evidence = round(max(duration - rules.cta_tail_sec, 0.0), 1)
+            place = f"В конце ролика (около {_timecode(evidence)})"
+        elif evidence is None:
+            continue
+        else:
+            place = f"На {_timecode(evidence)}"
+        items.append(
             AdviceItem(
                 criterion=item.key,
                 title=item.title,
-                text=text,
-                evidence_sec=item.evidence_sec,
+                text=f"{place} — {item.fix}",
+                evidence_sec=evidence,
                 impact=round(config.effective_weight(item.key) * (100 - item.score), 2),
             )
         )
-    return advice
+    items.sort(key=lambda advice: advice.impact, reverse=True)
+    items = items[: rules.max_items]
+
+    audio = analysis.metrics.audio
+    lufs = audio.integrated_lufs if audio is not None else None
+    if lufs is not None and lufs < rules.quiet_below_lufs and len(items) < rules.max_items:
+        items.append(
+            AdviceItem(
+                criterion="sound",
+                title="Громкость",
+                text=(
+                    f"Общая громкость {_ru_number(lufs)} LUFS ниже типичного уровня для "
+                    "соцсетей (ориентир справочный). Если голос слышен нормально, смотри на "
+                    "баланс голоса и фона."
+                ),
+                evidence_sec=None,
+                # Самый низкий приоритет: это измерение всей смеси, а не вывод о голосе.
+                impact=0.0,
+                source="измерено",
+            )
+        )
+    return items
+
+
+def _main_weakness(criteria: list[CriterionReport], config: ScoringConfig) -> MainWeakness | None:
+    """Самый слабый критерий ниже порога verdict.weak_criterion_below."""
+    weak = [item for item in criteria if item.score < config.verdict.weak_criterion_below]
+    if not weak:
+        return None
+    item = min(weak, key=lambda criterion: criterion.score)
+    return MainWeakness(
+        criterion=item.key,
+        criterion_title=item.title,
+        score=item.score,
+        text=f"{item.title}: {item.score} из 100. {item.reason}",
+        evidence_sec=item.evidence_sec,
+    )
 
 
 def _observations(ai: AiReviewResult) -> list[ObservationReport]:
     obs = ai.observations
+    # Только разборчивость и чистота голоса: громкость измеряется кодом отдельно.
     audio = f"{obs.audio_quality_score} из 100"
     if obs.audio_issues:
         audio += ": " + "; ".join(obs.audio_issues)
     cta = "нет"
     if obs.cta_present:
         cta = f"есть, на {obs.cta_sec:.0f} с" if obs.cta_sec is not None else "есть"
+    position = SUBTITLE_POSITIONS[obs.subtitles_position]
+    if obs.subtitles_position_frames:
+        numbers = ", ".join(str(number) for number in obs.subtitles_position_frames)
+        position += f" (кадры {numbers})"
     return [
         ObservationReport(key="topic", title="Тема", value=obs.topic),
         ObservationReport(
@@ -255,12 +297,15 @@ def _observations(ai: AiReviewResult) -> list[ObservationReport]:
             title="Субтитры в кадре",
             value=SUBTITLE_VALUES[obs.burned_subtitles],
         ),
+        ObservationReport(key="subtitles_position", title="Положение субтитров", value=position),
         ObservationReport(
             key="face_in_first_3s",
             title="Лицо в первые 3 секунды",
             value="да" if obs.face_in_first_3s else "нет",
         ),
-        ObservationReport(key="audio_quality", title="Качество звука на слух", value=audio),
+        ObservationReport(
+            key="audio_quality", title="Разборчивость и чистота голоса на слух", value=audio
+        ),
         ObservationReport(key="cta", title="Призыв к действию", value=cta),
     ]
 
@@ -379,11 +424,23 @@ def build_report(
     ]
     total = _clamp_score(sum(config.final_weights[item.key] * item.score for item in subscores))
     verdict = _verdict(total, config)
+    weakness = _main_weakness(criteria, config)
+    verdict_note: str | None = None
+    if weakness is not None and verdict == "high":
+        # Балл не меняется (веса не трогаем), но «высокий потенциал» при провале одного
+        # из критериев вводил бы в заблуждение.
+        verdict = "medium"
+        verdict_note = (
+            f"Вердикт не выше «среднего»: критерий «{weakness.criterion_title}» "
+            f"ниже {config.verdict.weak_criterion_below}"
+        )
 
     return ReviewReport(
         score=total,
         verdict=verdict,
         verdict_title=VERDICT_TITLES[verdict],
+        verdict_note=verdict_note,
+        main_weakness=weakness,
         disclaimer=DISCLAIMER,
         calibrated=config.calibrated,
         calibration_note=None if config.calibrated else CALIBRATION_NOTE,

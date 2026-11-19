@@ -46,6 +46,13 @@ def test_cost_estimate_grows_with_duration(
     assert long.total_usd == pytest.approx(long.whisper_usd + long.gemini_usd, abs=1e-4)
     assert 0 < long.total_usd < 1
 
+    with_images = estimate_cost(60.0, ai, image_count=12)
+    without_images = estimate_cost(60.0, ai)
+    assert (
+        with_images.gemini_input_tokens - without_images.gemini_input_tokens
+        == 12 * ai.cost.gemini_tokens_per_image_low
+    )
+
 
 def test_cancel_stops_before_any_paid_call(
     configs: tuple[PipelineConfig, AiConfig, ScoringConfig], clip: Path, tmp_path: Path
@@ -132,3 +139,4 @@ def test_full_review_with_fakes(
     assert report.usage is not None
     assert report.usage.gemini_calls == 1
     assert any(item.key == "wpm" for item in report.measured)
+    assert len(model.frames) == pipeline.extraction.frames_min

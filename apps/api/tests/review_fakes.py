@@ -1,7 +1,7 @@
 """Подменные Groq и Gemini для тестов: без сети и без ключей."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,9 +26,11 @@ def ai_payload(score: int = 70, **criterion_overrides: dict[str, Any]) -> dict[s
         "criteria": criteria,
         "observations": {
             "burned_subtitles": "partial",
+            "subtitles_position": "bottom",
+            "subtitles_position_frames": [1, 2],
             "face_in_first_3s": True,
             "audio_quality_score": 60,
-            "audio_issues": ["музыка громче голоса"],
+            "audio_issues": ["музыка заглушает голос"],
             "cta_present": True,
             "cta_sec": 50.0,
             "topic": "Обзор нового приложения",
@@ -59,6 +61,7 @@ class FakeVideoModel:
     closed: int = 0
     schema: dict[str, Any] | None = None
     session: FakeSession | None = None
+    frames: list[Any] = field(default_factory=list)
 
     @property
     def model(self) -> str:
@@ -66,10 +69,16 @@ class FakeVideoModel:
 
     @contextmanager
     def open_video(
-        self, video_path: Path, mime_type: str, *, response_schema: dict[str, Any]
+        self,
+        video_path: Path,
+        mime_type: str,
+        *,
+        response_schema: dict[str, Any],
+        frames: Sequence[Any] = (),
     ) -> Iterator[FakeSession]:
         self.opened.append(video_path)
         self.schema = response_schema
+        self.frames = list(frames)
         self.session = FakeSession(list(self.replies))
         try:
             yield self.session

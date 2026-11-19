@@ -44,6 +44,7 @@ class CostConfig(_Strict):
     gemini_input_usd_per_million: float = Field(ge=0)
     gemini_output_usd_per_million: float = Field(ge=0)
     gemini_tokens_per_frame_low: int = Field(ge=0)
+    gemini_tokens_per_image_low: int = Field(ge=0)
     gemini_audio_tokens_per_sec: int = Field(ge=0)
     gemini_prompt_tokens_estimate: int = Field(ge=0)
     gemini_output_tokens_estimate: int = Field(ge=0)
@@ -53,9 +54,10 @@ class AiConfig(_Strict):
     transcription: TranscriptionConfig
     ai_review: AiReviewConfig
     forbidden_phrases: tuple[str, ...] = Field(min_length=1)
+    loudness_patterns: tuple[str, ...] = ()
     cost: CostConfig
 
-    @field_validator("forbidden_phrases")
+    @field_validator("forbidden_phrases", "loudness_patterns")
     @classmethod
     def _patterns_compile(cls, phrases: tuple[str, ...]) -> tuple[str, ...]:
         for phrase in phrases:

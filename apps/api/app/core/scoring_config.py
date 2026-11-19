@@ -71,6 +71,7 @@ class Curve(_Strict):
 class Verdict(_Strict):
     high_from: int = Field(ge=0, le=100)
     medium_from: int = Field(ge=0, le=100)
+    weak_criterion_below: int = Field(ge=0, le=100)
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -101,9 +102,9 @@ class SoundConfig(_Strict):
 
 
 class AdviceConfig(_Strict):
-    min_items: int = Field(ge=1)
+    max_score: int = Field(ge=0, le=100)
     max_items: int = Field(ge=1)
-    skip_from_score: int = Field(ge=0, le=100)
+    cta_tail_sec: float = Field(ge=0)
     quiet_below_lufs: float
 
 
@@ -147,8 +148,6 @@ class ScoringConfig(_Strict):
             raise ValueError("criteria должен содержать все шесть критериев")
         for name, components in self.measured_components.items():
             _check_sum(components, f"измеренной части {name}")
-        if self.advice.min_items > self.advice.max_items:
-            raise ValueError("advice.min_items больше advice.max_items")
         return self
 
     def effective_weight(self, component: str) -> float:

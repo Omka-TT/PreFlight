@@ -18,7 +18,12 @@ from app.services.ai_prompts import RUBRIC_VERSION
 from app.services.ai_review import VideoModel, review_with_ai
 from app.services.scoring import build_report
 from app.services.transcription import Transcriber, speech_metrics
-from app.services.video_pipeline import VideoValidationError, analyze_video, probe_video
+from app.services.video_pipeline import (
+    VideoValidationError,
+    analyze_video,
+    frame_timestamps,
+    probe_video,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +41,7 @@ class ReviewDeps:
     video_model: VideoModel
 
 
-def estimate_cost(duration_sec: float, config: AiConfig) -> CostEstimate:
+def estimate_cost(duration_sec: float, config: AiConfig, image_count: int = 0) -> CostEstimate:
     """Оценка стоимости до вызова платных API (цены и токены — из config/ai.yaml)."""
     cost = config.cost
     billed = max(duration_sec, cost.whisper_min_billed_sec)
@@ -45,8 +50,9 @@ def estimate_cost(duration_sec: float, config: AiConfig) -> CostEstimate:
     frames = math.ceil(duration_sec * config.ai_review.fps)
     video_tokens = frames * cost.gemini_tokens_per_frame_low
     audio_tokens = math.ceil(duration_sec * cost.gemini_audio_tokens_per_sec)
+    image_tokens = image_count * cost.gemini_tokens_per_image_low
     # Один запрос; при повторах (невалидный ответ, обещания) расход растёт кратно.
-    input_tokens = video_tokens + audio_tokens + cost.gemini_prompt_tokens_estimate
+    input_tokens = video_tokens + audio_tokens + image_tokens + cost.gemini_prompt_tokens_estimate
     output_tokens = cost.gemini_output_tokens_estimate
     gemini_usd = (
         input_tokens * cost.gemini_input_usd_per_million
@@ -106,7 +112,8 @@ def run_review(
             f"(сейчас {probe.duration_sec:.0f} с)",
         )
 
-    estimate = estimate_cost(probe.duration_sec, ai_config)
+    image_count = len(frame_timestamps(probe.duration_sec, pipeline_config))
+    estimate = estimate_cost(probe.duration_sec, ai_config, image_count)
     if confirm is not None and not confirm(estimate):
         raise ReviewCancelled
 

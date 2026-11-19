@@ -1,5 +1,6 @@
 """Клиент Gemini с подменным SDK: формат запроса, повторы, запасные модели, удаление файла."""
 
+import base64
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -518,3 +519,31 @@ def test_error_description_has_no_empty_status() -> None:
     )
 
     assert error.describe() == "превышен лимит. HTTP 429. ответ сервиса: quota"
+
+
+def test_frames_are_sent_as_low_resolution_images(config: AiReviewConfig, tmp_path: Path) -> None:
+    from app.services.ai_review import FrameImage
+
+    frame_path = tmp_path / "frame_01.jpg"
+    frame_path.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg")
+    calls = FakeInteractions([interaction()])
+    model = _model(config, FakeFiles(states=["ACTIVE"]), calls)
+
+    with model.open_video(
+        Path("c.mp4"),
+        "video/mp4",
+        response_schema={},
+        frames=[FrameImage(number=1, time_sec=2.5, path=frame_path)],
+    ) as session:
+        session.generate(system_instruction="s", prompt="p")
+
+    parts = calls.requests[0]["input"]
+    assert [part["type"] for part in parts] == ["video", "text", "image", "text"]
+    assert parts[1]["text"] == "Кадр 1: 2.5 с"
+    assert parts[2]["mime_type"] == "image/jpeg"
+    assert parts[2]["resolution"] == "low"
+    assert base64.b64decode(parts[2]["data"]) == frame_path.read_bytes()
+
+    interactions = pytest.importorskip("google.genai.interactions")
+    request = {key: value for key, value in calls.requests[0].items() if key != "timeout"}
+    interactions.CreateModelInteraction.model_validate(request)
