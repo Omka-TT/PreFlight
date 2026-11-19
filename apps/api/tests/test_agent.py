@@ -38,6 +38,7 @@ from app.db.models import (
 )
 from app.main import app
 from app.routers.agent import get_coach_deps
+from app.services import jobs as jobs_service
 from app.services.agent import actions as actions_service
 from app.services.agent.guard import KnownRefs, PromiseFilter, check_links
 from app.services.agent.limits import reserve_run
@@ -149,8 +150,12 @@ def use_model(agent_config: AgentConfig) -> Iterator[Any]:
         app.dependency_overrides[get_coach_deps] = lambda: _deps(model, agent_config)
         return model
 
+    # Те же часы, что у тренера: карточки создаются и подтверждаются в одном «времени»,
+    # иначе результат зависел бы от того, когда запущены тесты.
+    app.dependency_overrides[jobs_service.get_clock] = lambda: lambda: NOW
     yield _install
     app.dependency_overrides.pop(get_coach_deps, None)
+    app.dependency_overrides.pop(jobs_service.get_clock, None)
 
 
 # ---------- Данные ----------

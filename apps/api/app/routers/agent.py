@@ -53,6 +53,7 @@ def get_coach_deps() -> CoachDeps:
 
 
 CoachDepsDep = Annotated[CoachDeps, Depends(get_coach_deps)]
+ClockDep = Annotated[jobs_service.Clock, Depends(jobs_service.get_clock)]
 
 
 def _ndjson(events: Iterator[dict[str, Any]], session: Session) -> Iterator[str]:
@@ -140,11 +141,15 @@ def clear_conversation(
 
 
 @router.post("/actions/{action_id}/confirm")
-def confirm_action(action_id: uuid.UUID, user: CurrentUser, db: DbSession) -> ActionResultOut:
+def confirm_action(
+    action_id: uuid.UUID, user: CurrentUser, db: DbSession, clock: ClockDep
+) -> ActionResultOut:
     """Кнопка «Подтвердить» на карточке. Повторное нажатие — 409, чужая карточка — 404."""
-    return actions_service.confirm_action(db, user, get_plans(), action_id)
+    return actions_service.confirm_action(db, user, get_plans(), action_id, now=clock)
 
 
 @router.post("/actions/{action_id}/decline")
-def decline_action(action_id: uuid.UUID, user: CurrentUser, db: DbSession) -> ActionResultOut:
-    return actions_service.decline_action(db, user, action_id)
+def decline_action(
+    action_id: uuid.UUID, user: CurrentUser, db: DbSession, clock: ClockDep
+) -> ActionResultOut:
+    return actions_service.decline_action(db, user, action_id, now=clock)

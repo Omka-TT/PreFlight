@@ -24,6 +24,7 @@ from app.core.agent_config import AgentConfig
 from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
+from app.services import jobs as jobs_service
 from app.services.agent.guard import KnownRefs, PromiseFilter, check_links
 from app.services.agent.limits import daily_usage
 from app.services.agent.model import (
@@ -308,7 +309,8 @@ def _save_answer(
         role="assistant",
         content=content,
         meta=meta,
-        created_at=dt.datetime.now(dt.UTC),
+        # Реальное время, как у сообщения пользователя (conversation.py): порядок однозначен.
+        created_at=jobs_service.utc_now(),
     )
     db.add(message)
     db.flush()

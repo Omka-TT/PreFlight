@@ -71,6 +71,11 @@ def utc_now() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
+def get_clock() -> Clock:
+    """Часы для эндпоинтов (подменяются в тестах)."""
+    return utc_now
+
+
 def _aware(value: dt.datetime | None) -> dt.datetime | None:
     """SQLite в тестах возвращает время без пояса; в PostgreSQL оно всегда с поясом."""
     if value is None or value.tzinfo is not None:
@@ -312,7 +317,13 @@ def job_out(job: Job) -> JobOut:
 
 
 def recheck_estimate(
-    db: Session, user_id: uuid.UUID, project: Project, video: Video, plans: PlansConfig
+    db: Session,
+    user_id: uuid.UUID,
+    project: Project,
+    video: Video,
+    plans: PlansConfig,
+    *,
+    now: Clock = utc_now,
 ) -> RecheckEstimate | None:
     """Повтор того же файла бесплатен, если для него есть отчёт текущей рубрики и формулы."""
     if video.content_sha256 is None or video.duration is None:
@@ -322,7 +333,7 @@ def recheck_estimate(
         db, user_id, video.content_sha256, project_language(project.options), scoring_version
     )
     limit = minutes_limit(db, user_id, None, plans)
-    used = get_minutes_used(db, user_id, current_period())
+    used = get_minutes_used(db, user_id, current_period(now().date()))
     return RecheckEstimate(
         free=cached is not None,
         minutes=float(billed_minutes(float(video.duration))),
@@ -336,6 +347,8 @@ def project_status(
     user_id: uuid.UUID,
     project_id: uuid.UUID,
     plans: PlansConfig | None = None,
+    *,
+    now: Clock = utc_now,
 ) -> ProjectStatusOut:
     project = projects_service.get_project(db, user_id, project_id)
     if project is None:
@@ -358,7 +371,7 @@ def project_status(
         source_available=source_available,
         source_delete_after=_aware(video.source_delete_after) if video is not None else None,
         recheck=(
-            recheck_estimate(db, user_id, project, video, plans or get_plans())
+            recheck_estimate(db, user_id, project, video, plans or get_plans(), now=now)
             if video is not None and report is not None
             else None
         ),

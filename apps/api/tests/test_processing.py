@@ -5,6 +5,7 @@ Groq и Gemini подменены, хранилище в памяти, база 
 
 import datetime as dt
 import uuid
+from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from app.core.plans import get_plans
 from app.core.processing_config import ProcessingConfig, load_processing_config
 from app.core.scoring_config import load_scoring_config
 from app.db.models import Job, Report, Transcript, UsageCounter, Video
+from app.main import app
 from app.services import jobs as jobs_service
 from app.services import reports as reports_service
 from app.services.cleanup import run_cleanup
@@ -70,8 +72,12 @@ def processing_config() -> ProcessingConfig:
 
 
 @pytest.fixture
-def clock() -> Clock:
-    return Clock()
+def clock() -> Iterator[Clock]:
+    """Одни часы для воркера и API: результат не зависит от даты запуска тестов."""
+    value = Clock()
+    app.dependency_overrides[jobs_service.get_clock] = lambda: value
+    yield value
+    app.dependency_overrides.pop(jobs_service.get_clock, None)
 
 
 def _deps(
