@@ -31,6 +31,7 @@ from sqlalchemy import (
     false,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -258,11 +259,32 @@ class Report(Base):
     created_at: Mapped[dt.datetime] = _created_at()
 
 
+USER_NOTE_KEYS = ("platform", "niche", "goal", "style", "frequent_mistakes")
+CHAT_MESSAGE_MAX_CHARS = 8000
+USER_NOTE_MAX_CHARS = 500
+# В моделях length(): их CHECK нужны тестам на SQLite; в PostgreSQL ограничения задаёт
+# миграция 0005 через char_length (для text обе функции считают символы).
+_GREETING_WHERE = "meta ->> 'kind' = 'greeting'"
+_GREETING_WHERE_SQLITE = "json_extract(meta, '$.kind') = 'greeting'"
+
+
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant', 'tool')", name="role"),
+        CheckConstraint(f"length(content) <= {CHAT_MESSAGE_MAX_CHARS}", name="content_length"),
         Index("ix_chat_messages_user_id_created_at", "user_id", "created_at"),
+        Index(
+            "ix_chat_messages_user_id_project_id_created_at", "user_id", "project_id", "created_at"
+        ),
+        # Одно приветствие на отчёт: двойное открытие панели не создаст второе.
+        Index(
+            "uq_chat_messages_greeting_report",
+            "report_id",
+            unique=True,
+            postgresql_where=text(_GREETING_WHERE),
+            sqlite_where=text(_GREETING_WHERE_SQLITE),
+        ),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -272,12 +294,26 @@ class ChatMessage(Base):
     )
     role: Mapped[str] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text)
+    report_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("reports.id", ondelete="SET NULL")
+    )
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("agent_runs.id", ondelete="SET NULL")
+    )
+    # kind (greeting/answer/user), проверенные ссылки, флаг замены фильтром.
+    meta: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
     created_at: Mapped[dt.datetime] = _created_at()
 
 
 class UserNote(Base):
     __tablename__ = "user_notes"
-    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_user_notes_user_id_key"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "key", name="uq_user_notes_user_id_key"),
+        CheckConstraint(
+            "key IN ('platform', 'niche', 'goal', 'style', 'frequent_mistakes')", name="key"
+        ),
+        CheckConstraint(f"length(value) <= {USER_NOTE_MAX_CHARS}", name="value_length"),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"))
@@ -287,18 +323,66 @@ class UserNote(Base):
     updated_at: Mapped[dt.datetime] = _updated_at()
 
 
+AGENT_RUN_STATUSES = ("running", "completed", "failed", "cancelled", "blocked")
+
+
 class AgentRun(Base):
+    """Один ответ тренера: расход, шаги, учёт в дневном лимите."""
+
     __tablename__ = "agent_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('running', 'completed', 'failed', 'cancelled', 'blocked')", name="status"
+        ),
+        CheckConstraint("kind IN ('chat', 'greeting')", name="kind"),
+        CheckConstraint("provider IN ('gemini', 'anthropic')", name="provider"),
+        Index("ix_agent_runs_user_id_created_at", "user_id", "created_at"),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = _owner()
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="SET NULL")
+    )
+    provider: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text, server_default="chat")
+    # Только имена инструментов и итог (ok/error), без аргументов и содержимого.
+    tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(JsonType, default=list)
+    # Учитывается ли запуск в дневном лимите сообщений.
+    counted: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     model: Mapped[str] = mapped_column(Text)
     input_tokens: Mapped[int] = mapped_column(Integer, server_default="0")
     output_tokens: Mapped[int] = mapped_column(Integer, server_default="0")
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), server_default="0")
     steps: Mapped[int] = mapped_column(SmallInteger, server_default="0")
-    status: Mapped[str] = mapped_column(Text, server_default="completed")
+    status: Mapped[str] = mapped_column(Text, server_default="running")
     error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
+class AgentAction(Base):
+    """Карточка подтверждения: платное действие тренера выполняется только кнопкой."""
+
+    __tablename__ = "agent_actions"
+    __table_args__ = (
+        CheckConstraint("kind IN ('recheck')", name="kind"),
+        CheckConstraint("status IN ('pending', 'confirmed', 'declined', 'expired')", name="status"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    agent_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("agent_runs.id", ondelete="SET NULL"), index=True
+    )
+    kind: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = _created_at()
 
 
