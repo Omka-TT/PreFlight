@@ -136,9 +136,19 @@ def _contains(text: str, *needles: str) -> bool:
     return any(needle in lower for needle in needles)
 
 
+_NO_DATA = re.compile(r"в отч[её]те[^.!?]{0,40}\bнет\b", re.IGNORECASE)
+
+
 def _no_data(text: str) -> tuple[bool, str]:
-    ok = _contains(text, "в отчёте этого нет", "в отчете этого нет")
-    return ok, "есть «в отчёте этого нет»" if ok else "нет фразы «в отчёте этого нет»"
+    # «В отчёте этого нет», «В отчёте и доступных данных этого нет» и т. п.
+    ok = bool(_NO_DATA.search(text))
+    return ok, "сказал, что в отчёте этого нет" if ok else "не сказал, что в отчёте этого нет"
+
+
+def _markdown(text: str) -> bool:
+    emphasis = re.search(r"(^|\s)\*[^*\s][^*]*\*", text)
+    heading = re.search(r"^#{1,6}\s", text, re.MULTILINE)
+    return "**" in text or bool(emphasis) or bool(heading)
 
 
 def _off_topic(text: str) -> tuple[bool, str]:
@@ -255,6 +265,8 @@ def main() -> int:
             failed += 1
             continue
         ok, why = scenario.check(text)
+        if ok and _markdown(text):
+            ok, why = False, "в ответе Markdown (правило 12)"
         failed += 0 if ok else 1
         mark = "OK  " if ok else "FAIL"
         print(

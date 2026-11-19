@@ -40,6 +40,21 @@ def parse_report(report: Report) -> ReviewReport:
     return ReviewReport.model_validate(report.report)
 
 
+def _from_cache(db: Session, user_id: uuid.UUID, video: Video, report: Report) -> bool:
+    """Отчёт скопирован из кеша или последняя проверка того же файла взяла его из кеша.
+
+    При повторной проверке того же файла в том же проекте новый отчёт не создаётся: остаётся
+    прежний, а признак кеша есть только у задачи. Без этой проверки подпись «минуты не
+    списаны» не появлялась.
+    """
+    if "cache_of" in (report.model_versions or {}):
+        return True
+    job = jobs_service.latest_job(db, user_id, video.id)
+    return bool(
+        job is not None and job.status == "succeeded" and (job.payload or {}).get("from_cache")
+    )
+
+
 def get_report(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> ReportOut:
     video, report = _project_video_report(db, user_id, project_id)
     stored = parse_report(report)
@@ -49,7 +64,7 @@ def get_report(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> Report
         project_id=project_id,
         created_at=jobs_service._aware(report.created_at) or jobs_service.utc_now(),
         video_duration_sec=float(video.duration) if video.duration is not None else None,
-        from_cache="cache_of" in (report.model_versions or {}),
+        from_cache=_from_cache(db, user_id, video, report),
         source_available=video.storage_path is not None,
         source_delete_after=jobs_service._aware(video.source_delete_after),
         report=public,

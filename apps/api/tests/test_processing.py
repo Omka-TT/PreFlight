@@ -323,6 +323,39 @@ def test_same_file_again_uses_cache_without_paid_calls_or_minutes(
     assert len(db.scalars(select(Transcript)).all()) == 2
 
 
+def test_recheck_of_same_file_in_same_project_is_shown_as_cache(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+    first = client.get(f"/api/v1/projects/{project_id}/report", headers=auth_headers(USER_A))
+    assert first.json()["from_cache"] is False
+    counter = db.get(UsageCounter, (USER_A, current_period(START.date())))
+    assert counter is not None
+    minutes = counter.minutes_used
+
+    _start(client, auth_headers, project_id)
+    model = FakeVideoModel(replies(ai_payload()))
+    _worker(session_factory, _deps(storage, clock, processing_config, model=model)).run_once()
+
+    again = client.get(f"/api/v1/projects/{project_id}/report", headers=auth_headers(USER_A))
+    assert again.json()["from_cache"] is True
+    assert again.json()["id"] == first.json()["id"]
+    assert model.opened == []
+    db.expire_all()
+    counter = db.get(UsageCounter, (USER_A, current_period(START.date())))
+    assert counter is not None and counter.minutes_used == minutes
+    assert len(db.scalars(select(Report)).all()) == 1
+
+
 def test_cache_is_not_shared_between_users(
     client: TestClient,
     auth_headers: AuthHeaders,
