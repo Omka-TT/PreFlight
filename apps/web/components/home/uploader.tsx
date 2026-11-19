@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, LoaderCircle, Upload } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 
 import { useUserId } from "@/components/shell/user-context";
@@ -56,6 +57,7 @@ const messages = getMessages();
 export function Uploader() {
   const userId = useUserId();
   const queryClient = useQueryClient();
+  const router = useRouter();
   const me = useQuery(meQueryOptions(userId, browserMeDeps));
   const fieldId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -197,6 +199,10 @@ export function Uploader() {
       message: formatMessage(messages.home.done, { title: created.data.title }),
     });
     await refreshProjects();
+    if (mode === "review") {
+      // Проверка запускается на странице проекта кнопкой «Проверить».
+      router.push(`/projects/${created.data.id}`);
+    }
   }
 
   async function submitLink(event: FormEvent<HTMLFormElement>) {

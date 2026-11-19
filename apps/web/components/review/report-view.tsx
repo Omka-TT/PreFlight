@@ -1,0 +1,408 @@
+"use client";
+
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { CircleAlert, Download, MessageCircle, TriangleAlert, VideoOff } from "lucide-react";
+import { useRef, useState, type RefObject } from "react";
+
+import { EmptyState } from "@/components/empty-state";
+import { browserReviewDeps } from "@/components/review/deps";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { downloadMarkers } from "@/lib/api-client";
+import type { CriterionReport, ReportResponse, ReviewReport } from "@/lib/api-types";
+import { formatMessage, getMessages } from "@/lib/i18n";
+import {
+  formatTimecode,
+  playbackQueryOptions,
+  reportQueryOptions,
+  timelineMarkers,
+} from "@/lib/review-query";
+import { getBrowserAccessToken } from "@/lib/supabase/token";
+import { cn } from "@/lib/utils";
+
+const messages = getMessages();
+const text = messages.review.report;
+const dateTimeFormatter = new Intl.DateTimeFormat("ru-RU", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+const VERDICT_CLASSES: Record<ReviewReport["verdict"], string> = {
+  high: "text-success",
+  medium: "text-warning",
+  low: "text-danger",
+};
+
+function scoreTone(score: number): string {
+  if (score >= 80) return "bg-success";
+  if (score >= 60) return "bg-warning";
+  return "bg-danger";
+}
+
+export function ReportView({ projectId, reportId }: { projectId: string; reportId: string }) {
+  const report = useQuery(reportQueryOptions(projectId, reportId, browserReviewDeps));
+
+  if (report.isPending) {
+    return (
+      <div role="status" aria-label={text.loading} className="space-y-4">
+        <Skeleton className="rounded-card h-48" />
+        <Skeleton className="rounded-card h-72" />
+      </div>
+    );
+  }
+  if (report.isError) {
+    return (
+      <div role="alert">
+        <EmptyState
+          icon={CircleAlert}
+          title={text.loadError}
+          description={report.error.message}
+          action={
+            <Button disabled={report.isFetching} onClick={() => void report.refetch()}>
+              {messages.common.retry}
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+  return <ReportContent projectId={projectId} data={report.data} />;
+}
+
+function ReportContent({ projectId, data }: { projectId: string; data: ReportResponse }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const report = data.report;
+  const markers = timelineMarkers(report.advice, report.main_weakness, data.video_duration_sec);
+
+  function seek(seconds: number) {
+    const video = videoRef.current;
+    if (!video) return;
+    video.currentTime = seconds;
+    video.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    void video.play().catch(() => undefined);
+  }
+
+  return (
+    <div className="space-y-6">
+      <ScoreCard data={data} />
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,320px)_1fr]">
+        <div className="space-y-3">
+          <Player projectId={projectId} data={data} videoRef={videoRef} />
+          <section aria-label={text.timeline}>
+            <h2 className="text-muted-foreground text-xs font-medium">{text.timeline}</h2>
+            {markers.length === 0 ? (
+              <p className="text-muted-foreground mt-2 text-xs">{text.timelineEmpty}</p>
+            ) : (
+              <div className="bg-muted relative mt-3 h-3 rounded-full">
+                {markers.map((marker) => (
+                  <button
+                    key={marker.id}
+                    type="button"
+                    title={`${formatTimecode(marker.seconds)} · ${marker.label}`}
+                    aria-label={formatMessage(text.seekTo, {
+                      time: formatTimecode(marker.seconds),
+                    })}
+                    onClick={() => seek(marker.seconds)}
+                    className={cn(
+                      "focus-visible:ring-ring absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 border-white focus-visible:ring-2 focus-visible:outline-none dark:border-black",
+                      marker.kind === "weakness" ? "bg-danger" : "bg-primary",
+                    )}
+                    style={{ left: `${marker.percent}%` }}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        <div className="space-y-6">
+          {report.main_weakness ? (
+            <section className="rounded-card border-danger/40 bg-card border p-5">
+              <h2 className="text-danger flex items-center gap-2 text-sm font-semibold">
+                <TriangleAlert className="h-4 w-4" aria-hidden="true" />
+                {text.mainWeakness}
+              </h2>
+              <p className="mt-2 text-sm">{report.main_weakness.text}</p>
+              {report.main_weakness.evidence_sec !== null ? (
+                <SeekButton seconds={report.main_weakness.evidence_sec} onSeek={seek} />
+              ) : null}
+            </section>
+          ) : null}
+
+          <section className="rounded-card border-border bg-card border p-5">
+            <h2 className="font-semibold">{text.advice}</h2>
+            {report.advice.length === 0 ? (
+              <p className="text-muted-foreground mt-2 text-sm">{text.adviceEmpty}</p>
+            ) : (
+              <ol className="mt-3 space-y-3">
+                {report.advice.map((item) => (
+                  <li key={item.id} className="border-border border-b pb-3 last:border-0 last:pb-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium">{item.title}</span>
+                      <SourceBadge source={item.source} />
+                    </div>
+                    <p className="mt-1 text-sm">{item.text}</p>
+                    {item.evidence_sec !== null ? (
+                      <SeekButton seconds={item.evidence_sec} onSeek={seek} />
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            )}
+            <Actions projectId={projectId} />
+          </section>
+        </div>
+      </div>
+
+      <section>
+        <h2 className="font-semibold">{text.subscores}</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {report.subscores.map((item) => (
+            <div key={item.key} className="rounded-card border-border bg-card border p-4">
+              <p className="text-muted-foreground text-xs">{item.title}</p>
+              <p className="mt-1 text-2xl font-semibold">{item.score}</p>
+              <ScoreBar score={item.score} />
+              {item.note ? <p className="text-muted-foreground mt-2 text-xs">{item.note}</p> : null}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h2 className="font-semibold">{text.criteria}</h2>
+        <ul className="mt-3 grid gap-3 md:grid-cols-2">
+          {report.criteria.map((item) => (
+            <CriterionCard key={item.key} item={item} onSeek={seek} />
+          ))}
+        </ul>
+      </section>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        <Facts title={text.observations} items={report.observations} />
+        <Facts title={text.measured} items={report.measured} />
+      </div>
+    </div>
+  );
+}
+
+function ScoreCard({ data }: { data: ReportResponse }) {
+  const report = data.report;
+  return (
+    <section className="rounded-card border-border bg-card border p-5 md:p-6">
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+        <div>
+          <p className="text-muted-foreground text-xs">{text.scoreLabel}</p>
+          <p className="mt-1 flex items-baseline gap-2">
+            <span className="text-5xl font-semibold tracking-tight">{report.score}</span>
+            <span className="text-muted-foreground text-sm">{text.outOf}</span>
+          </p>
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className={cn("text-lg font-semibold", VERDICT_CLASSES[report.verdict])}>
+            {report.verdict_title}
+          </p>
+          {report.verdict_note ? <p className="mt-1 text-sm">{report.verdict_note}</p> : null}
+        </div>
+      </div>
+      {/* Подпись обязательна рядом с каждой оценкой (CLAUDE.md, раздел честности). */}
+      <p className="text-muted-foreground mt-4 text-xs">{report.disclaimer}</p>
+      {report.calibrated ? null : (
+        <p className="text-warning mt-1 text-xs">
+          {text.notCalibrated}
+          {report.calibration_note ? `: ${report.calibration_note}` : ""}
+        </p>
+      )}
+      <p className="text-muted-foreground mt-3 text-xs">
+        {formatMessage(text.createdAt, {
+          date: dateTimeFormatter.format(new Date(data.created_at)),
+        })}
+        {data.from_cache ? ` · ${text.fromCache}` : ""}
+      </p>
+    </section>
+  );
+}
+
+function Player({
+  projectId,
+  data,
+  videoRef,
+}: {
+  projectId: string;
+  data: ReportResponse;
+  videoRef: RefObject<HTMLVideoElement | null>;
+}) {
+  const playback = useQuery({
+    ...playbackQueryOptions(projectId, browserReviewDeps),
+    enabled: data.source_available,
+  });
+  const [broken, setBroken] = useState(false);
+
+  if (!data.source_available || (playback.isError && !playback.data)) {
+    return (
+      <div className="rounded-card border-border bg-muted text-muted-foreground flex aspect-[9/16] w-full flex-col items-center justify-center gap-2 border p-6 text-center text-sm">
+        <VideoOff className="h-6 w-6" aria-hidden="true" />
+        {data.source_available ? text.videoError : text.videoGone}
+      </div>
+    );
+  }
+  if (!playback.data) {
+    return <Skeleton className="rounded-card aspect-[9/16] w-full" />;
+  }
+  return (
+    <div>
+      <video
+        ref={videoRef}
+        src={playback.data.url}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={text.videoLabel}
+        onError={() => setBroken(true)}
+        className="rounded-card aspect-[9/16] w-full bg-black object-contain"
+      />
+      {broken ? <p className="text-danger mt-2 text-xs">{text.videoError}</p> : null}
+      {data.source_delete_after ? (
+        <p className="text-muted-foreground mt-2 text-xs">
+          {formatMessage(text.videoDeleteAt, {
+            date: dateTimeFormatter.format(new Date(data.source_delete_after)),
+          })}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Actions({ projectId }: { projectId: string }) {
+  const markers = useMutation({
+    mutationFn: async () => {
+      const token = await getBrowserAccessToken();
+      if (!token) {
+        throw new Error(messages.home.errors.sessionExpired);
+      }
+      const result = await downloadMarkers(token, projectId);
+      if (!result.ok) {
+        throw new Error(text.markersError);
+      }
+      const url = URL.createObjectURL(result.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `preflight-markers-${projectId}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+  });
+
+  return (
+    <div className="border-border mt-5 flex flex-wrap items-center gap-3 border-t pt-4">
+      <Button disabled title={text.coachSoon} aria-describedby="coach-soon">
+        <MessageCircle className="h-4 w-4" aria-hidden="true" />
+        {text.coach}
+      </Button>
+      <span id="coach-soon" className="text-muted-foreground text-xs">
+        {text.coachSoon}
+      </span>
+      <Button variant="secondary" disabled={markers.isPending} onClick={() => markers.mutate()}>
+        <Download className="h-4 w-4" aria-hidden="true" />
+        {text.markers}
+      </Button>
+      {markers.isError ? (
+        <p role="alert" className="text-danger w-full text-xs">
+          {markers.error.message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function CriterionCard({
+  item,
+  onSeek,
+}: {
+  item: CriterionReport;
+  onSeek: (seconds: number) => void;
+}) {
+  return (
+    <li className="rounded-card border-border bg-card border p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold">{item.title}</h3>
+        <span className="text-lg font-semibold">{item.score}</span>
+      </div>
+      <ScoreBar score={item.score} />
+      <div className="mt-2 flex flex-wrap gap-2">
+        <SourceBadge source={item.source} />
+        {item.labels.map((label) => (
+          <span key={label} className="bg-muted rounded-full px-2 py-0.5 text-xs">
+            {label}
+          </span>
+        ))}
+      </div>
+      <p className="mt-2 text-sm">{item.reason}</p>
+      <p className="text-muted-foreground mt-1 text-xs">
+        {formatMessage(text.aiScore, { score: item.ai_score })}
+        {item.measured_score !== null
+          ? ` · ${formatMessage(text.measuredScore, { score: item.measured_score })}`
+          : ""}
+      </p>
+      {item.evidence_sec !== null ? (
+        <SeekButton seconds={item.evidence_sec} onSeek={onSeek} />
+      ) : null}
+    </li>
+  );
+}
+
+function ScoreBar({ score }: { score: number }) {
+  return (
+    <div className="bg-muted mt-2 h-1.5 overflow-hidden rounded-full" aria-hidden="true">
+      <div className={cn("h-full rounded-full", scoreTone(score))} style={{ width: `${score}%` }} />
+    </div>
+  );
+}
+
+function SourceBadge({ source }: { source: string }) {
+  return (
+    <span className="border-border text-muted-foreground rounded-full border px-2 py-0.5 text-xs">
+      {source}
+    </span>
+  );
+}
+
+function SeekButton({ seconds, onSeek }: { seconds: number; onSeek: (seconds: number) => void }) {
+  const time = formatTimecode(seconds);
+  return (
+    <button
+      type="button"
+      onClick={() => onSeek(seconds)}
+      className="text-primary mt-1 cursor-pointer text-xs font-medium underline-offset-2 hover:underline"
+    >
+      {formatMessage(text.seekTo, { time })}
+    </button>
+  );
+}
+
+function Facts({
+  title,
+  items,
+}: {
+  title: string;
+  items: ReadonlyArray<{ key: string; title: string; value: string; label: string }>;
+}) {
+  return (
+    <section className="rounded-card border-border bg-card border p-5">
+      <h2 className="font-semibold">{title}</h2>
+      <dl className="mt-3 space-y-2">
+        {items.map((item) => (
+          <div
+            key={item.key}
+            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
+          >
+            <dt className="text-muted-foreground text-sm">{item.title}</dt>
+            <dd className="text-right text-sm">
+              {item.value} <span className="text-muted-foreground text-xs">· {item.label}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}

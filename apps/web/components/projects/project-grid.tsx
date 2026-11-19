@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, Film, FolderOpen, Link2, SearchX, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 import { EmptyState } from "@/components/empty-state";
@@ -117,7 +118,13 @@ function ProjectCard({ project }: { project: Project }) {
       </div>
       <div className="flex flex-1 flex-col p-4">
         <h3 className="truncate text-sm font-semibold" title={title}>
-          {title}
+          <Link
+            href={`/projects/${project.id}`}
+            aria-label={formatMessage(messages.projects.open, { title })}
+            className="hover:text-primary focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
+          >
+            {title}
+          </Link>
         </h3>
         <p className="text-muted-foreground mt-1 text-xs">
           {messages.projects.modes[project.mode]} ·{" "}

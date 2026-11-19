@@ -2,8 +2,11 @@
 import type {
   CreateProjectRequest,
   Me,
+  Playback,
   Project,
   ProjectList,
+  ProjectStatus,
+  ReportResponse,
   SignUploadRequest,
   SignUploadResponse,
 } from "@/lib/api-types";
@@ -121,4 +124,51 @@ export function deleteProject(token: string, projectId: string): Promise<ApiResu
     token,
     method: "DELETE",
   });
+}
+
+export function getProject(token: string, projectId: string): Promise<ApiResult<Project>> {
+  return apiRequest<Project>(`/projects/${encodeURIComponent(projectId)}`, { token });
+}
+
+/** Кнопка «Проверить»: ставит проверку в очередь. Повторный вызов вернёт ту же задачу. */
+export function startReview(token: string, projectId: string): Promise<ApiResult<ProjectStatus>> {
+  return apiRequest<ProjectStatus>(`/projects/${encodeURIComponent(projectId)}/review`, {
+    token,
+    method: "POST",
+  });
+}
+
+export function getProjectStatus(
+  token: string,
+  projectId: string,
+): Promise<ApiResult<ProjectStatus>> {
+  return apiRequest<ProjectStatus>(`/projects/${encodeURIComponent(projectId)}/status`, { token });
+}
+
+export function getReport(token: string, projectId: string): Promise<ApiResult<ReportResponse>> {
+  return apiRequest<ReportResponse>(`/projects/${encodeURIComponent(projectId)}/report`, {
+    token,
+  });
+}
+
+export function getPlayback(token: string, projectId: string): Promise<ApiResult<Playback>> {
+  return apiRequest<Playback>(`/projects/${encodeURIComponent(projectId)}/playback`, { token });
+}
+
+/** Маркеры CSV. Ссылку нельзя открыть напрямую: нужен заголовок с токеном. */
+export async function downloadMarkers(token: string, projectId: string): Promise<ApiResult<Blob>> {
+  const path = `/projects/${encodeURIComponent(projectId)}/report/markers.csv`;
+  try {
+    const response = await fetch(buildUrl(path, undefined), {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      return { ok: false, status: response.status, message: await readErrorDetail(response) };
+    }
+    return { ok: true, data: await response.blob() };
+  } catch {
+    return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
+  }
 }

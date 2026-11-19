@@ -1,0 +1,125 @@
+import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+
+import type { AdviceItem, Job, MainWeakness, ProjectStatus } from "@/lib/api-types";
+import {
+  ApiQueryError,
+  formatTimecode,
+  projectStatusQueryOptions,
+  STATUS_POLL_INTERVAL_MS,
+  statusPollInterval,
+  timelineMarkers,
+  type ReviewQueryDeps,
+} from "@/lib/review-query";
+
+const PROJECT_ID = "22222222-2222-4222-8222-222222222222";
+
+function job(overrides: Partial<Job> = {}): Job {
+  return {
+    id: "33333333-3333-4333-8333-333333333333",
+    status: "running",
+    step: "transcribe",
+    progress: 35,
+    error: null,
+    retryable: false,
+    attempt: 1,
+    created_at: "2026-11-19T10:00:00Z",
+    finished_at: null,
+    ...overrides,
+  };
+}
+
+function status(jobValue: Job | null): ProjectStatus {
+  return {
+    project_id: PROJECT_ID,
+    project_status: "processing",
+    job: jobValue,
+    report_id: null,
+    can_start: false,
+    source_available: true,
+    source_delete_after: null,
+  };
+}
+
+function deps(fetchStatus: ReviewQueryDeps["fetchStatus"]): ReviewQueryDeps {
+  return {
+    getAccessToken: () => Promise.resolve("token"),
+    fetchStatus,
+    fetchReport: vi.fn(),
+    fetchPlayback: vi.fn(),
+  };
+}
+
+describe("опрос статуса проверки", () => {
+  it("опрашивает раз в 2 секунды, пока задача в очереди или в работе", () => {
+    expect(STATUS_POLL_INTERVAL_MS).toBe(2000);
+    expect(statusPollInterval(status(job({ status: "queued", step: "queued" })))).toBe(2000);
+    expect(statusPollInterval(status(job()))).toBe(2000);
+  });
+
+  it("останавливает опрос, когда задача завершена или её нет", () => {
+    expect(statusPollInterval(status(job({ status: "succeeded", step: "done" })))).toBe(false);
+    expect(statusPollInterval(status(job({ status: "failed" })))).toBe(false);
+    expect(statusPollInterval(status(null))).toBe(false);
+    expect(statusPollInterval(undefined)).toBe(false);
+  });
+
+  it("передаёт код ошибки, чтобы экран отличил «проект не найден»", async () => {
+    const fetchStatus = vi
+      .fn<ReviewQueryDeps["fetchStatus"]>()
+      .mockResolvedValue({ ok: false, status: 404, message: "Проект не найден" });
+    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+
+    await expect(
+      client.fetchQuery(projectStatusQueryOptions(PROJECT_ID, deps(fetchStatus))),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(fetchStatus).toHaveBeenCalledWith("token", PROJECT_ID);
+    expect(new ApiQueryError("x", 410).status).toBe(410);
+  });
+});
+
+describe("таймкоды и отметки на шкале", () => {
+  it("форматирует секунды как м:сс", () => {
+    expect(formatTimecode(0)).toBe("0:00");
+    expect(formatTimecode(9.6)).toBe("0:10");
+    expect(formatTimecode(75.4)).toBe("1:15");
+    expect(formatTimecode(-3)).toBe("0:00");
+  });
+
+  it("ставит главную слабость и советы с секундой по времени", () => {
+    const advice: AdviceItem[] = [
+      {
+        id: "ai-cta",
+        criterion: "cta",
+        title: "Призыв",
+        text: "В конце ролика (около 0:51) — Добавь призыв",
+        evidence_sec: 51,
+        impact: 10,
+        source: "по оценке ИИ",
+      },
+      {
+        id: "measured-loudness",
+        criterion: "sound",
+        title: "Громкость",
+        text: "Общая громкость ниже типичной",
+        evidence_sec: null,
+        impact: 0,
+        source: "измерено",
+      },
+    ];
+    const weakness: MainWeakness = {
+      title: "Главная слабость",
+      criterion: "hook",
+      criterion_title: "Хук",
+      score: 20,
+      text: "Хук: 20 из 100.",
+      evidence_sec: 1,
+    };
+
+    const markers = timelineMarkers(advice, weakness, 54);
+
+    expect(markers.map((marker) => marker.id)).toEqual(["weakness-hook", "ai-cta"]);
+    expect(markers[1]?.percent).toBeCloseTo((51 / 54) * 100);
+    expect(timelineMarkers(advice, weakness, null)).toEqual([]);
+  });
+});

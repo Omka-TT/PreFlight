@@ -1,0 +1,286 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  CircleAlert,
+  CircleCheck,
+  Circle,
+  Film,
+  LoaderCircle,
+  PlayCircle,
+  SearchX,
+  VideoOff,
+} from "lucide-react";
+import Link from "next/link";
+
+import { EmptyState } from "@/components/empty-state";
+import { browserReviewDeps } from "@/components/review/deps";
+import { ReportView } from "@/components/review/report-view";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { getProject, startReview } from "@/lib/api-client";
+import type { Job, ProjectStatus } from "@/lib/api-types";
+import { formatMessage, getMessages } from "@/lib/i18n";
+import { PROJECTS_QUERY_KEY } from "@/lib/projects-query";
+import {
+  ApiQueryError,
+  isJobActive,
+  JOB_STEPS,
+  PROJECT_STATUS_QUERY_KEY,
+  projectStatusQueryOptions,
+} from "@/lib/review-query";
+import { getBrowserAccessToken } from "@/lib/supabase/token";
+import { cn } from "@/lib/utils";
+
+const messages = getMessages();
+const text = messages.review;
+
+/** Проект проверки: кнопка «Проверить», экран обработки с опросом раз в 2 с, отчёт. */
+export function ProjectView({ projectId }: { projectId: string }) {
+  const status = useQuery(projectStatusQueryOptions(projectId, browserReviewDeps));
+  const project = useQuery({
+    queryKey: [PROJECTS_QUERY_KEY, "one", projectId],
+    queryFn: async () => {
+      const token = await getBrowserAccessToken();
+      if (!token) {
+        throw new Error(messages.home.errors.sessionExpired);
+      }
+      const result = await getProject(token, projectId);
+      if (!result.ok) {
+        throw new ApiQueryError(result.message, result.status);
+      }
+      return result.data;
+    },
+  });
+
+  return (
+    <div>
+      <Link
+        href="/projects"
+        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        {text.back}
+      </Link>
+      <h1 className="mt-3 truncate text-2xl font-semibold tracking-tight">
+        {project.data ? project.data.title || messages.home.untitled : " "}
+      </h1>
+      <div className="mt-6">
+        {project.data?.mode === "clipping" ? (
+          <EmptyState icon={Film} title={text.start.title} description={text.start.clipping} />
+        ) : (
+          <ProjectBody projectId={projectId} status={status} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ProjectBody({
+  projectId,
+  status,
+}: {
+  projectId: string;
+  status: UseQueryResult<ProjectStatus>;
+}) {
+  if (status.isPending) {
+    return (
+      <div role="status" aria-label={messages.common.loading} className="space-y-4">
+        <Skeleton className="rounded-card h-40" />
+        <Skeleton className="rounded-card h-64" />
+      </div>
+    );
+  }
+
+  if (status.isError) {
+    const notFound = status.error instanceof ApiQueryError && status.error.status === 404;
+    return (
+      <div role="alert">
+        <EmptyState
+          icon={notFound ? SearchX : CircleAlert}
+          title={notFound ? text.notFound : text.loadError}
+          description={notFound ? "" : status.error.message}
+          action={
+            notFound ? undefined : (
+              <Button disabled={status.isFetching} onClick={() => void status.refetch()}>
+                {messages.common.retry}
+              </Button>
+            )
+          }
+        />
+      </div>
+    );
+  }
+
+  const data = status.data;
+  const job = data.job;
+
+  if (isJobActive(data) && job) {
+    return <ProcessingPanel job={job} />;
+  }
+
+  return (
+    <div className="space-y-6">
+      {job?.status === "failed" ? <FailedPanel job={job} /> : null}
+      <StartPanel projectId={projectId} status={data} />
+      {data.report_id ? <ReportView projectId={projectId} reportId={data.report_id} /> : null}
+    </div>
+  );
+}
+
+function StartPanel({ projectId, status }: { projectId: string; status: ProjectStatus }) {
+  const queryClient = useQueryClient();
+  const start = useMutation({
+    mutationFn: async () => {
+      const token = await getBrowserAccessToken();
+      if (!token) {
+        throw new Error(messages.home.errors.sessionExpired);
+      }
+      const result = await startReview(token, projectId);
+      if (!result.ok) {
+        throw new Error(result.message);
+      }
+      return result.data;
+    },
+    onSuccess: (next) => {
+      // Сразу показываем экран обработки; дальше опрос раз в 2 секунды.
+      queryClient.setQueryData([PROJECT_STATUS_QUERY_KEY, projectId], next);
+      void queryClient.invalidateQueries({ queryKey: [PROJECTS_QUERY_KEY] });
+    },
+  });
+
+  if (!status.source_available) {
+    if (status.report_id) {
+      return null;
+    }
+    return <EmptyState icon={VideoOff} title={text.start.title} description={text.sourceGone} />;
+  }
+  if (!status.can_start) {
+    return null;
+  }
+
+  const again = Boolean(status.report_id) || status.job?.status === "failed";
+  return (
+    <section className="rounded-card border-border bg-card border p-5 md:p-6">
+      {again ? null : (
+        <>
+          <h2 className="text-lg font-semibold">{text.start.title}</h2>
+          <p className="text-muted-foreground mt-1 max-w-2xl text-sm">{text.start.description}</p>
+        </>
+      )}
+      <div className={cn("flex flex-wrap items-center gap-3", again ? "" : "mt-5")}>
+        <Button
+          variant={again ? "secondary" : "primary"}
+          disabled={start.isPending}
+          onClick={() => start.mutate()}
+        >
+          {start.isPending ? (
+            <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <PlayCircle className="h-4 w-4" aria-hidden="true" />
+          )}
+          {start.isPending ? text.start.starting : again ? text.start.again : text.start.button}
+        </Button>
+        <p className="text-muted-foreground max-w-md text-xs">{text.start.minutesNote}</p>
+      </div>
+      {start.isError ? (
+        <p role="alert" className="text-danger mt-3 text-sm">
+          {start.error.message}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function ProcessingPanel({ job }: { job: Job }) {
+  const current = job.status === "queued" ? -1 : JOB_STEPS.indexOf(job.step);
+  return (
+    <section
+      className="rounded-card border-border bg-card border p-5 md:p-6"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div className="flex items-center gap-2">
+        <LoaderCircle className="text-primary h-5 w-5 animate-spin" aria-hidden="true" />
+        <h2 className="text-lg font-semibold">{text.processing.title}</h2>
+        {job.attempt > 1 ? (
+          <span className="text-muted-foreground text-xs">
+            · {formatMessage(text.processing.attempt, { attempt: job.attempt })}
+          </span>
+        ) : null}
+      </div>
+      {job.status === "queued" ? (
+        <p className="text-muted-foreground mt-2 text-sm">{text.processing.queued}</p>
+      ) : null}
+
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={job.progress}
+        aria-label={text.processing.title}
+        className="bg-muted mt-4 h-2 overflow-hidden rounded-full"
+      >
+        <div
+          className="from-accent-from to-accent-to h-full rounded-full bg-linear-to-r transition-[width] duration-500"
+          style={{ width: `${Math.max(job.progress, 3)}%` }}
+        />
+      </div>
+
+      <ol className="mt-5 grid gap-2 sm:grid-cols-2">
+        {JOB_STEPS.map((step, index) => {
+          const done = index < current;
+          const active = index === current;
+          const Icon = done ? CircleCheck : active ? LoaderCircle : Circle;
+          return (
+            <li
+              key={step}
+              className={cn(
+                "flex items-center gap-2 text-sm",
+                done
+                  ? "text-foreground"
+                  : active
+                    ? "text-foreground font-medium"
+                    : "text-muted-foreground",
+              )}
+            >
+              <Icon
+                className={cn(
+                  "h-4 w-4 shrink-0",
+                  done ? "text-success" : active ? "text-primary animate-spin" : "",
+                )}
+                aria-hidden="true"
+              />
+              {text.processing.steps[step]}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="text-muted-foreground mt-5 text-xs">{text.processing.leaveNote}</p>
+    </section>
+  );
+}
+
+function FailedPanel({ job }: { job: Job }) {
+  return (
+    <section
+      role="alert"
+      className="rounded-card border-danger/40 bg-card flex items-start gap-3 border p-5"
+    >
+      <CircleAlert className="text-danger mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+      <div>
+        <h2 className="font-semibold">{text.failed.title}</h2>
+        <p className="mt-1 text-sm">{job.error}</p>
+        {job.retryable ? null : (
+          <p className="text-muted-foreground mt-1 text-sm">
+            {text.failed.notRetryable}{" "}
+            <Link href="/home" className="text-primary underline-offset-2 hover:underline">
+              {messages.nav.home}
+            </Link>
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
