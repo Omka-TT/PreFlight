@@ -1,5 +1,7 @@
 /** Клиент бэкенда PreFlight. Не бросает исключений: ошибка возвращается в результате. */
 import type {
+  ActionResult,
+  Conversation,
   CreateProjectRequest,
   Me,
   Playback,
@@ -171,4 +173,37 @@ export async function downloadMarkers(token: string, projectId: string): Promise
   } catch {
     return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
   }
+}
+
+export function getConversation(
+  token: string,
+  projectId: string | null,
+): Promise<ApiResult<Conversation>> {
+  return apiRequest<Conversation>("/agent/conversation", {
+    token,
+    query: { project_id: projectId ?? undefined },
+  });
+}
+
+/** «Новый диалог»: удаляет сообщения диалога (после подтверждения в интерфейсе). */
+export function clearConversation(
+  token: string,
+  projectId: string | null,
+): Promise<ApiResult<void>> {
+  return apiRequest<void>("/agent/conversation", {
+    token,
+    method: "DELETE",
+    query: { project_id: projectId ?? undefined },
+  });
+}
+
+export function decideAction(
+  token: string,
+  actionId: string,
+  decision: "confirm" | "decline",
+): Promise<ApiResult<ActionResult>> {
+  return apiRequest<ActionResult>(`/agent/actions/${encodeURIComponent(actionId)}/${decision}`, {
+    token,
+    method: "POST",
+  });
 }

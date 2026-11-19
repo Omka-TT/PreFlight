@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { readNdjson, streamChat, type AgentEvent } from "@/lib/agent-stream";
+
+function streamOf(chunks: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+}
+
+describe("поток ответа тренера", () => {
+  it("собирает события из строк, разрезанных на куски", async () => {
+    const events: AgentEvent[] = [];
+    await readNdjson(
+      streamOf([
+        '{"type":"start","run_id":"r1"}\n{"type":"te',
+        'xt","delta":"При"}\n{"type":"text","delta":"вет"}\n',
+        '{"type":"done","message":{"id":"m","role":"assistant","content":"Привет","meta":{},"created_at":null},"usage":{"used_today":1,"limit_today":10,"left_today":9}}',
+      ]),
+      (event) => events.push(event),
+    );
+
+    expect(events.map((event) => event.type)).toEqual(["start", "text", "text", "done"]);
+    const text = events.filter((event) => event.type === "text").map((event) => event.delta);
+    expect(text.join("")).toBe("Привет");
+  });
+
+  it("пропускает пустые строки, мусор и неизвестные события", async () => {
+    const events: AgentEvent[] = [];
+    await readNdjson(
+      streamOf(["\n", "не json\n", '{"type":"secret"}\n', '{"type":"retract"}\n']),
+      (event) => events.push(event),
+    );
+    expect(events).toEqual([{ type: "retract" }]);
+  });
+
+  it("отправляет токен в заголовке и отдаёт текст ошибки лимита", async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ detail: "Сообщения тренеру на сегодня закончились" }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const result = await streamChat(
+      "token-1",
+      { project_id: null, message: "Привет" },
+      { onEvent: () => undefined, fetchImpl },
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      status: 429,
+      message: "Сообщения тренеру на сегодня закончились",
+    });
+    const init = fetchImpl.mock.calls[0]?.[1];
+    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer token-1");
+    expect(init?.method).toBe("POST");
+  });
+});

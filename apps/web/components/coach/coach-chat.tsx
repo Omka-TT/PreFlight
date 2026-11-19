@@ -1,0 +1,620 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleAlert, LoaderCircle, RotateCcw, Send, Square } from "lucide-react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type Ref,
+} from "react";
+
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { clearConversation, decideAction, getConversation } from "@/lib/api-client";
+import type { ChatMessage, ChatRequest, Conversation, QuickAction } from "@/lib/api-types";
+import { streamChat, streamGreeting, type ActionCard, type AgentEvent } from "@/lib/agent-stream";
+import { readMeta, segmentMessage } from "@/lib/coach-format";
+import { formatMessage, getMessages } from "@/lib/i18n";
+import { formatTimecode, PROJECT_STATUS_QUERY_KEY } from "@/lib/review-query";
+import { getBrowserAccessToken } from "@/lib/supabase/token";
+import { cn } from "@/lib/utils";
+
+const messages = getMessages();
+const text = messages.coach;
+const QUICK_ACTIONS: readonly QuickAction[] = ["priorities", "rewrite_hook", "caption"];
+const MESSAGE_MAX_CHARS = 2000;
+const GREETING_POLL_MS = 2_000;
+
+export const COACH_QUERY_KEY = "coach-conversation";
+
+export interface CoachRequest {
+  adviceId?: string;
+  quickAction?: QuickAction;
+}
+
+/** Методы чата для панели: вызываются из обработчиков нажатий, а не из эффектов. */
+export interface CoachChatHandle {
+  /** Открытие панели: если по отчёту ещё нет первого сообщения с планом, тренер его пишет. */
+  open: () => Promise<void>;
+  /** «Исправить с тренером» у совета или быстрое действие. */
+  ask: (request: CoachRequest) => Promise<void>;
+}
+
+interface LiveAnswer {
+  kind: "chat" | "greeting";
+  userText: string | null;
+  text: string;
+  tool: string | null;
+  retracting: boolean;
+  actions: ActionCard[];
+}
+
+interface CoachChatProps {
+  projectId: string | null;
+  ref?: Ref<CoachChatHandle>;
+  onSeek?: (seconds: number) => void;
+  onAdvice?: (adviceId: string) => void;
+  className?: string;
+}
+
+function conversationKey(projectId: string | null) {
+  return [COACH_QUERY_KEY, projectId ?? "general"] as const;
+}
+
+async function requireToken(): Promise<string> {
+  const token = await getBrowserAccessToken();
+  if (!token) {
+    throw new Error(messages.home.errors.sessionExpired);
+  }
+  return token;
+}
+
+function isActionCard(value: unknown): value is ActionCard {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { id?: unknown }).id === "string" &&
+    (value as { kind?: unknown }).kind === "recheck"
+  );
+}
+
+/** Чат с тренером: история, поток ответа, быстрые кнопки, карточки подтверждения. */
+function conversationQuery(projectId: string | null) {
+  return {
+    queryKey: conversationKey(projectId),
+    queryFn: async (): Promise<Conversation> => {
+      const result = await getConversation(await requireToken(), projectId);
+      if (!result.ok) {
+        throw new Error(result.message);
+      }
+      return result.data;
+    },
+  };
+}
+
+export function CoachChat({ projectId, ref, onSeek, onAdvice, className }: CoachChatProps) {
+  const queryClient = useQueryClient();
+  const key = conversationKey(projectId);
+  const conversation = useQuery({
+    ...conversationQuery(projectId),
+    refetchInterval: (query) =>
+      query.state.data?.greeting === "pending" ? GREETING_POLL_MS : false,
+  });
+  const [live, setLive] = useState<LiveAnswer | null>(null);
+  const [error, setError] = useState<{ message: string; retry: ChatRequest | null } | null>(null);
+  const [draft, setDraft] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const greetingStarted = useRef(false);
+  // Состояние live в замыканиях методов может отставать: занятость — ещё и в ref.
+  const busyRef = useRef(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const busy = live !== null;
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "end" });
+  }, [conversation.data?.items.length, live?.text, live?.tool]);
+
+  async function run(kind: LiveAnswer["kind"], body: ChatRequest | null, userText: string | null) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      await runStream(kind, body, userText);
+    } finally {
+      busyRef.current = false;
+    }
+  }
+
+  async function runStream(
+    kind: LiveAnswer["kind"],
+    body: ChatRequest | null,
+    userText: string | null,
+  ) {
+    let token: string;
+    try {
+      token = await requireToken();
+    } catch (exc) {
+      setError({ message: (exc as Error).message, retry: body });
+      return;
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setError(null);
+    setLive({ kind, userText, text: "", tool: null, retracting: false, actions: [] });
+    let failure: { message: string; retryable: boolean } | null = null;
+    const onEvent = (event: AgentEvent) => {
+      if (event.type === "text") {
+        setLive((state) =>
+          state
+            ? { ...state, text: state.text + event.delta, retracting: false, tool: null }
+            : state,
+        );
+      } else if (event.type === "tool") {
+        setLive((state) =>
+          state ? { ...state, tool: event.status === "start" ? event.label : null } : state,
+        );
+      } else if (event.type === "retract") {
+        setLive((state) => (state ? { ...state, text: "", retracting: true } : state));
+      } else if (event.type === "action") {
+        setLive((state) =>
+          state ? { ...state, actions: [...state.actions, event.action] } : state,
+        );
+      } else if (event.type === "error") {
+        failure = { message: event.message, retryable: event.retryable };
+      }
+    };
+    const result =
+      kind === "greeting" && projectId
+        ? await streamGreeting(token, projectId, { signal: controller.signal, onEvent })
+        : await streamChat(token, body as ChatRequest, { signal: controller.signal, onEvent });
+    abortRef.current = null;
+    await queryClient.invalidateQueries({ queryKey: key });
+    setLive(null);
+    const finalFailure = failure as { message: string; retryable: boolean } | null;
+    if (!result.ok && result.message !== "aborted") {
+      setError({ message: result.message, retry: kind === "chat" ? body : null });
+    } else if (finalFailure) {
+      setError({
+        message: finalFailure.message,
+        retry: finalFailure.retryable && kind === "chat" ? body : null,
+      });
+    }
+  }
+
+  function send(body: ChatRequest, userText: string) {
+    if (busy) return;
+    void run("chat", body, userText);
+  }
+
+  useImperativeHandle(ref, () => ({
+    open: async () => {
+      if (!projectId || greetingStarted.current) return;
+      const data = await queryClient.fetchQuery(conversationQuery(projectId));
+      if (data.greeting !== "needed" || greetingStarted.current) return;
+      greetingStarted.current = true;
+      await run("greeting", null, null);
+    },
+    ask: async (request: CoachRequest) => {
+      if (!projectId) return;
+      const body: ChatRequest = {
+        project_id: projectId,
+        advice_id: request.adviceId ?? null,
+        quick_action: request.quickAction ?? null,
+      };
+      const shown = request.quickAction
+        ? text.quick[request.quickAction]
+        : messages.review.report.coach;
+      await run("chat", body, shown);
+    },
+  }));
+
+  function submit(event?: FormEvent) {
+    event?.preventDefault();
+    const message = draft.trim();
+    if (!message || busy) return;
+    setDraft("");
+    send({ project_id: projectId, message }, message);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      submit();
+    }
+  }
+
+  const usage = conversation.data?.usage;
+  const outOfMessages = usage !== undefined && usage.left_today <= 0;
+  const longDialog =
+    usage !== undefined && usage.conversation_tokens / usage.conversation_limit >= 0.8;
+
+  return (
+    <div className={cn("flex min-h-0 flex-col", className)}>
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
+        {conversation.isPending ? (
+          <div role="status" aria-label={messages.common.loading} className="space-y-3">
+            <Skeleton className="h-16" />
+            <Skeleton className="ml-auto h-10 w-2/3" />
+          </div>
+        ) : conversation.isError ? (
+          <div role="alert" className="text-sm">
+            <p className="text-danger">{text.loadError}</p>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-2"
+              onClick={() => void conversation.refetch()}
+            >
+              {messages.common.retry}
+            </Button>
+          </div>
+        ) : (
+          <>
+            {conversation.data.items.length === 0 && !live ? (
+              <p className="text-muted-foreground text-sm">
+                {conversation.data.greeting === "pending"
+                  ? text.greetingWriting
+                  : projectId
+                    ? text.empty
+                    : text.emptyGeneral}
+              </p>
+            ) : null}
+            {conversation.data.items.map((item) => (
+              <MessageBubble
+                key={item.id}
+                message={item}
+                projectKey={key}
+                onSeek={onSeek}
+                onAdvice={onAdvice}
+              />
+            ))}
+            {live ? <LiveBubble live={live} /> : null}
+          </>
+        )}
+        {error ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            <CircleAlert className="text-danger h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="text-danger">{error.message}</span>
+            {error.retry ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const retry = error.retry;
+                  if (retry) send(retry, retry.message ?? "");
+                }}
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                {text.retry}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        <div ref={bottomRef} />
+      </div>
+
+      <div className="border-border space-y-3 border-t p-4">
+        {projectId ? (
+          <div className="flex flex-wrap gap-2">
+            {QUICK_ACTIONS.map((action) => (
+              <Button
+                key={action}
+                size="sm"
+                variant="secondary"
+                disabled={busy || outOfMessages}
+                onClick={() =>
+                  send({ project_id: projectId, quick_action: action }, text.quick[action])
+                }
+              >
+                {text.quick[action]}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        <form onSubmit={submit} className="flex items-end gap-2">
+          <label className="sr-only" htmlFor={`coach-input-${projectId ?? "general"}`}>
+            {projectId ? text.placeholder : text.placeholderGeneral}
+          </label>
+          <textarea
+            id={`coach-input-${projectId ?? "general"}`}
+            value={draft}
+            maxLength={MESSAGE_MAX_CHARS}
+            rows={2}
+            disabled={outOfMessages}
+            placeholder={
+              outOfMessages
+                ? text.limitReached
+                : projectId
+                  ? text.placeholder
+                  : text.placeholderGeneral
+            }
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={onKeyDown}
+            className="rounded-control border-input bg-background focus-visible:ring-ring min-h-11 flex-1 resize-none border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60"
+          />
+          {busy ? (
+            <Button
+              size="icon"
+              variant="secondary"
+              aria-label={text.stop}
+              title={text.stop}
+              onClick={() => abortRef.current?.abort()}
+            >
+              <Square className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon"
+              aria-label={text.send}
+              title={text.send}
+              disabled={!draft.trim() || outOfMessages}
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          )}
+        </form>
+        <ChatFooter
+          projectId={projectId}
+          conversation={conversation.data}
+          longDialog={longDialog}
+          disabled={busy}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ChatFooter({
+  projectId,
+  conversation,
+  longDialog,
+  disabled,
+}: {
+  projectId: string | null;
+  conversation: Conversation | undefined;
+  longDialog: boolean;
+  disabled: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const clear = useMutation({
+    mutationFn: async () => {
+      const result = await clearConversation(await requireToken(), projectId);
+      if (!result.ok) throw new Error(result.message);
+    },
+    onSuccess: () => {
+      setConfirming(false);
+      void queryClient.invalidateQueries({ queryKey: conversationKey(projectId) });
+    },
+  });
+  const usage = conversation?.usage;
+  const percentLeft = usage
+    ? Math.max(0, Math.round((1 - usage.conversation_tokens / usage.conversation_limit) * 100))
+    : 100;
+
+  return (
+    <div className="text-muted-foreground space-y-1 text-xs">
+      <p>{text.note}</p>
+      {usage ? (
+        <p>
+          {usage.left_today > 0
+            ? formatMessage(text.left, { left: usage.left_today, limit: usage.limit_today })
+            : text.limitReached}
+        </p>
+      ) : null}
+      {longDialog ? (
+        <p className="text-warning">{formatMessage(text.longDialog, { percent: percentLeft })}</p>
+      ) : null}
+      {conversation && conversation.items.length > 0 ? (
+        confirming ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{text.newDialogConfirm}</span>
+            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+              {messages.common.cancel}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="text-danger"
+              disabled={clear.isPending}
+              onClick={() => clear.mutate()}
+            >
+              {text.newDialogDo}
+            </Button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={disabled}
+            className="text-primary cursor-pointer underline-offset-2 hover:underline disabled:opacity-50"
+            onClick={() => setConfirming(true)}
+          >
+            {text.newDialog}
+          </button>
+        )
+      ) : null}
+    </div>
+  );
+}
+
+function MessageBubble({
+  message,
+  projectKey,
+  onSeek,
+  onAdvice,
+}: {
+  message: ChatMessage;
+  projectKey: readonly string[];
+  onSeek?: (seconds: number) => void;
+  onAdvice?: (adviceId: string) => void;
+}) {
+  const meta = readMeta(message.meta);
+  if (message.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <p className="bg-primary text-primary-foreground rounded-card max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap">
+          <span className="sr-only">{text.you}: </span>
+          {message.content}
+        </p>
+      </div>
+    );
+  }
+  const cards = meta.actions.filter(isActionCard);
+  return (
+    <div className="max-w-[92%] space-y-2">
+      <div className="bg-muted rounded-card px-3 py-2 text-sm whitespace-pre-wrap">
+        <span className="sr-only">{text.coach}: </span>
+        <RichText
+          content={message.content}
+          timecodes={meta.timecodes}
+          adviceIds={meta.adviceIds}
+          onSeek={onSeek}
+          onAdvice={onAdvice}
+        />
+      </div>
+      {meta.replaced ? <p className="text-muted-foreground text-xs">{text.replaced}</p> : null}
+      {cards.map((card) => (
+        <ActionCardView key={card.id} card={card} projectKey={projectKey} />
+      ))}
+    </div>
+  );
+}
+
+function LiveBubble({ live }: { live: LiveAnswer }) {
+  const status = live.retracting
+    ? text.retracting
+    : (live.tool ??
+      (live.text ? null : live.kind === "greeting" ? text.greetingWriting : text.thinking));
+  return (
+    <>
+      {live.userText ? (
+        <div className="flex justify-end">
+          <p className="bg-primary text-primary-foreground rounded-card max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap opacity-80">
+            {live.userText}
+          </p>
+        </div>
+      ) : null}
+      <div className="max-w-[92%] space-y-2">
+        {live.text ? (
+          <div className="bg-muted rounded-card px-3 py-2 text-sm whitespace-pre-wrap">
+            {live.text}
+          </div>
+        ) : null}
+        {status ? (
+          <p className="text-muted-foreground flex items-center gap-2 text-xs">
+            <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            {status}
+          </p>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function RichText({
+  content,
+  timecodes,
+  adviceIds,
+  onSeek,
+  onAdvice,
+}: {
+  content: string;
+  timecodes: number[];
+  adviceIds: string[];
+  onSeek?: (seconds: number) => void;
+  onAdvice?: (adviceId: string) => void;
+}) {
+  const segments = segmentMessage(content, onSeek ? timecodes : [], adviceIds);
+  return (
+    <>
+      {segments.map((segment, index) => {
+        if (segment.kind === "text") {
+          return <span key={index}>{segment.text}</span>;
+        }
+        if (segment.kind === "timecode") {
+          return (
+            <button
+              key={index}
+              type="button"
+              className="text-primary cursor-pointer font-medium underline-offset-2 hover:underline"
+              aria-label={formatMessage(text.seekTo, { time: formatTimecode(segment.seconds) })}
+              onClick={() => onSeek?.(segment.seconds)}
+            >
+              {segment.text}
+            </button>
+          );
+        }
+        return onAdvice ? (
+          <button
+            key={index}
+            type="button"
+            className="text-primary cursor-pointer underline-offset-2 hover:underline"
+            onClick={() => onAdvice(segment.adviceId)}
+          >
+            ({text.adviceLink})
+          </button>
+        ) : (
+          <span key={index} className="text-muted-foreground">
+            ({text.adviceLink})
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
+function ActionCardView({ card, projectKey }: { card: ActionCard; projectKey: readonly string[] }) {
+  const queryClient = useQueryClient();
+  const decide = useMutation({
+    mutationFn: async (decision: "confirm" | "decline") => {
+      const result = await decideAction(await requireToken(), card.id, decision);
+      if (!result.ok) throw new Error(result.message);
+      return result.data;
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: projectKey });
+      void queryClient.invalidateQueries({ queryKey: [PROJECT_STATUS_QUERY_KEY, card.project_id] });
+    },
+  });
+  const status = decide.data?.status ?? card.status;
+  return (
+    <div className="rounded-card border-border bg-card border p-3 text-sm">
+      <p className="font-medium">{text.action.recheckTitle}</p>
+      <p className="text-muted-foreground mt-1 text-xs">{text.action.recheckText}</p>
+      {status === "pending" ? (
+        <div className="mt-3 flex gap-2">
+          <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate("confirm")}>
+            {text.action.confirm}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={decide.isPending}
+            onClick={() => decide.mutate("decline")}
+          >
+            {text.action.decline}
+          </Button>
+        </div>
+      ) : (
+        <p className="mt-2 text-xs">
+          {status === "confirmed"
+            ? text.action.confirmed
+            : status === "declined"
+              ? text.action.declined
+              : text.action.expired}
+        </p>
+      )}
+      {decide.isError ? (
+        <p role="alert" className="text-danger mt-2 text-xs">
+          {formatMessage(text.action.error, { message: decide.error.message })}
+        </p>
+      ) : null}
+    </div>
+  );
+}

@@ -4,6 +4,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { CircleAlert, Download, MessageCircle, TriangleAlert, VideoOff } from "lucide-react";
 import { useRef, useState, type RefObject } from "react";
 
+import { CoachPanel } from "@/components/coach/coach-panel";
+import type { CoachChatHandle } from "@/components/coach/coach-chat";
 import { EmptyState } from "@/components/empty-state";
 import { browserReviewDeps } from "@/components/review/deps";
 import { Button } from "@/components/ui/button";
@@ -71,6 +73,25 @@ export function ReportView({ projectId, reportId }: { projectId: string; reportI
 
 function ReportContent({ projectId, data }: { projectId: string; data: ReportResponse }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const chatRef = useRef<CoachChatHandle>(null);
+  const [coachOpen, setCoachOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+
+  async function openCoach(adviceId?: string) {
+    setCoachOpen(true);
+    // Сначала первое сообщение с планом (если его ещё нет), затем вопрос по совету.
+    await chatRef.current?.open();
+    if (adviceId) {
+      await chatRef.current?.ask({ adviceId });
+    }
+  }
+
+  function showAdvice(adviceId: string) {
+    setHighlighted(adviceId);
+    document
+      .getElementById(`advice-${adviceId}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
   const report = data.report;
   const markers = timelineMarkers(report.advice, report.main_weakness, data.video_duration_sec);
 
@@ -137,20 +158,37 @@ function ReportContent({ projectId, data }: { projectId: string; data: ReportRes
             ) : (
               <ol className="mt-3 space-y-3">
                 {report.advice.map((item) => (
-                  <li key={item.id} className="border-border border-b pb-3 last:border-0 last:pb-0">
+                  <li
+                    key={item.id}
+                    id={`advice-${item.id}`}
+                    className={cn(
+                      "border-border rounded-control border-b pb-3 transition-colors last:border-0 last:pb-0",
+                      highlighted === item.id ? "bg-primary/10" : "",
+                    )}
+                  >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-medium">{item.title}</span>
                       <SourceBadge source={item.source} />
                     </div>
                     <p className="mt-1 text-sm">{item.text}</p>
-                    {item.evidence_sec !== null ? (
-                      <SeekButton seconds={item.evidence_sec} onSeek={seek} />
-                    ) : null}
+                    <div className="flex flex-wrap items-center gap-x-4">
+                      {item.evidence_sec !== null ? (
+                        <SeekButton seconds={item.evidence_sec} onSeek={seek} />
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => void openCoach(item.id)}
+                        className="text-primary mt-1 inline-flex cursor-pointer items-center gap-1 text-xs font-medium underline-offset-2 hover:underline"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        {text.coach}
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ol>
             )}
-            <Actions projectId={projectId} />
+            <Actions projectId={projectId} onOpenCoach={() => void openCoach()} />
           </section>
         </div>
       </div>
@@ -182,6 +220,15 @@ function ReportContent({ projectId, data }: { projectId: string; data: ReportRes
         <Facts title={text.observations} items={report.observations} />
         <Facts title={text.measured} items={report.measured} />
       </div>
+
+      <CoachPanel
+        open={coachOpen}
+        projectId={projectId}
+        chatRef={chatRef}
+        onClose={() => setCoachOpen(false)}
+        onSeek={seek}
+        onAdvice={showAdvice}
+      />
     </div>
   );
 }
@@ -273,7 +320,7 @@ function Player({
   );
 }
 
-function Actions({ projectId }: { projectId: string }) {
+function Actions({ projectId, onOpenCoach }: { projectId: string; onOpenCoach: () => void }) {
   const markers = useMutation({
     mutationFn: async () => {
       const token = await getBrowserAccessToken();
@@ -295,13 +342,10 @@ function Actions({ projectId }: { projectId: string }) {
 
   return (
     <div className="border-border mt-5 flex flex-wrap items-center gap-3 border-t pt-4">
-      <Button disabled title={text.coachSoon} aria-describedby="coach-soon">
+      <Button onClick={onOpenCoach}>
         <MessageCircle className="h-4 w-4" aria-hidden="true" />
-        {text.coach}
+        {text.openCoach}
       </Button>
-      <span id="coach-soon" className="text-muted-foreground text-xs">
-        {text.coachSoon}
-      </span>
       <Button variant="secondary" disabled={markers.isPending} onClick={() => markers.mutate()}>
         <Download className="h-4 w-4" aria-hidden="true" />
         {text.markers}

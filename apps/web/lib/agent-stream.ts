@@ -1,0 +1,154 @@
+/**
+ * Поток ответа тренера: fetch с токеном в заголовке и чтение NDJSON (один JSON на строку).
+ * EventSource не подходит: он не умеет POST и заголовок Authorization.
+ */
+import {
+  getApiBaseUrl,
+  NETWORK_ERROR_MESSAGE,
+  readErrorDetail,
+  type ApiResult,
+} from "@/lib/api-client";
+import type { ChatMessage, ChatRequest } from "@/lib/api-types";
+
+export interface ActionCard {
+  id: string;
+  kind: "recheck";
+  project_id: string;
+  project_title?: string;
+  status: "pending" | "confirmed" | "declined" | "expired";
+  expires_at?: string;
+}
+
+export interface UsageToday {
+  used_today: number;
+  limit_today: number;
+  left_today: number;
+}
+
+export type AgentEvent =
+  | { type: "start"; run_id: string }
+  | { type: "text"; delta: string }
+  | { type: "tool"; name: string; label: string; status: "start" | "done" }
+  | { type: "action"; action: ActionCard }
+  | { type: "retract" }
+  | { type: "pending" }
+  | { type: "done"; message: ChatMessage; usage: UsageToday }
+  | { type: "error"; message: string; retryable: boolean };
+
+const KNOWN_TYPES = new Set([
+  "start",
+  "text",
+  "tool",
+  "action",
+  "retract",
+  "pending",
+  "done",
+  "error",
+]);
+
+function parseLine(line: string): AgentEvent | null {
+  const trimmed = line.trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    const value: unknown = JSON.parse(trimmed);
+    if (typeof value === "object" && value !== null && "type" in value) {
+      const type = (value as { type: unknown }).type;
+      if (typeof type === "string" && KNOWN_TYPES.has(type)) {
+        return value as AgentEvent;
+      }
+    }
+  } catch {
+    // Обрывок строки или мусор: пропускаем.
+  }
+  return null;
+}
+
+/** Читает поток по строкам; строка может прийти в нескольких кусках. */
+export async function readNdjson(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (event: AgentEvent) => void,
+): Promise<void> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) {
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    let newline = buffer.indexOf("\n");
+    while (newline >= 0) {
+      const event = parseLine(buffer.slice(0, newline));
+      buffer = buffer.slice(newline + 1);
+      if (event) {
+        onEvent(event);
+      }
+      newline = buffer.indexOf("\n");
+    }
+  }
+  buffer += decoder.decode();
+  const last = parseLine(buffer);
+  if (last) {
+    onEvent(last);
+  }
+}
+
+export interface StreamOptions {
+  signal?: AbortSignal;
+  onEvent: (event: AgentEvent) => void;
+  fetchImpl?: typeof fetch;
+}
+
+async function postStream(
+  path: string,
+  token: string,
+  body: unknown,
+  options: StreamOptions,
+): Promise<ApiResult<void>> {
+  const doFetch = options.fetchImpl ?? fetch;
+  try {
+    const response = await doFetch(`${getApiBaseUrl()}/api/v1${path}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/x-ndjson",
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: options.signal,
+    });
+    if (!response.ok) {
+      return { ok: false, status: response.status, message: await readErrorDetail(response) };
+    }
+    if (!response.body) {
+      return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
+    }
+    await readNdjson(response.body, options.onEvent);
+    return { ok: true, data: undefined };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      return { ok: false, status: null, message: "aborted" };
+    }
+    return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
+  }
+}
+
+export function streamChat(
+  token: string,
+  body: ChatRequest,
+  options: StreamOptions,
+): Promise<ApiResult<void>> {
+  return postStream("/agent/chat", token, body, options);
+}
+
+export function streamGreeting(
+  token: string,
+  projectId: string,
+  options: StreamOptions,
+): Promise<ApiResult<void>> {
+  return postStream("/agent/greeting", token, { project_id: projectId }, options);
+}
