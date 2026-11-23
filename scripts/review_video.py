@@ -24,6 +24,7 @@ from app.core.config import ConfigurationError  # noqa: E402
 from app.core.logging import configure_console_logging  # noqa: E402
 from app.core.pipeline_config import load_pipeline_config  # noqa: E402
 from app.core.scoring_config import load_scoring_config  # noqa: E402
+from app.db.session import dispose_engines  # noqa: E402
 from app.schemas.review import CostEstimate  # noqa: E402
 from app.services.clients import build_review_deps  # noqa: E402
 from app.services.external import ExternalServiceError  # noqa: E402
@@ -155,4 +156,12 @@ def build_deps(ai_config: AiConfig) -> ReviewDeps:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("Прервано (Ctrl+C)", file=sys.stderr)
+        raise SystemExit(130) from None
+    finally:
+        # Скрипт сейчас не ходит в базу, но если начнёт — соединения вернутся пулеру
+        # сразу, а не по таймауту (лимит клиентов Supabase Session pooler).
+        dispose_engines()

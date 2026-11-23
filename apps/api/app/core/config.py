@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -54,6 +54,17 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     # Строка подключения Session pooler (порт 5432).
     database_url: SecretStr | None = None
+    # Пулы соединений (Supabase Session pooler: общий лимит клиентов, на Free — 15).
+    # Сумма по процессам: API 3+2, воркер 2+0, Alembic 1 (NullPool) = 8, остальное —
+    # запас на перезапуск uvicorn --reload (старый и новый процесс), psql и скрипты.
+    db_pool_size: int = Field(default=3, ge=1, le=20)
+    db_max_overflow: int = Field(default=2, ge=0, le=20)
+    worker_db_pool_size: int = Field(default=2, ge=1, le=10)
+    worker_db_max_overflow: int = Field(default=0, ge=0, le=10)
+    # Сколько ждать свободного соединения, прежде чем ответить «база занята».
+    db_pool_timeout_sec: float = Field(default=10, gt=0, le=60)
+    # Соединение старше этого пересоздаётся: пулер может закрыть простаивающее.
+    db_pool_recycle_sec: int = Field(default=300, ge=30, le=3600)
 
     @property
     def cors_origin_list(self) -> list[str]:

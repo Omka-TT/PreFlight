@@ -26,6 +26,7 @@ sys.path.insert(0, str(REPO_ROOT / "apps" / "api"))
 from app.core.ai_config import load_ai_config  # noqa: E402
 from app.core.config import ConfigurationError, get_settings  # noqa: E402
 from app.core.logging import configure_console_logging  # noqa: E402
+from app.db.session import dispose_engines  # noqa: E402
 from app.schemas.review import AiReviewResult  # noqa: E402
 from app.services.ai_review import gemini_schema  # noqa: E402
 from app.services.external import ExternalServiceError  # noqa: E402
@@ -276,4 +277,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("Прервано (Ctrl+C)", file=sys.stderr)
+        raise SystemExit(130) from None
+    finally:
+        # Скрипт сейчас не ходит в базу, но если начнёт — соединения вернутся пулеру
+        # сразу, а не по таймауту (лимит клиентов Supabase Session pooler).
+        dispose_engines()

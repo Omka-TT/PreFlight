@@ -721,3 +721,43 @@ def test_markers_csv_has_header_bom_and_advice_rows(
 )
 def test_csv_cells_cannot_start_a_formula(value: str, expected: str) -> None:
     assert reports_service._cell(value) == expected
+
+
+class _WatchingTranscriber(FakeTranscriber):
+    """Запоминает, была ли открыта транзакция у сессий воркера во время распознавания."""
+
+    sessions: list[Session]
+    seen: list[bool]
+
+    def transcribe(self, audio_path: Path, language: str | None) -> object:
+        self.seen.append(any(session.in_transaction() for session in self.sessions))
+        return super().transcribe(audio_path, language)
+
+
+def test_worker_holds_no_connection_during_paid_calls(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    sessions: list[Session] = []
+
+    def factory() -> Session:
+        session = session_factory()
+        sessions.append(session)
+        return session
+
+    transcriber = _WatchingTranscriber([("привет", 0.2, 0.6)])
+    transcriber.sessions = sessions
+    transcriber.seen = []
+    deps = _deps(storage, clock, processing_config, transcriber=transcriber)
+
+    assert Worker(factory, deps, sleep=lambda _sec: None).run_once() is True  # type: ignore[arg-type]
+
+    # Пока идёт долгий вызов Groq, соединение с базой возвращено в пул.
+    assert transcriber.seen == [False]

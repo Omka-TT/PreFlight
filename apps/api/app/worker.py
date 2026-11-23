@@ -163,7 +163,7 @@ def build_worker() -> Worker:
     )
     bucket = settings.storage_bucket
     return Worker(
-        get_session_factory(),
+        get_session_factory("worker"),
         deps,
         orphan_finder_factory=lambda db: PostgresOrphanFinder(db, bucket),
     )
@@ -188,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print("Воркер PreFlight запущен. Остановка: Ctrl+C", file=sys.stderr)
+    from app.db.session import dispose_engines
+
     try:
         if args.once:
             worker.cleanup_if_due()
@@ -198,6 +200,9 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("Воркер остановлен.", file=sys.stderr)
         return 130
+    finally:
+        # Соединения возвращаются пулеру Supabase сразу, а не по таймауту.
+        dispose_engines()
     return 0
 
 

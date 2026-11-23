@@ -1,15 +1,20 @@
 """Точка входа FastAPI. Запуск: uvicorn app.main:app --reload (из каталога apps/api)."""
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app import __version__
 from app.core.config import get_settings
 from app.core.errors import ServiceError
 from app.core.logging import configure_logging
+from app.db.session import dispose_engines
 from app.routers import agent, health, me, projects, public, reviews, uploads, versions
 from app.services.storage import StorageError
 
@@ -32,6 +37,23 @@ def _storage_error_handler(_request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+def _database_busy_handler(_request: Request, exc: Exception) -> JSONResponse:
+    """Пул исчерпан или пулер отказал (например, лимит клиентов Supabase)."""
+    logger.error("База данных недоступна", extra={"error": type(exc).__name__})
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "База данных сейчас перегружена. Попробуй через минуту"},
+    )
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    yield
+    # При остановке и перезапуске uvicorn (--reload) соединения возвращаются пулеру
+    # сразу, а не висят до таймаута: иначе старый и новый процесс копят клиентов.
+    dispose_engines()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
@@ -42,6 +64,7 @@ def create_app() -> FastAPI:
         docs_url="/api/docs",
         redoc_url=None,
         openapi_url="/api/openapi.json",
+        lifespan=_lifespan,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -60,6 +83,8 @@ def create_app() -> FastAPI:
     app.include_router(public.router, prefix=API_PREFIX)
     app.add_exception_handler(ServiceError, _service_error_handler)
     app.add_exception_handler(StorageError, _storage_error_handler)
+    app.add_exception_handler(PoolTimeoutError, _database_busy_handler)
+    app.add_exception_handler(OperationalError, _database_busy_handler)
 
     logger.info("API запущен", extra={"environment": settings.app_env, "version": __version__})
     return app

@@ -30,6 +30,7 @@ from app.core.agent_config import load_agent_config  # noqa: E402
 from app.core.ai_config import load_ai_config  # noqa: E402
 from app.core.config import ConfigurationError  # noqa: E402
 from app.core.logging import configure_console_logging  # noqa: E402
+from app.db.session import dispose_engines  # noqa: E402
 from app.services.agent.clients import build_coach_model  # noqa: E402
 from app.services.agent.guard import PromiseFilter  # noqa: E402
 from app.services.agent.model import (  # noqa: E402
@@ -307,4 +308,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("Прервано (Ctrl+C)", file=sys.stderr)
+        raise SystemExit(130) from None
+    finally:
+        # Скрипт сейчас не ходит в базу, но если начнёт — соединения вернутся пулеру
+        # сразу, а не по таймауту (лимит клиентов Supabase Session pooler).
+        dispose_engines()

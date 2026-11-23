@@ -161,6 +161,8 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
     with tempfile.TemporaryDirectory(prefix="preflight-job-") as tmp:
         workdir = Path(tmp)
         source = workdir / f"source{_source_suffix(video)}"
+        # Скачивание может идти минуту: соединение на это время не держим.
+        db.commit()
         try:
             deps.storage.download_to(
                 video.storage_path, source, deps.processing_config.download.max_bytes
@@ -182,6 +184,8 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
         _mark(db, job, "probe", deps)
         probe = probe_video(source, deps.pipeline_config)
         _check_minutes_left(db, job, probe.duration_sec, deps)
+        # До долгих вызовов Groq и Gemini транзакция закрыта: соединение не занято.
+        db.commit()
 
         try:
             run = run_review_full(

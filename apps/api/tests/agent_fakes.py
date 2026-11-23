@@ -113,8 +113,9 @@ def _deps(model: ScriptedModel, config: AgentConfig) -> CoachDeps:
 
 @pytest.fixture
 def use_model(agent_config: AgentConfig) -> Iterator[Any]:
-    def _install(*turns: Turn) -> ScriptedModel:
-        model = ScriptedModel(list(turns))
+    def _install(*turns: Turn, model: ScriptedModel | None = None) -> ScriptedModel:
+        if model is None:
+            model = ScriptedModel(list(turns))
         app.dependency_overrides[get_coach_deps] = lambda: _deps(model, agent_config)
         return model
 

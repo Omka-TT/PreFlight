@@ -165,6 +165,9 @@ def run_answer(
             live = ""
             live_parts.clear()
             violated = False
+            # Завершаем транзакцию до вызова модели: соединение возвращается в пул и не
+            # занято секундами, пока модель отвечает (лимит клиентов пулера Supabase).
+            release_connection(db)
             for event in deps.model.stream_turn(
                 system=system,
                 history=messages,
@@ -192,6 +195,7 @@ def run_answer(
             live_parts.clear()
             if violated:
                 replaced = True
+                release_connection(db)
                 texts = [_regenerate(deps, system, messages, totals)]
                 break
             if end.message.text.strip():
@@ -254,6 +258,15 @@ def run_answer(
                 run.counted = False
             _drop_placeholders(db, setup, drop_user=not shown)
             db.commit()
+
+
+def release_connection(db: Session) -> None:
+    """Коммит без изменений: транзакция закрывается, соединение уходит в пул.
+
+    expire_on_commit=False у фабрики сессий: загруженные объекты остаются доступны.
+    """
+    if db.in_transaction():
+        db.commit()
 
 
 def _regenerate(deps: CoachDeps, system: str, messages: list[Message], totals: _Totals) -> str:

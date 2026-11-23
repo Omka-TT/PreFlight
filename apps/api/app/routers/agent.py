@@ -13,6 +13,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from app.core.agent_config import get_agent_config
 from app.core.ai_config import get_ai_config
@@ -67,8 +68,27 @@ def _ndjson(events: Iterator[dict[str, Any]], session: Session) -> Iterator[str]
         session.close()
 
 
+def _finish_stream(events: Iterator[dict[str, Any]], session: Session) -> None:
+    """После ответа, в том числе при обрыве соединения клиентом: генератор закрывается
+    (запуск помечается отменённым) и сессия возвращает соединение в пул."""
+    close = getattr(events, "close", None)
+    try:
+        if callable(close):
+            close()
+    except ValueError:
+        # Генератор ещё выполняется в другом потоке: его закроет _ndjson.
+        pass
+    finally:
+        session.close()
+
+
 def _stream(events: Iterator[dict[str, Any]], session: Session) -> StreamingResponse:
-    return StreamingResponse(_ndjson(events, session), media_type=NDJSON, headers=STREAM_HEADERS)
+    return StreamingResponse(
+        _ndjson(events, session),
+        media_type=NDJSON,
+        headers=STREAM_HEADERS,
+        background=BackgroundTask(_finish_stream, events, session),
+    )
 
 
 @router.post("/chat", responses={200: {"content": {NDJSON: {}}, "description": "Поток событий"}})
