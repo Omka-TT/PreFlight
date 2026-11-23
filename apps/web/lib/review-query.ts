@@ -56,7 +56,11 @@ async function load<T>(
   if (!token) {
     throw new Error("Сессия истекла. Войди снова");
   }
-  const result = await fetcher(token, projectId, videoId);
+  // Без версии — прежний вызов (последняя версия), версия передаётся, только если выбрана.
+  const result =
+    videoId === undefined
+      ? await fetcher(token, projectId)
+      : await fetcher(token, projectId, videoId);
   if (!result.ok) {
     throw new ApiQueryError(result.message, result.status);
   }

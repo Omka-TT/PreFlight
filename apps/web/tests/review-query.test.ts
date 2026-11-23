@@ -9,6 +9,7 @@ import {
   formatTimecode,
   formatViews,
   projectStatusQueryOptions,
+  reportQueryOptions,
   STATUS_POLL_INTERVAL_MS,
   statusPollInterval,
   timelineMarkers,
@@ -81,6 +82,24 @@ describe("опрос статуса проверки", () => {
     ).rejects.toMatchObject({ status: 404 });
     expect(fetchStatus).toHaveBeenCalledWith("token", PROJECT_ID);
     expect(new ApiQueryError("x", 410).status).toBe(410);
+  });
+
+  it("передаёт выбранную версию в запрос отчёта", async () => {
+    const fetchReport = vi
+      .fn<ReviewQueryDeps["fetchReport"]>()
+      .mockResolvedValue({ ok: false, status: 404, message: "Отчёта пока нет" });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const deps: ReviewQueryDeps = {
+      getAccessToken: () => Promise.resolve("token"),
+      fetchStatus: vi.fn(),
+      fetchReport,
+      fetchPlayback: vi.fn(),
+    };
+
+    await expect(
+      client.fetchQuery(reportQueryOptions(PROJECT_ID, "report-1", deps, "video-2")),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(fetchReport).toHaveBeenCalledWith("token", PROJECT_ID, "video-2");
   });
 });
 
