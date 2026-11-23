@@ -42,6 +42,8 @@ TOOL_LABELS: dict[str, str] = {
     "get_user_history": "Смотрю прошлые проверки",
     "save_user_note": "Запоминаю",
     "propose_recheck": "Готовлю карточку подтверждения",
+    "compare_versions": "Сравниваю версии",
+    "log_result": "Готовлю карточку с результатом",
 }
 
 
@@ -70,6 +72,12 @@ class TranscriptArgs(ProjectArgs):
 
 class HistoryArgs(_Args):
     limit: int = Field(default=5, ge=1, le=50)
+
+
+class LogResultArgs(ProjectArgs):
+    platform: Literal["tiktok", "youtube_shorts", "instagram_reels"]
+    views_48h: int | None = Field(default=None, ge=0, le=10_000_000_000)
+    views_7d: int | None = Field(default=None, ge=0, le=10_000_000_000)
 
 
 class NoteArgs(_Args):
@@ -129,6 +137,36 @@ TOOL_SPECS: tuple[ToolSpec, ...] = (
                 "value": {"type": "string", "maxLength": 500},
             },
             ["key", "value"],
+        ),
+    ),
+    ToolSpec(
+        name="compare_versions",
+        description=(
+            "Сравнить две последние проверенные версии ролика: разница баллов с порогом шума "
+            "(change: up/down/same), какие советы ушли, остались (секунда была и стала) и "
+            "появились. approximate=true — версии проверяли разные модели: говори о разнице "
+            "осторожно."
+        ),
+        parameters=_schema({"project_id": _PROJECT_ID}, ["project_id"]),
+    ),
+    ToolSpec(
+        name="log_result",
+        description=(
+            "Предложить записать просмотры после публикации последней версии. Показывает "
+            "автору карточку с цифрами; запись сохранится только после его подтверждения. "
+            "Бери цифры только из слов автора, не придумывай."
+        ),
+        parameters=_schema(
+            {
+                "project_id": _PROJECT_ID,
+                "platform": {
+                    "type": "string",
+                    "enum": ["tiktok", "youtube_shorts", "instagram_reels"],
+                },
+                "views_48h": {"type": "integer", "minimum": 0},
+                "views_7d": {"type": "integer", "minimum": 0},
+            },
+            ["project_id", "platform"],
         ),
     ),
     ToolSpec(
@@ -207,6 +245,7 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
         "project_id": str(project.id),
         "title": project.title,
         "report_id": str(report.id),
+        "version_number": video.version_number,
         "duration_sec": duration,
         "score": parsed.score,
         "verdict": parsed.verdict_title,
@@ -385,12 +424,81 @@ def propose_recheck(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
     }
 
 
+def compare_versions(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
+    from app.core.errors import ServiceError
+    from app.core.scoring_config import get_scoring_config
+    from app.services.compare import compare_versions as run_compare
+
+    project = _own_project(ctx, args.project_id)
+    try:
+        result = run_compare(ctx.db, ctx.user, get_scoring_config(), project.id)
+    except ServiceError as exc:
+        raise ToolError(exc.detail) from exc
+    for move in (*result.advice_remaining, *result.advice_new):
+        if move.after_sec is not None:
+            ctx.refs.seconds.add(move.after_sec)
+        ctx.refs.advice_ids.add(move.id)
+    data = result.model_dump(
+        mode="json", exclude={"project_id", "before_video_id", "after_video_id", "disclaimer"}
+    )
+    return data
+
+
+def log_result(ctx: ToolContext, args: LogResultArgs) -> dict[str, Any]:
+    if args.views_48h is None and args.views_7d is None:
+        raise ToolError("Нужны просмотры за 48 часов или за 7 дней — спроси автора")
+    project = _own_project(ctx, args.project_id)
+    video = jobs_service.current_video(ctx.db, ctx.user.id, project.id)
+    if video is None or jobs_service.latest_report(ctx.db, ctx.user.id, video.id) is None:
+        raise ToolError("Последняя версия ещё не проверена: результат не с чем сравнить")
+    expires = ctx.now() + dt.timedelta(minutes=ctx.config.actions.ttl_minutes)
+    payload = {
+        "video_id": str(video.id),
+        "platform": args.platform,
+        "views_48h": args.views_48h,
+        "views_7d": args.views_7d,
+    }
+    action = AgentAction(
+        user_id=ctx.user.id,
+        project_id=project.id,
+        agent_run_id=ctx.agent_run_id,
+        kind="log_result",
+        payload=payload,
+        status="pending",
+        expires_at=expires,
+        created_at=ctx.now(),
+    )
+    ctx.db.add(action)
+    ctx.db.commit()
+    ctx.actions.append(
+        {
+            "id": str(action.id),
+            "kind": "log_result",
+            "project_id": str(project.id),
+            "project_title": project.title,
+            "version_number": video.version_number,
+            "platform": args.platform,
+            "views_48h": args.views_48h,
+            "views_7d": args.views_7d,
+            "status": "pending",
+            "expires_at": expires.isoformat(),
+        }
+    )
+    return {
+        "action_id": str(action.id),
+        "status": "waiting_for_user",
+        "note": "Автору показана карточка с цифрами; запись сохранится после подтверждения.",
+    }
+
+
 _HANDLERS: dict[str, tuple[type[_Args], Callable[[ToolContext, Any], dict[str, Any]]]] = {
     "get_report": (ProjectArgs, get_report),
     "get_transcript_excerpt": (TranscriptArgs, get_transcript_excerpt),
     "get_user_history": (HistoryArgs, get_user_history),
     "save_user_note": (NoteArgs, save_user_note),
     "propose_recheck": (ProjectArgs, propose_recheck),
+    "compare_versions": (ProjectArgs, compare_versions),
+    "log_result": (LogResultArgs, log_result),
 }
 
 

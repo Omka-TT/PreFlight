@@ -18,6 +18,7 @@ from app.db.models import Base
 from app.db.session import get_db, get_db_factory
 from app.main import app
 from app.services.storage import StorageError, StorageObjectMissing, StoredObject, get_storage
+from tests.agent_fakes import agent_config, use_model  # noqa: F401 — общие фикстуры тренера
 from tests.jwt_helpers import AUDIENCE, ISSUER, generate_key, make_token
 
 REPO_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"

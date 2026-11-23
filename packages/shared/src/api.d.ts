@@ -145,6 +145,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/accuracy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Accuracy
+         * @description Личная точность: только по видео автора.
+         */
+        get: operations["accuracy_api_v1_me_accuracy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -185,6 +205,26 @@ export interface paths {
          * @description Удаляет проект владельца вместе с загруженными файлами.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare
+         * @description Без параметров — две последние проверенные версии.
+         */
+        get: operations["compare_api_v1_projects__project_id__compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -244,6 +284,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Results */
+        get: operations["list_results_api_v1_projects__project_id__results_get"];
+        /**
+         * Save Result
+         * @description Просмотры после публикации. Одна запись на версию и платформу.
+         */
+        put: operations["save_result_api_v1_projects__project_id__results_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/results/{result_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Result */
+        delete: operations["delete_result_api_v1_projects__project_id__results__result_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/review": {
         parameters: {
             query?: never;
@@ -264,6 +342,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Shares */
+        get: operations["list_shares_api_v1_projects__project_id__shares_get"];
+        put?: never;
+        /**
+         * Create Share
+         * @description Ссылка на отчёт только для чтения. Токен в ответе показывается один раз.
+         */
+        post: operations["create_share_api_v1_projects__project_id__shares_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/shares/{share_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke Share */
+        delete: operations["revoke_share_api_v1_projects__project_id__shares__share_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/status": {
         parameters: {
             query?: never;
@@ -276,6 +392,64 @@ export interface paths {
          * @description Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды.
          */
         get: operations["get_status_api_v1_projects__project_id__status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Versions */
+        get: operations["list_versions_api_v1_projects__project_id__versions_get"];
+        put?: never;
+        /**
+         * Create Version
+         * @description Регистрирует исправленную версию (файл уже загружен по подписанной ссылке).
+         */
+        post: operations["create_version_api_v1_projects__project_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/reports/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public Report
+         * @description Отчёт по публичной ссылке. Неверная, просроченная и отозванная ссылка — 404.
+         */
+        get: operations["public_report_api_v1_public_reports__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/reports/{token}/markers.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Public Markers */
+        get: operations["public_markers_api_v1_public_reports__token__markers_csv_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -308,6 +482,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccuracyOut */
+        AccuracyOut: {
+            /** Baseline Note */
+            baseline_note: string;
+            /** By Platform */
+            by_platform: components["schemas"]["PlatformAccuracy"][];
+            /** Enough Data */
+            enough_data: boolean;
+            /** Matches */
+            matches: number | null;
+            /** Method Note */
+            method_note: string;
+            /** Min Videos */
+            min_videos: number;
+            /** Summary */
+            summary: string;
+            /** Videos */
+            videos: number;
+        };
         /** ActionResultOut */
         ActionResultOut: {
             /**
@@ -350,6 +543,21 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** AdviceMove */
+        AdviceMove: {
+            /** After Sec */
+            after_sec: number | null;
+            /** Before Sec */
+            before_sec: number | null;
+            /** Id */
+            id: string;
+            /** Source */
+            source: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+        };
         /** ChatMessageOut */
         ChatMessageOut: {
             /** Content */
@@ -380,7 +588,7 @@ export interface components {
             /** Project Id */
             project_id?: string | null;
             /** Quick Action */
-            quick_action?: ("priorities" | "rewrite_hook" | "caption") | null;
+            quick_action?: ("priorities" | "rewrite_hook" | "caption" | "compare") | null;
         };
         /** CoachUsage */
         CoachUsage: {
@@ -394,6 +602,52 @@ export interface components {
             limit_today: number;
             /** Used Today */
             used_today: number;
+        };
+        /** CompareOut */
+        CompareOut: {
+            /** Advice Gone */
+            advice_gone: components["schemas"]["AdviceMove"][];
+            /** Advice New */
+            advice_new: components["schemas"]["AdviceMove"][];
+            /** Advice Remaining */
+            advice_remaining: components["schemas"]["AdviceMove"][];
+            /** After Version */
+            after_version: number;
+            /**
+             * After Video Id
+             * Format: uuid
+             */
+            after_video_id: string;
+            /** Approximate */
+            approximate: boolean;
+            /** Approximate Reasons */
+            approximate_reasons: string[];
+            /** Before Version */
+            before_version: number;
+            /**
+             * Before Video Id
+             * Format: uuid
+             */
+            before_video_id: string;
+            /** Criteria */
+            criteria: components["schemas"]["ScoreDelta"][];
+            /** Disclaimer */
+            disclaimer: string;
+            /** Models */
+            models: [
+                string | null,
+                string | null
+            ];
+            /** Noise Note */
+            noise_note: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Subscores */
+            subscores: components["schemas"]["ScoreDelta"][];
+            total: components["schemas"]["ScoreDelta"];
         };
         /** ConversationOut */
         ConversationOut: {
@@ -420,6 +674,57 @@ export interface components {
             source: components["schemas"]["UploadSource"] | components["schemas"]["YoutubeSource"];
             /** Title */
             title?: string | null;
+        };
+        /** CreateShareRequest */
+        CreateShareRequest: {
+            /**
+             * Days
+             * @default 7
+             * @enum {integer}
+             */
+            days: 1 | 7 | 30;
+            /** Video Id */
+            video_id?: string | null;
+        };
+        /** CreateVersionRequest */
+        CreateVersionRequest: {
+            /** Declared Sha256 */
+            declared_sha256?: string | null;
+            /** Filename */
+            filename: string;
+            /**
+             * Upload Id
+             * Format: uuid
+             */
+            upload_id: string;
+        };
+        /** CreatedShareOut */
+        CreatedShareOut: {
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Token */
+            token: string;
+            /** Version Number */
+            version_number: number;
+            /** View Count */
+            view_count: number;
         };
         /** CriterionReport */
         CriterionReport: {
@@ -582,6 +887,18 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** PlatformAccuracy */
+        PlatformAccuracy: {
+            /** Matches */
+            matches: number | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "tiktok" | "youtube_shorts" | "instagram_reels";
+            /** Videos */
+            videos: number;
+        };
         /** PlaybackOut */
         PlaybackOut: {
             /** Expires In Sec */
@@ -653,6 +970,11 @@ export interface components {
         ProjectStatusOut: {
             /** Can Start */
             can_start: boolean;
+            /**
+             * First Check Free
+             * @default false
+             */
+            first_check_free: boolean;
             job: components["schemas"]["JobOut"] | null;
             /**
              * Project Id
@@ -668,6 +990,28 @@ export interface components {
             source_available: boolean;
             /** Source Delete After */
             source_delete_after: string | null;
+            /** Version Number */
+            version_number?: number | null;
+        };
+        /** PublicReportOut */
+        PublicReportOut: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            report: components["schemas"]["PublicReviewReport"];
+            /** Title */
+            title: string;
+            /** Version Number */
+            version_number: number;
+            /** Video Duration Sec */
+            video_duration_sec: number | null;
         };
         /**
          * PublicReviewReport
@@ -747,8 +1091,119 @@ export interface components {
             source_available: boolean;
             /** Source Delete After */
             source_delete_after: string | null;
+            /** Version Number */
+            version_number: number;
             /** Video Duration Sec */
             video_duration_sec: number | null;
+            /**
+             * Video Id
+             * Format: uuid
+             */
+            video_id: string;
+        };
+        /** ResultIn */
+        ResultIn: {
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "tiktok" | "youtube_shorts" | "instagram_reels";
+            /** Published At */
+            published_at?: string | null;
+            /** Video Id */
+            video_id?: string | null;
+            /** Views 48H */
+            views_48h?: number | null;
+            /** Views 7D */
+            views_7d?: number | null;
+        };
+        /** ResultListOut */
+        ResultListOut: {
+            /** Items */
+            items: components["schemas"]["ResultOut"][];
+        };
+        /** ResultOut */
+        ResultOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "tiktok" | "youtube_shorts" | "instagram_reels";
+            /** Published At */
+            published_at: string | null;
+            /** Report Id */
+            report_id: string | null;
+            /** Score */
+            score: number | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Version Number */
+            version_number: number;
+            /**
+             * Video Id
+             * Format: uuid
+             */
+            video_id: string;
+            /** Views 48H */
+            views_48h: number | null;
+            /** Views 7D */
+            views_7d: number | null;
+        };
+        /** ScoreDelta */
+        ScoreDelta: {
+            /** After */
+            after: number;
+            /** Before */
+            before: number;
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "up" | "down" | "same";
+            /** Delta */
+            delta: number;
+            /** Key */
+            key: string;
+            /** Threshold */
+            threshold: number;
+            /** Title */
+            title: string;
+        };
+        /** ShareListOut */
+        ShareListOut: {
+            /** Items */
+            items: components["schemas"]["ShareOut"][];
+        };
+        /** ShareOut */
+        ShareOut: {
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Version Number */
+            version_number: number;
+            /** View Count */
+            view_count: number;
         };
         /** SignUploadRequest */
         SignUploadRequest: {
@@ -841,6 +1296,38 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VersionListOut */
+        VersionListOut: {
+            /** Items */
+            items: components["schemas"]["VersionOut"][];
+        };
+        /** VersionOut */
+        VersionOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration Sec */
+            duration_sec: number | null;
+            /** Gemini Model */
+            gemini_model: string | null;
+            /** Report Id */
+            report_id: string | null;
+            /** Score */
+            score: number | null;
+            /** Source Available */
+            source_available: boolean;
+            /** Status */
+            status: string;
+            /** Version Number */
+            version_number: number;
+            /**
+             * Video Id
+             * Format: uuid
+             */
+            video_id: string;
         };
         /** YoutubeSource */
         YoutubeSource: {
@@ -1093,6 +1580,26 @@ export interface operations {
             };
         };
     };
+    accuracy_api_v1_me_accuracy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccuracyOut"];
+                };
+            };
+        };
+    };
     list_projects_api_v1_projects_get: {
         parameters: {
             query?: {
@@ -1219,9 +1726,48 @@ export interface operations {
             };
         };
     };
+    compare_api_v1_projects__project_id__compare_get: {
+        parameters: {
+            query?: {
+                /** @description видео ранней версии */
+                before?: string | null;
+                /** @description видео поздней версии */
+                after?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_playback_api_v1_projects__project_id__playback_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description версия; по умолчанию последняя */
+                video_id?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -1252,7 +1798,10 @@ export interface operations {
     };
     get_report_api_v1_projects__project_id__report_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description версия; по умолчанию последняя */
+                video_id?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -1283,7 +1832,10 @@ export interface operations {
     };
     get_markers_api_v1_projects__project_id__report_markers_csv_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description версия; по умолчанию последняя */
+                video_id?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;
@@ -1300,6 +1852,102 @@ export interface operations {
                 content: {
                     "text/csv": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_results_api_v1_projects__project_id__results_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_result_api_v1_projects__project_id__results_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResultIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_result_api_v1_projects__project_id__results__result_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -1343,6 +1991,102 @@ export interface operations {
             };
         };
     };
+    list_shares_api_v1_projects__project_id__shares_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_share_api_v1_projects__project_id__shares_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateShareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedShareOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_share_api_v1_projects__project_id__shares__share_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                share_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_status_api_v1_projects__project_id__status_get: {
         parameters: {
             query?: never;
@@ -1361,6 +2105,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_versions_api_v1_projects__project_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_version_api_v1_projects__project_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_report_api_v1_public_reports__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_markers_api_v1_public_reports__token__markers_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Маркеры CSV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
                 };
             };
             /** @description Validation Error */

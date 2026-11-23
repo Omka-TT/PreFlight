@@ -1,0 +1,57 @@
+"""Публичная страница отчёта по ссылке: без входа, только чтение, с ограничением частоты."""
+
+from functools import lru_cache
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response
+
+from app.core.errors import ServiceError
+from app.core.rate_limit import RateLimiter
+from app.db.session import DbSession
+from app.routers.reviews import csv_response
+from app.schemas.versions import PublicReportOut
+from app.services import jobs as jobs_service
+from app.services import shares as shares_service
+
+router = APIRouter(prefix="/public", tags=["public"])
+
+PUBLIC_REQUESTS_PER_MINUTE = 60
+
+ClockDep = Annotated[jobs_service.Clock, Depends(jobs_service.get_clock)]
+
+
+@lru_cache
+def get_public_limiter() -> RateLimiter:
+    return RateLimiter(limit=PUBLIC_REQUESTS_PER_MINUTE, window_sec=60)
+
+
+def _check_rate(request: Request, limiter: RateLimiter) -> None:
+    client = request.client.host if request.client else "unknown"
+    if not limiter.allow(client):
+        raise ServiceError(429, "Слишком много запросов. Подожди минуту")
+
+
+LimiterDep = Annotated[RateLimiter, Depends(get_public_limiter)]
+
+
+@router.get("/reports/{token}")
+def public_report(
+    token: str, request: Request, db: DbSession, clock: ClockDep, limiter: LimiterDep
+) -> PublicReportOut:
+    """Отчёт по публичной ссылке. Неверная, просроченная и отозванная ссылка — 404."""
+    _check_rate(request, limiter)
+    return shares_service.public_report(db, token, now=clock())
+
+
+@router.get(
+    "/reports/{token}/markers.csv",
+    response_class=Response,
+    responses={200: {"content": {"text/csv": {}}, "description": "Маркеры CSV"}},
+)
+def public_markers(
+    token: str, request: Request, db: DbSession, clock: ClockDep, limiter: LimiterDep
+) -> Response:
+    _check_rate(request, limiter)
+    return csv_response(
+        shares_service.public_markers(db, token, now=clock()), "preflight-markers.csv"
+    )

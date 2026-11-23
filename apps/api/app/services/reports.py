@@ -13,6 +13,7 @@ from app.schemas.processing import PlaybackOut, PublicReviewReport, ReportOut
 from app.schemas.review import ReviewReport
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
+from app.services import usage as usage_service
 from app.services.storage import Storage, StorageObjectMissing
 
 NO_REPORT_MESSAGE = "Отчёта пока нет: нажми «Проверить»"
@@ -24,16 +25,33 @@ CSV_HEADER = ("Таймкод", "Секунда", "Тип", "Критерий", 
 
 
 def _project_video_report(
-    db: Session, user_id: uuid.UUID, project_id: uuid.UUID
+    db: Session, user_id: uuid.UUID, project_id: uuid.UUID, video_id: uuid.UUID | None = None
 ) -> tuple[Video, Report]:
     project = projects_service.get_project(db, user_id, project_id)
     if project is None:
         raise ServiceError(404, "Проект не найден")
-    video = jobs_service.current_video(db, user_id, project.id)
+    video = _video_of(db, user_id, project.id, video_id)
     report = jobs_service.latest_report(db, user_id, video.id) if video is not None else None
     if video is None or report is None or report.report is None:
         raise ServiceError(404, NO_REPORT_MESSAGE)
     return video, report
+
+
+def _video_of(
+    db: Session, user_id: uuid.UUID, project_id: uuid.UUID, video_id: uuid.UUID | None
+) -> Video | None:
+    """Версия по id (только этого проекта и владельца) или последняя версия."""
+    if video_id is None:
+        return jobs_service.current_video(db, user_id, project_id)
+    video = db.get(Video, video_id)
+    if (
+        video is None
+        or video.user_id != user_id
+        or video.project_id != project_id
+        or video.deleted_at is not None
+    ):
+        raise ServiceError(404, "Версия не найдена")
+    return video
 
 
 def parse_report(report: Report) -> ReviewReport:
@@ -55,13 +73,17 @@ def _from_cache(db: Session, user_id: uuid.UUID, video: Video, report: Report) -
     )
 
 
-def get_report(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> ReportOut:
-    video, report = _project_video_report(db, user_id, project_id)
+def get_report(
+    db: Session, user_id: uuid.UUID, project_id: uuid.UUID, video_id: uuid.UUID | None = None
+) -> ReportOut:
+    video, report = _project_video_report(db, user_id, project_id, video_id)
     stored = parse_report(report)
     public = PublicReviewReport.model_validate(stored.model_dump(exclude={"usage"}))
     return ReportOut(
         id=report.id,
         project_id=project_id,
+        video_id=video.id,
+        version_number=video.version_number,
         created_at=jobs_service._aware(report.created_at) or jobs_service.utc_now(),
         video_duration_sec=float(video.duration) if video.duration is not None else None,
         from_cache=_from_cache(db, user_id, video, report),
@@ -77,11 +99,12 @@ def playback_url(
     config: PlaybackConfig,
     user_id: uuid.UUID,
     project_id: uuid.UUID,
+    video_id: uuid.UUID | None = None,
 ) -> PlaybackOut:
     project = projects_service.get_project(db, user_id, project_id)
     if project is None:
         raise ServiceError(404, "Проект не найден")
-    video = jobs_service.current_video(db, user_id, project.id)
+    video = _video_of(db, user_id, project.id, video_id)
     if video is None or video.storage_path is None:
         raise ServiceError(410, SOURCE_GONE_MESSAGE)
     try:
@@ -100,14 +123,29 @@ def _cell(value: str) -> str:
     return f"'{value}" if value.startswith(_FORMULA_PREFIXES) else value
 
 
-def markers_csv(db: Session, user_id: uuid.UUID, project_id: uuid.UUID) -> str:
+def markers_csv(
+    db: Session, user_id: uuid.UUID, project_id: uuid.UUID, video_id: uuid.UUID | None = None
+) -> str:
     """Маркеры для монтажа: главная слабость и советы с секундой, по времени.
 
     Разделитель «;» и BOM: так файл без настройки открывается в Excel с русской локалью.
     Монтажная программа пока не выбрана, поэтому формат общий (этап 9 добавит нужный).
     """
-    _video, report = _project_video_report(db, user_id, project_id)
-    parsed = parse_report(report)
+    _video, report = _project_video_report(db, user_id, project_id, video_id)
+    usage_service.record_usage(
+        db,
+        user_id,
+        "export_markers",
+        billed=True,
+        project_id=project_id,
+        subject_key=str(report.id),
+    )
+    db.commit()
+    return report_markers_csv(parse_report(report))
+
+
+def report_markers_csv(parsed: ReviewReport) -> str:
+    """CSV по готовому отчёту (тот же формат для владельца и публичной ссылки)."""
     rows: list[tuple[float, str, str, str, str]] = []
     weakness = parsed.main_weakness
     if weakness is not None and weakness.evidence_sec is not None:

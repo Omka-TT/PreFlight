@@ -375,4 +375,18 @@ def project_status(
             if video is not None and report is not None
             else None
         ),
+        first_check_free=(
+            video is not None
+            and report is None
+            and video.declared_sha256 is not None
+            and find_cached_report(
+                db,
+                user_id,
+                video.declared_sha256,
+                project_language(project.options),
+                get_scoring_config().version,
+            )
+            is not None
+        ),
+        version_number=video.version_number if video is not None else None,
     )

@@ -6,7 +6,7 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-QuickAction = Literal["priorities", "rewrite_hook", "caption"]
+QuickAction = Literal["priorities", "rewrite_hook", "caption", "compare"]
 GreetingState = Literal["none", "needed", "pending", "ready"]
 
 

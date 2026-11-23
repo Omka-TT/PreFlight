@@ -393,6 +393,34 @@ def test_status_tells_if_recheck_is_free_or_how_many_minutes(
     assert paid["minutes_left"] == pytest.approx(paid["minutes_limit"] - paid["minutes"])
 
 
+def test_usage_journal_records_billed_cached_and_first_report(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    from app.db.models import UpsellEvent, UsageEvent
+
+    first = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, first)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+    second = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, second)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+
+    events = db.scalars(select(UsageEvent).order_by(UsageEvent.created_at)).all()
+    assert [(event.kind, event.billed, event.plan) for event in events] == [
+        ("review", True, "free"),
+        ("review_cached", False, "free"),
+    ]
+    assert all(event.job_id is not None for event in events)
+    assert [item.kind for item in db.scalars(select(UpsellEvent)).all()] == ["first_report"]
+
+
 def test_cache_is_not_shared_between_users(
     client: TestClient,
     auth_headers: AuthHeaders,

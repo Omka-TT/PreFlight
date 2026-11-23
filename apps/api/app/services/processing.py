@@ -26,6 +26,7 @@ from app.core.scoring_config import ScoringConfig
 from app.db.models import Job, Project, Report, Transcript, Video
 from app.schemas.processing import JobStep
 from app.services import jobs as jobs_service
+from app.services import usage as usage_service
 from app.services.ai_prompts import RUBRIC_VERSION
 from app.services.external import ExternalServiceError
 from app.services.ffmpeg_tools import PipelineError
@@ -284,6 +285,13 @@ def _save_new(
     minutes = billed_minutes(run.duration_sec)
     charge_minutes(db, job.user_id, minutes, current_period(deps.now().date()))
     _finish(db, job, video, project, run.duration_sec, deps)
+    first_review = not usage_service.has_event(db, job.user_id, "review")
+    usage_service.record_usage(
+        db, job.user_id, "review", billed=True, project_id=project.id, job_id=job.id
+    )
+    if first_review:
+        # Момент ценности: первый полный отчёт (подсказка о тарифе — этап 11).
+        usage_service.record_upsell(db, job.user_id, "first_report")
     job.payload = {
         **(job.payload or {}),
         "billed_minutes": str(minutes),
@@ -367,6 +375,9 @@ def _save_from_cache(
         project,
         float(duration) if isinstance(duration, int | float) else None,
         deps,
+    )
+    usage_service.record_usage(
+        db, job.user_id, "review_cached", billed=False, project_id=project.id, job_id=job.id
     )
     job.payload = {**(job.payload or {}), "from_cache": True, "billed_minutes": "0"}
     db.commit()

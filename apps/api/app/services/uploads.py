@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ServiceError
-from app.core.plans import BYTES_IN_MB, PlansConfig, UploadLimits
+from app.core.plans import BYTES_IN_MB, PlansConfig, UploadLimits, UploadMode
 from app.core.security import AuthenticatedUser
 from app.db.models import Project, Video
 from app.schemas.project import CreateProjectRequest, UploadSource, YoutubeSource
@@ -24,7 +24,7 @@ from app.schemas.upload import SignUploadRequest, SignUploadResponse
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services.profiles import check_minutes_available
-from app.services.storage import Storage, StorageError
+from app.services.storage import Storage, StorageError, StoredObject
 
 logger = logging.getLogger(__name__)
 
@@ -111,15 +111,16 @@ def create_project(
     return _create_from_youtube(db, user, request, request.source)
 
 
-def _create_from_upload(
+def verified_upload(
     db: Session,
     storage: Storage,
     limits: UploadLimits,
     user: AuthenticatedUser,
-    request: CreateProjectRequest,
-    source: UploadSource,
-) -> Project:
-    path = storage_path_for(user.id, source.upload_id)
+    mode: UploadMode,
+    upload_id: uuid.UUID,
+) -> tuple[str, StoredObject]:
+    """Файл, загруженный по подписанной ссылке: путь из user_id токена, размер и тип — по факту."""
+    path = storage_path_for(user.id, upload_id)
 
     already_registered = db.scalar(select(Video.id).where(Video.storage_path == path))
     if already_registered is not None:
@@ -130,13 +131,25 @@ def _create_from_upload(
     if stored is None:
         raise ServiceError(409, "Файл не найден в хранилище. Загрузи его ещё раз")
 
-    max_mb = limits.max_file_mb(request.mode)
-    if stored.size_bytes > limits.max_file_bytes(request.mode):
+    max_mb = limits.max_file_mb(mode)
+    if stored.size_bytes > limits.max_file_bytes(mode):
         _delete_quietly(storage, path)
         raise ServiceError(413, too_large_message(stored.size_bytes, max_mb))
     if stored.content_type is not None and stored.content_type not in limits.allowed_content_types:
         _delete_quietly(storage, path)
         raise ServiceError(415, "Поддерживаются только видео в форматах MP4 и MOV")
+    return path, stored
+
+
+def _create_from_upload(
+    db: Session,
+    storage: Storage,
+    limits: UploadLimits,
+    user: AuthenticatedUser,
+    request: CreateProjectRequest,
+    source: UploadSource,
+) -> Project:
+    path, stored = verified_upload(db, storage, limits, user, request.mode, source.upload_id)
 
     project = Project(
         user_id=user.id,

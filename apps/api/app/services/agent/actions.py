@@ -8,6 +8,7 @@ expires_at > now RETURNING: двойное нажатие выполнит де�
 import datetime as dt
 import uuid
 from collections.abc import Callable
+from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -17,7 +18,9 @@ from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import AgentAction
 from app.schemas.agent import ActionResultOut
+from app.schemas.versions import ResultIn
 from app.services import jobs as jobs_service
+from app.services import results as results_service
 
 NOT_FOUND = "Карточка не найдена"
 USED_OR_EXPIRED = "Карточка уже использована или срок её действия истёк"
@@ -29,7 +32,7 @@ def _decide(
     action_id: uuid.UUID,
     status: str,
     now: dt.datetime,
-) -> tuple[uuid.UUID, str]:
+) -> tuple[uuid.UUID, str, dict[str, Any]]:
     row = db.execute(
         update(AgentAction)
         .where(
@@ -39,7 +42,7 @@ def _decide(
             AgentAction.expires_at > now,
         )
         .values(status=status, decided_at=now)
-        .returning(AgentAction.project_id, AgentAction.kind)
+        .returning(AgentAction.project_id, AgentAction.kind, AgentAction.payload)
     ).first()
     if row is None:
         db.rollback()
@@ -51,7 +54,7 @@ def _decide(
         raise ServiceError(
             404 if exists is None else 409, NOT_FOUND if exists is None else USED_OR_EXPIRED
         )
-    return row[0], row[1]
+    return row[0], row[1], dict(row[2] or {})
 
 
 def confirm_action(
@@ -63,21 +66,25 @@ def confirm_action(
     now: Callable[[], dt.datetime] = jobs_service.utc_now,
 ) -> ActionResultOut:
     moment = now()
-    project_id, kind = _decide(db, user, action_id, "confirmed", moment)
+    project_id, kind, payload = _decide(db, user, action_id, "confirmed", moment)
     db.commit()
-    if kind == "recheck":
-        try:
+    try:
+        if kind == "recheck":
             jobs_service.enqueue_review(db, user, plans, project_id, now=now)
-        except ServiceError:
-            # Действие не выполнено (нет минут, исходник удалён): карточку можно нажать снова.
-            db.rollback()
-            db.execute(
-                update(AgentAction)
-                .where(AgentAction.id == action_id, AgentAction.user_id == user.id)
-                .values(status="pending", decided_at=None)
+        elif kind == "log_result":
+            results_service.save_result(
+                db, user, project_id, ResultIn.model_validate(payload), now=moment
             )
-            db.commit()
-            raise
+    except ServiceError:
+        # Действие не выполнено (нет минут, исходник удалён): карточку можно нажать снова.
+        db.rollback()
+        db.execute(
+            update(AgentAction)
+            .where(AgentAction.id == action_id, AgentAction.user_id == user.id)
+            .values(status="pending", decided_at=None)
+        )
+        db.commit()
+        raise
     return ActionResultOut(id=action_id, status="confirmed", project_id=project_id)
 
 
@@ -88,6 +95,6 @@ def decline_action(
     *,
     now: Callable[[], dt.datetime] = jobs_service.utc_now,
 ) -> ActionResultOut:
-    project_id, _kind = _decide(db, user, action_id, "declined", now())
+    project_id, _kind, _payload = _decide(db, user, action_id, "declined", now())
     db.commit()
     return ActionResultOut(id=action_id, status="declined", project_id=project_id)

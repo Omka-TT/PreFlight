@@ -49,6 +49,10 @@ class ProjectStatusOut(BaseModel):
     source_delete_after: dt.datetime | None
     # Только когда отчёт уже есть и длина ролика известна; для первой проверки — None.
     recheck: RecheckEstimate | None = None
+    # Новая версия ещё не проверялась, но браузер посчитал хеш, и такой файл уже есть в
+    # отчётах: проверка будет из кеша, бесплатно. Окончательно решает хеш воркера.
+    first_check_free: bool = False
+    version_number: int | None = None
 
 
 class PublicReviewReport(ReviewReport):
@@ -60,6 +64,8 @@ class PublicReviewReport(ReviewReport):
 class ReportOut(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
+    video_id: uuid.UUID
+    version_number: int
     created_at: dt.datetime
     video_duration_sec: float | None
     # Отчёт взят из кеша: тот же файл уже проверялся той же рубрикой и формулой.

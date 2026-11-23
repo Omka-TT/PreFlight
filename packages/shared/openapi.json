@@ -1,6 +1,64 @@
 {
   "components": {
     "schemas": {
+      "AccuracyOut": {
+        "properties": {
+          "baseline_note": {
+            "title": "Baseline Note",
+            "type": "string"
+          },
+          "by_platform": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformAccuracy"
+            },
+            "title": "By Platform",
+            "type": "array"
+          },
+          "enough_data": {
+            "title": "Enough Data",
+            "type": "boolean"
+          },
+          "matches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches"
+          },
+          "method_note": {
+            "title": "Method Note",
+            "type": "string"
+          },
+          "min_videos": {
+            "title": "Min Videos",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "videos": {
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "videos",
+          "matches",
+          "enough_data",
+          "min_videos",
+          "by_platform",
+          "summary",
+          "baseline_note",
+          "method_note"
+        ],
+        "title": "AccuracyOut",
+        "type": "object"
+      },
       "ActionResultOut": {
         "properties": {
           "id": {
@@ -90,6 +148,58 @@
           "impact"
         ],
         "title": "AdviceItem",
+        "type": "object"
+      },
+      "AdviceMove": {
+        "properties": {
+          "after_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Sec"
+          },
+          "before_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Sec"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "text",
+          "before_sec",
+          "after_sec",
+          "source"
+        ],
+        "title": "AdviceMove",
         "type": "object"
       },
       "ChatMessageOut": {
@@ -186,7 +296,8 @@
                 "enum": [
                   "priorities",
                   "rewrite_hook",
-                  "caption"
+                  "caption",
+                  "compare"
                 ],
                 "type": "string"
               },
@@ -231,6 +342,138 @@
           "conversation_limit"
         ],
         "title": "CoachUsage",
+        "type": "object"
+      },
+      "CompareOut": {
+        "properties": {
+          "advice_gone": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceMove"
+            },
+            "title": "Advice Gone",
+            "type": "array"
+          },
+          "advice_new": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceMove"
+            },
+            "title": "Advice New",
+            "type": "array"
+          },
+          "advice_remaining": {
+            "items": {
+              "$ref": "#/components/schemas/AdviceMove"
+            },
+            "title": "Advice Remaining",
+            "type": "array"
+          },
+          "after_version": {
+            "title": "After Version",
+            "type": "integer"
+          },
+          "after_video_id": {
+            "format": "uuid",
+            "title": "After Video Id",
+            "type": "string"
+          },
+          "approximate": {
+            "title": "Approximate",
+            "type": "boolean"
+          },
+          "approximate_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approximate Reasons",
+            "type": "array"
+          },
+          "before_version": {
+            "title": "Before Version",
+            "type": "integer"
+          },
+          "before_video_id": {
+            "format": "uuid",
+            "title": "Before Video Id",
+            "type": "string"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreDelta"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "disclaimer": {
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "models": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            ],
+            "title": "Models",
+            "type": "array"
+          },
+          "noise_note": {
+            "title": "Noise Note",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "subscores": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreDelta"
+            },
+            "title": "Subscores",
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/ScoreDelta"
+          }
+        },
+        "required": [
+          "project_id",
+          "before_video_id",
+          "after_video_id",
+          "before_version",
+          "after_version",
+          "total",
+          "subscores",
+          "criteria",
+          "advice_gone",
+          "advice_remaining",
+          "advice_new",
+          "approximate",
+          "approximate_reasons",
+          "models",
+          "noise_note",
+          "disclaimer"
+        ],
+        "title": "CompareOut",
         "type": "object"
       },
       "ConversationOut": {
@@ -318,6 +561,128 @@
           "source"
         ],
         "title": "CreateProjectRequest",
+        "type": "object"
+      },
+      "CreateShareRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "default": 7,
+            "enum": [
+              1,
+              7,
+              30
+            ],
+            "title": "Days",
+            "type": "integer"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Id"
+          }
+        },
+        "title": "CreateShareRequest",
+        "type": "object"
+      },
+      "CreateVersionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "declared_sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Sha256"
+          },
+          "filename": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_id",
+          "filename"
+        ],
+        "title": "CreateVersionRequest",
+        "type": "object"
+      },
+      "CreatedShareOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          },
+          "view_count": {
+            "title": "View Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version_number",
+          "created_at",
+          "expires_at",
+          "revoked_at",
+          "view_count",
+          "active",
+          "token"
+        ],
+        "title": "CreatedShareOut",
         "type": "object"
       },
       "CriterionReport": {
@@ -712,6 +1077,41 @@
         "title": "ObservationReport",
         "type": "object"
       },
+      "PlatformAccuracy": {
+        "properties": {
+          "matches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matches"
+          },
+          "platform": {
+            "enum": [
+              "tiktok",
+              "youtube_shorts",
+              "instagram_reels"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "videos": {
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "platform",
+          "videos",
+          "matches"
+        ],
+        "title": "PlatformAccuracy",
+        "type": "object"
+      },
       "PlaybackOut": {
         "properties": {
           "expires_in_sec": {
@@ -897,6 +1297,11 @@
             "title": "Can Start",
             "type": "boolean"
           },
+          "first_check_free": {
+            "default": false,
+            "title": "First Check Free",
+            "type": "boolean"
+          },
           "job": {
             "anyOf": [
               {
@@ -953,6 +1358,17 @@
               }
             ],
             "title": "Source Delete After"
+          },
+          "version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Number"
           }
         },
         "required": [
@@ -965,6 +1381,52 @@
           "source_delete_after"
         ],
         "title": "ProjectStatusOut",
+        "type": "object"
+      },
+      "PublicReportOut": {
+        "properties": {
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/PublicReviewReport"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          },
+          "video_duration_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Duration Sec"
+          }
+        },
+        "required": [
+          "title",
+          "version_number",
+          "checked_at",
+          "expires_at",
+          "video_duration_sec",
+          "report"
+        ],
+        "title": "PublicReportOut",
         "type": "object"
       },
       "PublicReviewReport": {
@@ -1160,6 +1622,10 @@
             ],
             "title": "Source Delete After"
           },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          },
           "video_duration_sec": {
             "anyOf": [
               {
@@ -1170,11 +1636,18 @@
               }
             ],
             "title": "Video Duration Sec"
+          },
+          "video_id": {
+            "format": "uuid",
+            "title": "Video Id",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "project_id",
+          "video_id",
+          "version_number",
           "created_at",
           "video_duration_sec",
           "from_cache",
@@ -1183,6 +1656,319 @@
           "report"
         ],
         "title": "ReportOut",
+        "type": "object"
+      },
+      "ResultIn": {
+        "additionalProperties": false,
+        "properties": {
+          "platform": {
+            "enum": [
+              "tiktok",
+              "youtube_shorts",
+              "instagram_reels"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Id"
+          },
+          "views_48h": {
+            "anyOf": [
+              {
+                "maximum": 10000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views 48H"
+          },
+          "views_7d": {
+            "anyOf": [
+              {
+                "maximum": 10000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views 7D"
+          }
+        },
+        "required": [
+          "platform"
+        ],
+        "title": "ResultIn",
+        "type": "object"
+      },
+      "ResultListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ResultOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ResultListOut",
+        "type": "object"
+      },
+      "ResultOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "tiktok",
+              "youtube_shorts",
+              "instagram_reels"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          },
+          "video_id": {
+            "format": "uuid",
+            "title": "Video Id",
+            "type": "string"
+          },
+          "views_48h": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views 48H"
+          },
+          "views_7d": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views 7D"
+          }
+        },
+        "required": [
+          "id",
+          "video_id",
+          "version_number",
+          "platform",
+          "views_48h",
+          "views_7d",
+          "published_at",
+          "report_id",
+          "score",
+          "updated_at"
+        ],
+        "title": "ResultOut",
+        "type": "object"
+      },
+      "ScoreDelta": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "change": {
+            "enum": [
+              "up",
+              "down",
+              "same"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "delta": {
+            "title": "Delta",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "threshold": {
+            "title": "Threshold",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "before",
+          "after",
+          "delta",
+          "change",
+          "threshold"
+        ],
+        "title": "ScoreDelta",
+        "type": "object"
+      },
+      "ShareListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShareOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ShareListOut",
+        "type": "object"
+      },
+      "ShareOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          },
+          "view_count": {
+            "title": "View Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version_number",
+          "created_at",
+          "expires_at",
+          "revoked_at",
+          "view_count",
+          "active"
+        ],
+        "title": "ShareOut",
         "type": "object"
       },
       "SignUploadRequest": {
@@ -1402,6 +2188,106 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VersionListOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VersionOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "VersionListOut",
+        "type": "object"
+      },
+      "VersionOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_sec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Sec"
+          },
+          "gemini_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gemini Model"
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "source_available": {
+            "title": "Source Available",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          },
+          "video_id": {
+            "format": "uuid",
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id",
+          "version_number",
+          "created_at",
+          "status",
+          "duration_sec",
+          "report_id",
+          "score",
+          "gemini_model",
+          "source_available"
+        ],
+        "title": "VersionOut",
         "type": "object"
       },
       "YoutubeSource": {
@@ -1785,6 +2671,33 @@
         ]
       }
     },
+    "/api/v1/me/accuracy": {
+      "get": {
+        "description": "Личная точность: только по видео автора.",
+        "operationId": "accuracy_api_v1_me_accuracy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccuracyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accuracy",
+        "tags": [
+          "versions"
+        ]
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "description": "Проекты текущего пользователя, новые сверху. q ищет по названию.",
@@ -1997,6 +2910,93 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/compare": {
+      "get": {
+        "description": "Без параметров — две последние проверенные версии.",
+        "operationId": "compare_api_v1_projects__project_id__compare_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "видео ранней версии",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "видео ранней версии",
+              "title": "Before"
+            }
+          },
+          {
+            "description": "видео поздней версии",
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "видео поздней версии",
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Compare",
+        "tags": [
+          "versions"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/playback": {
       "get": {
         "description": "Временная ссылка на исходник для плеера. После удаления исходника — 410.",
@@ -2010,6 +3010,25 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "версия; по умолчанию последняя",
+            "in": "query",
+            "name": "video_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "версия; по умолчанию последняя",
+              "title": "Video Id"
             }
           }
         ],
@@ -2059,6 +3078,25 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "версия; по умолчанию последняя",
+            "in": "query",
+            "name": "video_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "версия; по умолчанию последняя",
+              "title": "Video Id"
+            }
           }
         ],
         "responses": {
@@ -2107,6 +3145,25 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "description": "версия; по умолчанию последняя",
+            "in": "query",
+            "name": "video_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "версия; по умолчанию последняя",
+              "title": "Video Id"
+            }
           }
         ],
         "responses": {
@@ -2135,6 +3192,162 @@
         "summary": "Get Markers",
         "tags": [
           "reviews"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/results": {
+      "get": {
+        "operationId": "list_results_api_v1_projects__project_id__results_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Results",
+        "tags": [
+          "versions"
+        ]
+      },
+      "put": {
+        "description": "Просмотры после публикации. Одна запись на версию и платформу.",
+        "operationId": "save_result_api_v1_projects__project_id__results_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResultIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Result",
+        "tags": [
+          "versions"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/results/{result_id}": {
+      "delete": {
+        "operationId": "delete_result_api_v1_projects__project_id__results__result_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "result_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Result Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Result",
+        "tags": [
+          "versions"
         ]
       }
     },
@@ -2187,6 +3400,162 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/shares": {
+      "get": {
+        "operationId": "list_shares_api_v1_projects__project_id__shares_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Shares",
+        "tags": [
+          "versions"
+        ]
+      },
+      "post": {
+        "description": "Ссылка на отчёт только для чтения. Токен в ответе показывается один раз.",
+        "operationId": "create_share_api_v1_projects__project_id__shares_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedShareOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Share",
+        "tags": [
+          "versions"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/shares/{share_id}": {
+      "delete": {
+        "operationId": "revoke_share_api_v1_projects__project_id__shares__share_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "share_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Share Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Share",
+        "tags": [
+          "versions"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/status": {
       "get": {
         "description": "Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды.",
@@ -2233,6 +3602,192 @@
         "summary": "Get Status",
         "tags": [
           "reviews"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/versions": {
+      "get": {
+        "operationId": "list_versions_api_v1_projects__project_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Versions",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "post": {
+        "description": "Регистрирует исправленную версию (файл уже загружен по подписанной ссылке).",
+        "operationId": "create_version_api_v1_projects__project_id__versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Version",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/api/v1/public/reports/{token}": {
+      "get": {
+        "description": "Отчёт по публичной ссылке. Неверная, просроченная и отозванная ссылка — 404.",
+        "operationId": "public_report_api_v1_public_reports__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Report",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/v1/public/reports/{token}/markers.csv": {
+      "get": {
+        "operationId": "public_markers_api_v1_public_reports__token__markers_csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {}
+            },
+            "description": "Маркеры CSV"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Public Markers",
+        "tags": [
+          "public"
         ]
       }
     },

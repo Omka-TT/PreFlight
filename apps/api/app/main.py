@@ -10,7 +10,7 @@ from app import __version__
 from app.core.config import get_settings
 from app.core.errors import ServiceError
 from app.core.logging import configure_logging
-from app.routers import agent, health, me, projects, reviews, uploads
+from app.routers import agent, health, me, projects, public, reviews, uploads, versions
 from app.services.storage import StorageError
 
 API_PREFIX = "/api/v1"
@@ -56,6 +56,8 @@ def create_app() -> FastAPI:
     app.include_router(uploads.router, prefix=API_PREFIX)
     app.include_router(reviews.router, prefix=API_PREFIX)
     app.include_router(agent.router, prefix=API_PREFIX)
+    app.include_router(versions.router, prefix=API_PREFIX)
+    app.include_router(public.router, prefix=API_PREFIX)
     app.add_exception_handler(ServiceError, _service_error_handler)
     app.add_exception_handler(StorageError, _storage_error_handler)
 
