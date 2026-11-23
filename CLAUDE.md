@@ -40,6 +40,9 @@
 - `python ../../scripts/score_spread.py <файл> [--runs 3]` — разброс оценок между прогонами (платно: N запросов к Gemini, спрашивает подтверждение)
 - `python ../../scripts/gemini_check.py` — пошаговая диагностика запроса к Gemini на синтетическом ролике (какое поле или условие отклоняет Google), меньше $0.01
 - `python ../../scripts/review_video.py <файл> [--language ru] [--out <файл.json>] [--yes]` — полная проверка ролика до 3 минут (Groq + Gemini, платно; сначала печатает оценку стоимости)
+- `python ../../scripts/job_timings.py [--last N] [--fallback N]` — время шагов последних проверок (`jobs.payload.timings`) и доля ответов запасной модели Gemini; только чтение
+- `python ../../scripts/coach_runs.py [--last N]` — последние ответы тренера: статус, ошибка, токены на шаг, признаки обрыва (без текста); только чтение
+- `--timings` у `analyze_video.py` и `review_video.py` — напечатать время каждого шага
 - `alembic upgrade head --sql` — показать SQL миграций без применения; `alembic upgrade head` — применить (после согласования SQL)
 
 ## Соглашения
