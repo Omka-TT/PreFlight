@@ -9,6 +9,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["tests/**/*.test.ts"],
+    // .tsx — тесты, которые рендерят экраны (tests/screens.test.tsx).
+    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
   },
 });
