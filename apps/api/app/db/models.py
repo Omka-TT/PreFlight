@@ -130,6 +130,7 @@ class Video(Base):
     __table_args__ = (
         CheckConstraint("size_bytes IS NULL OR size_bytes >= 0", name="size_bytes"),
         CheckConstraint("version_number >= 1", name="version_number"),
+        Index("ix_videos_project_id_version_number", "project_id", "version_number"),
         # Один загруженный файл нельзя зарегистрировать дважды.
         UniqueConstraint("storage_path", name="uq_videos_storage_path"),
         Index("ix_videos_user_id_content_sha256", "user_id", "content_sha256"),
@@ -158,6 +159,8 @@ class Video(Base):
     duration: Mapped[Decimal | None] = mapped_column(Numeric(10, 3))
     # SHA-256 содержимого: кеш отчёта внутри одного пользователя и сравнение версий.
     content_sha256: Mapped[str | None] = mapped_column(Text)
+    # Хеш, посчитанный браузером при загрузке версии: только для подсказки «уже проверялся».
+    declared_sha256: Mapped[str | None] = mapped_column(Text)
     version_number: Mapped[int] = mapped_column(Integer, server_default="1")
     # Исходник удаляется из хранилища после этого момента (48 часов после проверки).
     source_delete_after: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
@@ -366,7 +369,7 @@ class AgentAction(Base):
 
     __tablename__ = "agent_actions"
     __table_args__ = (
-        CheckConstraint("kind IN ('recheck')", name="kind"),
+        CheckConstraint("kind IN ('recheck', 'log_result')", name="kind"),
         CheckConstraint("status IN ('pending', 'confirmed', 'declined', 'expired')", name="status"),
     )
 
@@ -383,6 +386,123 @@ class AgentAction(Base):
     status: Mapped[str] = mapped_column(Text, server_default="pending")
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
+USAGE_EVENT_KINDS = (
+    "review",
+    "review_cached",
+    "compare_versions",
+    "export_markers",
+    "share_link",
+)
+
+
+class UsageEvent(Base):
+    """Журнал засчитанных действий (неизменяемый; в PostgreSQL UPDATE запрещён триггером)."""
+
+    __tablename__ = "usage_events"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('review', 'review_cached', 'compare_versions', 'export_markers', "
+            "'share_link')",
+            name="kind",
+        ),
+        CheckConstraint(PLAN_CHECK, name="plan"),
+        Index("ix_usage_events_user_id_kind_created_at", "user_id", "kind", "created_at"),
+        # Одна строка на задачу: повтор задачи воркером не спишет проверку дважды.
+        Index(
+            "uq_usage_events_job_id",
+            "job_id",
+            unique=True,
+            postgresql_where=text("job_id IS NOT NULL"),
+            sqlite_where=text("job_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_usage_events_subject",
+            "user_id",
+            "kind",
+            "subject_key",
+            unique=True,
+            postgresql_where=text("subject_key IS NOT NULL"),
+            sqlite_where=text("subject_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    # Засчитано ли в лимит тарифа (повтор из кеша — нет).
+    billed: Mapped[bool] = mapped_column(Boolean)
+    plan: Mapped[str] = mapped_column(Text)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("jobs.id", ondelete="SET NULL")
+    )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="SET NULL")
+    )
+    subject_key: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
+class FreeAllowance(Base):
+    """Бесплатные проверки по почте (этап 11): sha256(нормализованная почта + соль)."""
+
+    __tablename__ = "free_allowances"
+    __table_args__ = (CheckConstraint("reviews_used >= 0", name="reviews_used"),)
+
+    email_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    reviews_used: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()
+
+
+class UpsellEvent(Base):
+    """Подсказка о тарифе в момент ценности (показ — этап 11). Каждая один раз."""
+
+    __tablename__ = "upsell_events"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('first_report', 'score_improved', 'one_free_left', 'paywall')", name="kind"
+        ),
+        UniqueConstraint(
+            "user_id", "kind", "dedupe_key", name="uq_upsell_events_user_id_kind_dedupe_key"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(Text)
+    dedupe_key: Mapped[str] = mapped_column(Text, server_default="")
+    context: Mapped[dict[str, Any]] = mapped_column(JsonType, default=dict)
+    shown_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    dismissed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    clicked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
+class ReportShare(Base):
+    """Публичная ссылка на отчёт: хранится только хеш токена; видео по ссылке нет."""
+
+    __tablename__ = "report_shares"
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_report_shares_token_hash"),
+        CheckConstraint("view_count >= 0", name="view_count"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = _owner()
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    report_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("reports.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    view_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    last_viewed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[dt.datetime] = _created_at()
 
 

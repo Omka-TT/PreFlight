@@ -5,6 +5,9 @@
 
 Запуск из каталога apps/api (venv активирован, ключи в корневом .env):
     python ../../scripts/score_spread.py ../../tmp/test1.mp4 --runs 3 --language ru
+    # разброс между моделями: по одному прогону на каждой, без запасных моделей
+    python ../../scripts/score_spread.py ../../tmp/test1.mp4 --language ru \
+        --model gemini-3.8-flash --model gemini-3.6-flash --model gemini-3.5-flash-lite
 
 Пайплайн и распознавание речи выполняются один раз, к Gemini — N раз (каждый прогон —
 от 1 до 3 запросов). Перед первым платным запросом печатается оценка стоимости и
@@ -62,13 +65,24 @@ def main() -> int:
     parser.add_argument("--language", default="auto", help="язык речи (ru, en, ... или auto)")
     parser.add_argument("--yes", action="store_true", help="не спрашивать подтверждение")
     parser.add_argument("--out", type=Path, help="сохранить баллы прогонов в JSON")
+    parser.add_argument(
+        "--model",
+        action="append",
+        help="модель Gemini для отдельного прогона (ключ повторяется); без запасных моделей",
+    )
     args = parser.parse_args()
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     configure_console_logging()
 
-    if not 2 <= args.runs <= MAX_RUNS:
+    models: list[str] = list(dict.fromkeys(args.model or []))
+    if models:
+        if not 2 <= len(models) <= MAX_RUNS:
+            print(f"--model: нужно от 2 до {MAX_RUNS} разных моделей", file=sys.stderr)
+            return 2
+        args.runs = len(models)
+    elif not 2 <= args.runs <= MAX_RUNS:
         print(f"--runs должно быть от 2 до {MAX_RUNS}", file=sys.stderr)
         return 2
 
@@ -90,6 +104,27 @@ def main() -> int:
         print(f"Сбой: {exc}", file=sys.stderr)
         return 1
     video_model = deps.video_model
+    # Прогон → модель. С --model у каждой своя модель без запасных: иначе при 503
+    # ответила бы другая модель и замер «между моделями» потерял бы смысл.
+    plan: list[tuple[str | None, Any]] = [(None, video_model)] * args.runs
+    if models:
+        from app.core.config import get_settings
+        from app.services.gemini_client import GeminiVideoModel
+
+        settings = get_settings()
+        plan = [
+            (
+                name,
+                GeminiVideoModel(
+                    api_key=settings.require_secret("gemini_api_key"),
+                    model=name,
+                    fallback_models=[],
+                    config=ai_config.ai_review,
+                ),
+            )
+            for name in models
+        ]
+        print(f"Модели по прогонам: {', '.join(models)} (запасные отключены)", file=sys.stderr)
 
     try:
         if mime_type is None:
@@ -132,17 +167,28 @@ def main() -> int:
             speech = speech_metrics(
                 transcript, analysis.probe.duration_sec, pipeline_config.extraction.hook_seconds
             )
-            for number in range(1, args.runs + 1):
-                outcome = review_with_ai(
-                    source,
-                    analysis,
-                    transcript,
-                    speech,
-                    video_model=video_model,
-                    config=ai_config,
-                    language=language,
-                    mime_type=mime_type,
-                )
+            for number, (requested, run_model) in enumerate(plan, start=1):
+                try:
+                    outcome = review_with_ai(
+                        source,
+                        analysis,
+                        transcript,
+                        speech,
+                        video_model=run_model,
+                        config=ai_config,
+                        language=language,
+                        mime_type=mime_type,
+                    )
+                except ExternalServiceError as exc:
+                    if requested is None:
+                        raise
+                    # Одна модель недоступна — продолжаем с остальными.
+                    print(
+                        f"  прогон {number}: {requested} недоступна — {exc.describe()}",
+                        file=sys.stderr,
+                    )
+                    _report_undeleted(run_model)
+                    continue
                 report = build_report(
                     analysis, speech, outcome.result, scoring_config, model_versions={}
                 )
@@ -176,7 +222,11 @@ def main() -> int:
     except PipelineError as exc:
         print(f"Сбой: {exc}", file=sys.stderr)
         return 1
-    _report_undeleted(video_model)
+    for _name, run_model in plan:
+        _report_undeleted(run_model)
+    if len(runs) < 2:
+        print("Меньше двух успешных прогонов: разброс не посчитать.", file=sys.stderr)
+        return 1
 
     rows = [_spread_row(key, [run["criteria"][key] for run in runs]) for key in CRITERIA]
     rows.append(_spread_row("ИТОГ", [run["score"] for run in runs]))
@@ -190,10 +240,12 @@ def main() -> int:
     print(f"\nВердикты: {', '.join(run['verdict'] for run in runs)}")
     if len(verdicts) > 1:
         print("Внимание: вердикт менялся между прогонами.")
-    models = {run["model"] for run in runs}
-    if len(models) > 1:
+    answered = {run["model"] for run in runs}
+    if models:
+        print(f"\nЗамер между моделями: {', '.join(run['model'] for run in runs)}.")
+    elif len(answered) > 1:
         print(
-            f"Внимание: отвечали разные модели ({', '.join(sorted(models))}); "
+            f"Внимание: отвечали разные модели ({', '.join(sorted(answered))}); "
             "разброс завышен, для порога шума лучше повторить на одной модели."
         )
     print("Темы по прогонам:")

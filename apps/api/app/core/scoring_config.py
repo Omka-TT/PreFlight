@@ -112,6 +112,19 @@ class AdviceConfig(_Strict):
     quiet_below_lufs: float
 
 
+class CompareConfig(_Strict):
+    """Порог шума при сравнении версий (см. config/scoring.yaml, раздел compare)."""
+
+    noise_criterion: int = Field(ge=0, le=50)
+    noise_total: int = Field(ge=0, le=50)
+    noise_subscore: int = Field(ge=0, le=50)
+    different_model_factor: float = Field(ge=1, le=5)
+
+
+class AccuracyConfig(_Strict):
+    min_videos: int = Field(ge=2, le=100)
+
+
 class ScoringConfig(_Strict):
     version: str = Field(min_length=1)
     calibrated: bool
@@ -125,6 +138,8 @@ class ScoringConfig(_Strict):
     format: FormatConfig
     sound: SoundConfig
     advice: AdviceConfig
+    compare: CompareConfig
+    accuracy: AccuracyConfig
 
     @field_validator("curves", mode="before")
     @classmethod
