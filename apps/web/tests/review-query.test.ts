@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { AdviceItem, Job, MainWeakness, ProjectStatus } from "@/lib/api-types";
 import {
   ApiQueryError,
+  formatDelta,
   formatMinutes,
   formatTimecode,
+  formatViews,
   projectStatusQueryOptions,
   STATUS_POLL_INTERVAL_MS,
   statusPollInterval,
@@ -39,6 +41,9 @@ function status(jobValue: Job | null): ProjectStatus {
     can_start: false,
     source_available: true,
     source_delete_after: null,
+    recheck: null,
+    first_check_free: false,
+    version_number: 1,
   };
 }
 
@@ -131,5 +136,18 @@ describe("минуты в окне подтверждения", () => {
     expect(formatMinutes(59.1)).toBe("59,1");
     expect(formatMinutes(60)).toBe("60");
     expect(formatMinutes(-1)).toBe("0");
+  });
+});
+
+describe("сравнение и результаты", () => {
+  it("пишет разницу со знаком и типографским минусом", () => {
+    expect(formatDelta(5)).toBe("+5");
+    expect(formatDelta(-3)).toBe("−3");
+    expect(formatDelta(0)).toBe("0");
+  });
+
+  it("форматирует просмотры с пробелами, пустое — null", () => {
+    expect(formatViews(1200)?.replace(/\s/g, " ")).toBe("1 200");
+    expect(formatViews(null)).toBeNull();
   });
 });

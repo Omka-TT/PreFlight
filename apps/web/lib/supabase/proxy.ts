@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getSupabaseEnv } from "./env";
 
-const PUBLIC_PATHS = ["/login", "/auth"];
+// /r/… — публичная страница отчёта по ссылке (только чтение, без входа).
+const PUBLIC_PATHS = ["/login", "/auth", "/r"];
 const SIGNED_IN_HOME = "/home";
 
 function isPublicPath(pathname: string): boolean {

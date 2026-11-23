@@ -1,3 +1,4 @@
+import { AccuracyCard } from "@/components/projects/accuracy-card";
 import { ProjectGrid } from "@/components/projects/project-grid";
 import { formatMessage, getMessages } from "@/lib/i18n";
 
@@ -21,6 +22,9 @@ export default async function ProjectsPage({
           {formatMessage(messages.projects.searchResults, { query })}
         </p>
       ) : null}
+      <div className="mt-6">
+        <AccuracyCard />
+      </div>
       <div className="mt-6">
         <ProjectGrid
           query={query}

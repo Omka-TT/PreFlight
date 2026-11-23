@@ -1,17 +1,28 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CircleAlert, Download, MessageCircle, TriangleAlert, VideoOff } from "lucide-react";
+import {
+  CircleAlert,
+  Download,
+  GitCompare,
+  MessageCircle,
+  Share2,
+  TriangleAlert,
+  VideoOff,
+} from "lucide-react";
 import { useRef, useState, type RefObject } from "react";
 
 import { CoachPanel } from "@/components/coach/coach-panel";
-import type { CoachChatHandle } from "@/components/coach/coach-chat";
+import type { CoachChatHandle, CoachRequest } from "@/components/coach/coach-chat";
+import { CompareView } from "@/components/review/compare-view";
+import { ResultsPanel } from "@/components/review/results-panel";
+import { ShareDialog } from "@/components/review/share-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { browserReviewDeps } from "@/components/review/deps";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { downloadMarkers } from "@/lib/api-client";
-import type { CriterionReport, ReportResponse, ReviewReport } from "@/lib/api-types";
+import type { CriterionReport, ReportResponse, ReviewReport, Version } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import {
   formatTimecode,
@@ -41,8 +52,19 @@ function scoreTone(score: number): string {
   return "bg-danger";
 }
 
-export function ReportView({ projectId, reportId }: { projectId: string; reportId: string }) {
-  const report = useQuery(reportQueryOptions(projectId, reportId, browserReviewDeps));
+export function ReportView({
+  projectId,
+  reportId,
+  videoId,
+  versions,
+}: {
+  projectId: string;
+  reportId: string;
+  /** Выбранная версия; без неё — последняя. */
+  videoId?: string;
+  versions: Version[];
+}) {
+  const report = useQuery(reportQueryOptions(projectId, reportId, browserReviewDeps, videoId));
 
   if (report.isPending) {
     return (
@@ -68,14 +90,31 @@ export function ReportView({ projectId, reportId }: { projectId: string; reportI
       </div>
     );
   }
-  return <ReportContent projectId={projectId} data={report.data} />;
+  return <ReportContent projectId={projectId} data={report.data} versions={versions} />;
 }
 
-function ReportContent({ projectId, data }: { projectId: string; data: ReportResponse }) {
+function ReportContent({
+  projectId,
+  data,
+  versions,
+}: {
+  projectId: string;
+  data: ReportResponse;
+  versions: Version[];
+}) {
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const canCompare = versions.filter((item) => item.report_id !== null).length >= 2;
   const videoRef = useRef<HTMLVideoElement>(null);
   const chatRef = useRef<CoachChatHandle>(null);
   const [coachOpen, setCoachOpen] = useState(false);
   const [highlighted, setHighlighted] = useState<string | null>(null);
+
+  async function askCoach(request: CoachRequest) {
+    setCoachOpen(true);
+    await chatRef.current?.open();
+    await chatRef.current?.ask(request);
+  }
 
   async function openCoach(adviceId?: string) {
     setCoachOpen(true);
@@ -188,7 +227,15 @@ function ReportContent({ projectId, data }: { projectId: string; data: ReportRes
                 ))}
               </ol>
             )}
-            <Actions projectId={projectId} onOpenCoach={() => void openCoach()} />
+            <Actions
+              projectId={projectId}
+              videoId={data.video_id}
+              onOpenCoach={() => void openCoach()}
+              onShare={() => setShareOpen(true)}
+              canCompare={canCompare}
+              compareOpen={compareOpen}
+              onToggleCompare={() => setCompareOpen((value) => !value)}
+            />
           </section>
         </div>
       </div>
@@ -221,7 +268,26 @@ function ReportContent({ projectId, data }: { projectId: string; data: ReportRes
         <Facts title={text.measured} items={report.measured} />
       </div>
 
+      {compareOpen && canCompare ? (
+        <CompareView
+          projectId={projectId}
+          versions={versions}
+          onAskCoach={() => void askCoach({ quickAction: "compare" })}
+        />
+      ) : null}
+
+      <ResultsPanel projectId={projectId} videoId={data.video_id} />
+
+      {shareOpen ? (
+        <ShareDialog
+          projectId={projectId}
+          videoId={data.video_id}
+          onClose={() => setShareOpen(false)}
+        />
+      ) : null}
+
       <CoachPanel
+        canCompare={canCompare}
         open={coachOpen}
         projectId={projectId}
         chatRef={chatRef}
@@ -278,7 +344,7 @@ function Player({
   videoRef: RefObject<HTMLVideoElement | null>;
 }) {
   const playback = useQuery({
-    ...playbackQueryOptions(projectId, browserReviewDeps),
+    ...playbackQueryOptions(projectId, browserReviewDeps, data.video_id),
     enabled: data.source_available,
   });
   const [broken, setBroken] = useState(false);
@@ -318,14 +384,30 @@ function Player({
   );
 }
 
-function Actions({ projectId, onOpenCoach }: { projectId: string; onOpenCoach: () => void }) {
+function Actions({
+  projectId,
+  videoId,
+  onOpenCoach,
+  onShare,
+  canCompare,
+  compareOpen,
+  onToggleCompare,
+}: {
+  projectId: string;
+  videoId: string;
+  onOpenCoach: () => void;
+  onShare: () => void;
+  canCompare: boolean;
+  compareOpen: boolean;
+  onToggleCompare: () => void;
+}) {
   const markers = useMutation({
     mutationFn: async () => {
       const token = await getBrowserAccessToken();
       if (!token) {
         throw new Error(messages.home.errors.sessionExpired);
       }
-      const result = await downloadMarkers(token, projectId);
+      const result = await downloadMarkers(token, projectId, videoId);
       if (!result.ok) {
         throw new Error(text.markersError);
       }
@@ -348,6 +430,16 @@ function Actions({ projectId, onOpenCoach }: { projectId: string; onOpenCoach: (
         <Download className="h-4 w-4" aria-hidden="true" />
         {text.markers}
       </Button>
+      <Button variant="secondary" onClick={onShare}>
+        <Share2 className="h-4 w-4" aria-hidden="true" />
+        {messages.share.open}
+      </Button>
+      {canCompare ? (
+        <Button variant="secondary" onClick={onToggleCompare}>
+          <GitCompare className="h-4 w-4" aria-hidden="true" />
+          {compareOpen ? messages.compare.close : messages.compare.open}
+        </Button>
+      ) : null}
       {markers.isError ? (
         <p role="alert" className="text-danger w-full text-xs">
           {markers.error.message}

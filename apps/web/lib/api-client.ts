@@ -1,6 +1,15 @@
 /** Клиент бэкенда PreFlight. Не бросает исключений: ошибка возвращается в результате. */
 import type {
+  Accuracy,
   ActionResult,
+  Compare,
+  CreatedShare,
+  PublicReport,
+  ResultIn,
+  ResultItem,
+  ResultList,
+  ShareList,
+  VersionList,
   Conversation,
   CreateProjectRequest,
   Me,
@@ -28,8 +37,9 @@ export function getApiBaseUrl(): string {
 }
 
 interface ApiRequestOptions {
-  token: string;
-  method?: "GET" | "POST" | "DELETE";
+  /** null — публичный запрос без входа (страница отчёта по ссылке). */
+  token: string | null;
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
   query?: Record<string, string | number | undefined>;
   timeoutMs?: number;
@@ -49,10 +59,10 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions,
 ): Promise<ApiResult<T>> {
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${options.token}`,
-    Accept: "application/json",
-  };
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (options.token) {
+    headers.Authorization = `Bearer ${options.token}`;
+  }
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
@@ -147,21 +157,37 @@ export function getProjectStatus(
   return apiRequest<ProjectStatus>(`/projects/${encodeURIComponent(projectId)}/status`, { token });
 }
 
-export function getReport(token: string, projectId: string): Promise<ApiResult<ReportResponse>> {
+export function getReport(
+  token: string,
+  projectId: string,
+  videoId?: string,
+): Promise<ApiResult<ReportResponse>> {
   return apiRequest<ReportResponse>(`/projects/${encodeURIComponent(projectId)}/report`, {
     token,
+    query: { video_id: videoId },
   });
 }
 
-export function getPlayback(token: string, projectId: string): Promise<ApiResult<Playback>> {
-  return apiRequest<Playback>(`/projects/${encodeURIComponent(projectId)}/playback`, { token });
+export function getPlayback(
+  token: string,
+  projectId: string,
+  videoId?: string,
+): Promise<ApiResult<Playback>> {
+  return apiRequest<Playback>(`/projects/${encodeURIComponent(projectId)}/playback`, {
+    token,
+    query: { video_id: videoId },
+  });
 }
 
 /** Маркеры CSV. Ссылку нельзя открыть напрямую: нужен заголовок с токеном. */
-export async function downloadMarkers(token: string, projectId: string): Promise<ApiResult<Blob>> {
+export async function downloadMarkers(
+  token: string,
+  projectId: string,
+  videoId?: string,
+): Promise<ApiResult<Blob>> {
   const path = `/projects/${encodeURIComponent(projectId)}/report/markers.csv`;
   try {
-    const response = await fetch(buildUrl(path, undefined), {
+    const response = await fetch(buildUrl(path, { video_id: videoId }), {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
@@ -206,4 +232,103 @@ export function decideAction(
     token,
     method: "POST",
   });
+}
+
+const projectPath = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`;
+
+export function listVersions(token: string, projectId: string): Promise<ApiResult<VersionList>> {
+  return apiRequest<VersionList>(`${projectPath(projectId)}/versions`, { token });
+}
+
+export function createVersion(
+  token: string,
+  projectId: string,
+  body: { upload_id: string; filename: string; declared_sha256?: string | null },
+): Promise<ApiResult<VersionList>> {
+  return apiRequest<VersionList>(`${projectPath(projectId)}/versions`, {
+    token,
+    method: "POST",
+    body,
+  });
+}
+
+export function getCompare(
+  token: string,
+  projectId: string,
+  before?: string,
+  after?: string,
+): Promise<ApiResult<Compare>> {
+  return apiRequest<Compare>(`${projectPath(projectId)}/compare`, {
+    token,
+    query: { before, after },
+  });
+}
+
+export function listResults(token: string, projectId: string): Promise<ApiResult<ResultList>> {
+  return apiRequest<ResultList>(`${projectPath(projectId)}/results`, { token });
+}
+
+export function saveResult(
+  token: string,
+  projectId: string,
+  body: ResultIn,
+): Promise<ApiResult<ResultItem>> {
+  return apiRequest<ResultItem>(`${projectPath(projectId)}/results`, {
+    token,
+    method: "PUT",
+    body,
+  });
+}
+
+export function deleteResult(
+  token: string,
+  projectId: string,
+  resultId: string,
+): Promise<ApiResult<void>> {
+  return apiRequest<void>(`${projectPath(projectId)}/results/${encodeURIComponent(resultId)}`, {
+    token,
+    method: "DELETE",
+  });
+}
+
+export function getAccuracy(token: string): Promise<ApiResult<Accuracy>> {
+  return apiRequest<Accuracy>("/me/accuracy", { token });
+}
+
+export function listShares(token: string, projectId: string): Promise<ApiResult<ShareList>> {
+  return apiRequest<ShareList>(`${projectPath(projectId)}/shares`, { token });
+}
+
+export function createShare(
+  token: string,
+  projectId: string,
+  body: { days: 1 | 7 | 30; video_id?: string },
+): Promise<ApiResult<CreatedShare>> {
+  return apiRequest<CreatedShare>(`${projectPath(projectId)}/shares`, {
+    token,
+    method: "POST",
+    body,
+  });
+}
+
+export function revokeShare(
+  token: string,
+  projectId: string,
+  shareId: string,
+): Promise<ApiResult<void>> {
+  return apiRequest<void>(`${projectPath(projectId)}/shares/${encodeURIComponent(shareId)}`, {
+    token,
+    method: "DELETE",
+  });
+}
+
+/** Публичный отчёт по ссылке: без токена. */
+export function getPublicReport(token: string): Promise<ApiResult<PublicReport>> {
+  return apiRequest<PublicReport>(`/public/reports/${encodeURIComponent(token)}`, {
+    token: null,
+  });
+}
+
+export function publicMarkersUrl(token: string): string {
+  return buildUrl(`/public/reports/${encodeURIComponent(token)}/markers.csv`, undefined);
 }

@@ -19,13 +19,14 @@ import type { ChatMessage, ChatRequest, Conversation, QuickAction } from "@/lib/
 import { streamChat, streamGreeting, type ActionCard, type AgentEvent } from "@/lib/agent-stream";
 import { readMeta, segmentMessage } from "@/lib/coach-format";
 import { formatMessage, getMessages } from "@/lib/i18n";
-import { formatTimecode, PROJECT_STATUS_QUERY_KEY } from "@/lib/review-query";
+import { formatTimecode, formatViews, PROJECT_STATUS_QUERY_KEY } from "@/lib/review-query";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 import { cn } from "@/lib/utils";
 
 const messages = getMessages();
 const text = messages.coach;
 const QUICK_ACTIONS: readonly QuickAction[] = ["priorities", "rewrite_hook", "caption"];
+const COMPARE_ACTION: QuickAction = "compare";
 const MESSAGE_MAX_CHARS = 2000;
 const GREETING_POLL_MS = 2_000;
 
@@ -55,6 +56,7 @@ interface LiveAnswer {
 
 interface CoachChatProps {
   projectId: string | null;
+  canCompare?: boolean;
   ref?: Ref<CoachChatHandle>;
   onSeek?: (seconds: number) => void;
   onAdvice?: (adviceId: string) => void;
@@ -78,7 +80,8 @@ function isActionCard(value: unknown): value is ActionCard {
     typeof value === "object" &&
     value !== null &&
     typeof (value as { id?: unknown }).id === "string" &&
-    (value as { kind?: unknown }).kind === "recheck"
+    ((value as { kind?: unknown }).kind === "recheck" ||
+      (value as { kind?: unknown }).kind === "log_result")
   );
 }
 
@@ -96,7 +99,15 @@ function conversationQuery(projectId: string | null) {
   };
 }
 
-export function CoachChat({ projectId, ref, onSeek, onAdvice, className }: CoachChatProps) {
+export function CoachChat({
+  projectId,
+  canCompare = false,
+  ref,
+  onSeek,
+  onAdvice,
+  className,
+}: CoachChatProps) {
+  const quickActions = canCompare ? [...QUICK_ACTIONS, COMPARE_ACTION] : QUICK_ACTIONS;
   const queryClient = useQueryClient();
   const key = conversationKey(projectId);
   const conversation = useQuery({
@@ -301,7 +312,7 @@ export function CoachChat({ projectId, ref, onSeek, onAdvice, className }: Coach
       <div className="border-border space-y-3 border-t p-4">
         {projectId ? (
           <div className="flex flex-wrap gap-2">
-            {QUICK_ACTIONS.map((action) => (
+            {quickActions.map((action) => (
               <Button
                 key={action}
                 size="sm"
@@ -569,6 +580,22 @@ function RichText({
   );
 }
 
+function logResultText(card: ActionCard): string {
+  const parts = [
+    card.views_48h !== null && card.views_48h !== undefined
+      ? formatMessage(text.action.logResultViews48, { views: formatViews(card.views_48h) ?? "" })
+      : null,
+    card.views_7d !== null && card.views_7d !== undefined
+      ? formatMessage(text.action.logResultViews7, { views: formatViews(card.views_7d) ?? "" })
+      : null,
+  ].filter((part): part is string => part !== null);
+  return formatMessage(text.action.logResultText, {
+    platform: card.platform ? messages.results.platforms[card.platform] : "",
+    version: card.version_number ?? "",
+    views: parts.join(", "),
+  });
+}
+
 function ActionCardView({ card, projectKey }: { card: ActionCard; projectKey: readonly string[] }) {
   const queryClient = useQueryClient();
   const decide = useMutation({
@@ -585,8 +612,12 @@ function ActionCardView({ card, projectKey }: { card: ActionCard; projectKey: re
   const status = decide.data?.status ?? card.status;
   return (
     <div className="rounded-card border-border bg-card border p-3 text-sm">
-      <p className="font-medium">{text.action.recheckTitle}</p>
-      <p className="text-muted-foreground mt-1 text-xs">{text.action.recheckText}</p>
+      <p className="font-medium">
+        {card.kind === "log_result" ? text.action.logResultTitle : text.action.recheckTitle}
+      </p>
+      <p className="text-muted-foreground mt-1 text-xs">
+        {card.kind === "log_result" ? logResultText(card) : text.action.recheckText}
+      </p>
       {status === "pending" ? (
         <div className="mt-3 flex gap-2">
           <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate("confirm")}>
@@ -604,7 +635,9 @@ function ActionCardView({ card, projectKey }: { card: ActionCard; projectKey: re
       ) : (
         <p className="mt-2 text-xs">
           {status === "confirmed"
-            ? text.action.confirmed
+            ? card.kind === "log_result"
+              ? text.action.logResultConfirmed
+              : text.action.confirmed
             : status === "declined"
               ? text.action.declined
               : text.action.expired}

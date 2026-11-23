@@ -21,8 +21,9 @@ import { browserReviewDeps } from "@/components/review/deps";
 import { ReportView } from "@/components/review/report-view";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getProject, startReview } from "@/lib/api-client";
-import type { Job, ProjectStatus } from "@/lib/api-types";
+import { VERSIONS_QUERY_KEY, VersionsBar } from "@/components/review/versions-bar";
+import { getProject, listVersions, startReview } from "@/lib/api-client";
+import type { Job, ProjectStatus, VersionList } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { PROJECTS_QUERY_KEY } from "@/lib/projects-query";
 import {
@@ -87,6 +88,25 @@ function ProjectBody({
   projectId: string;
   status: UseQueryResult<ProjectStatus>;
 }) {
+  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  const versions = useQuery({
+    // Номер версии и отчёт в ключе: список обновляется после загрузки и проверки.
+    queryKey: [
+      VERSIONS_QUERY_KEY,
+      projectId,
+      status.data?.version_number ?? 0,
+      status.data?.report_id ?? "none",
+    ],
+    enabled: status.isSuccess,
+    queryFn: async (): Promise<VersionList> => {
+      const token = await getBrowserAccessToken();
+      if (!token) throw new Error(messages.home.errors.sessionExpired);
+      const result = await listVersions(token, projectId);
+      if (!result.ok) throw new ApiQueryError(result.message, result.status);
+      return result.data;
+    },
+  });
+
   if (status.isPending) {
     return (
       <div role="status" aria-label={messages.common.loading} className="space-y-4">
@@ -123,11 +143,38 @@ function ProjectBody({
     return <ProcessingPanel job={job} />;
   }
 
+  const list = versions.data?.items ?? [];
+  const selected = selectedVideoId
+    ? list.find((item) => item.video_id === selectedVideoId)
+    : undefined;
+  const reportId = selected ? selected.report_id : data.report_id;
+
   return (
     <div className="space-y-6">
-      {job?.status === "failed" ? <FailedPanel job={job} /> : null}
-      <StartPanel projectId={projectId} status={data} />
-      {data.report_id ? <ReportView projectId={projectId} reportId={data.report_id} /> : null}
+      {list.length > 0 && (data.report_id || list.length > 1) ? (
+        <VersionsBar
+          projectId={projectId}
+          versions={list}
+          selectedVideoId={selected?.video_id ?? null}
+          canUpload={!isJobActive(data)}
+          onSelect={setSelectedVideoId}
+        />
+      ) : null}
+      {selected ? null : (
+        <>
+          {job?.status === "failed" ? <FailedPanel job={job} /> : null}
+          <StartPanel projectId={projectId} status={data} />
+        </>
+      )}
+      {reportId ? (
+        <ReportView
+          key={reportId}
+          projectId={projectId}
+          reportId={reportId}
+          videoId={selected?.video_id}
+          versions={list}
+        />
+      ) : null}
     </div>
   );
 }
@@ -190,7 +237,11 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
           {start.isPending ? text.start.starting : again ? text.start.again : text.start.button}
         </Button>
         <p className="text-muted-foreground max-w-md text-xs">
-          {recheck?.free ? text.start.recheckFree : text.start.minutesNote}
+          {recheck?.free
+            ? text.start.recheckFree
+            : status.first_check_free
+              ? messages.versions.firstCheckFree
+              : text.start.minutesNote}
         </p>
       </div>
       {confirming && recheck ? (

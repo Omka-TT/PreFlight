@@ -16,6 +16,8 @@ interface CoachPanelProps {
   open: boolean;
   projectId: string;
   chatRef: Ref<CoachChatHandle>;
+  /** Есть две проверенные версии: показать быструю кнопку сравнения. */
+  canCompare: boolean;
   onClose: () => void;
   onSeek: (seconds: number) => void;
   onAdvice: (adviceId: string) => void;
@@ -27,6 +29,7 @@ export function CoachPanel({
   open,
   projectId,
   chatRef,
+  canCompare,
   onClose,
   onSeek,
   onAdvice,
@@ -69,6 +72,7 @@ export function CoachPanel({
         ref={chatRef}
         className="flex-1"
         projectId={projectId}
+        canCompare={canCompare}
         onSeek={onSeek}
         onAdvice={onAdvice}
       />

@@ -27,7 +27,7 @@ export const JOB_STEPS: readonly JobStep[] = [
   "report",
 ];
 
-type Fetcher<T> = (token: string, projectId: string) => Promise<ApiResult<T>>;
+type Fetcher<T> = (token: string, projectId: string, videoId?: string) => Promise<ApiResult<T>>;
 
 export interface ReviewQueryDeps {
   getAccessToken: () => Promise<string | null>;
@@ -46,12 +46,17 @@ export function statusPollInterval(status: ProjectStatus | undefined): number | 
   return isJobActive(status) ? STATUS_POLL_INTERVAL_MS : false;
 }
 
-async function load<T>(deps: ReviewQueryDeps, fetcher: Fetcher<T>, projectId: string): Promise<T> {
+async function load<T>(
+  deps: ReviewQueryDeps,
+  fetcher: Fetcher<T>,
+  projectId: string,
+  videoId?: string,
+): Promise<T> {
   const token = await deps.getAccessToken();
   if (!token) {
     throw new Error("Сессия истекла. Войди снова");
   }
-  const result = await fetcher(token, projectId);
+  const result = await fetcher(token, projectId, videoId);
   if (!result.ok) {
     throw new ApiQueryError(result.message, result.status);
   }
@@ -80,20 +85,25 @@ export function projectStatusQueryOptions(projectId: string, deps: ReviewQueryDe
   });
 }
 
-export function reportQueryOptions(projectId: string, reportId: string, deps: ReviewQueryDeps) {
+export function reportQueryOptions(
+  projectId: string,
+  reportId: string,
+  deps: ReviewQueryDeps,
+  videoId?: string,
+) {
   return queryOptions({
     // reportId в ключе: новый отчёт после повторной проверки загрузится заново.
     queryKey: [REPORT_QUERY_KEY, projectId, reportId] as const,
-    queryFn: () => load(deps, deps.fetchReport, projectId),
+    queryFn: () => load(deps, deps.fetchReport, projectId, videoId),
     staleTime: Infinity,
     retry: 2,
   });
 }
 
-export function playbackQueryOptions(projectId: string, deps: ReviewQueryDeps) {
+export function playbackQueryOptions(projectId: string, deps: ReviewQueryDeps, videoId?: string) {
   return queryOptions({
-    queryKey: [PLAYBACK_QUERY_KEY, projectId] as const,
-    queryFn: () => load(deps, deps.fetchPlayback, projectId),
+    queryKey: [PLAYBACK_QUERY_KEY, projectId, videoId ?? "latest"] as const,
+    queryFn: () => load(deps, deps.fetchPlayback, projectId, videoId),
     // Ссылка живёт час (config/processing.yaml); обновляем заранее.
     staleTime: 50 * 60_000,
     refetchInterval: 50 * 60_000,
@@ -158,4 +168,17 @@ const minutesFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits:
 /** 0.9 → «0,9», 59.1 → «59,1». */
 export function formatMinutes(value: number): string {
   return minutesFormatter.format(Math.max(value, 0));
+}
+
+const signedNumber = new Intl.NumberFormat("ru-RU", { signDisplay: "exceptZero" });
+
+/** Разница баллов со знаком: «+5», «−3», «0». */
+export function formatDelta(delta: number): string {
+  return signedNumber.format(delta).replace("-", "−");
+}
+
+const viewsFormatter = new Intl.NumberFormat("ru-RU");
+
+export function formatViews(value: number | null | undefined): string | null {
+  return value === null || value === undefined ? null : viewsFormatter.format(value);
 }

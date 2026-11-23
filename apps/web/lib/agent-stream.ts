@@ -12,9 +12,14 @@ import type { ChatMessage, ChatRequest } from "@/lib/api-types";
 
 export interface ActionCard {
   id: string;
-  kind: "recheck";
+  kind: "recheck" | "log_result";
   project_id: string;
   project_title?: string;
+  // Только для log_result: цифры, которые сохранятся после подтверждения.
+  version_number?: number;
+  platform?: "tiktok" | "youtube_shorts" | "instagram_reels";
+  views_48h?: number | null;
+  views_7d?: number | null;
   status: "pending" | "confirmed" | "declined" | "expired";
   expires_at?: string;
 }
