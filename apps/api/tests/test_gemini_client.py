@@ -547,3 +547,28 @@ def test_frames_are_sent_as_low_resolution_images(config: AiReviewConfig, tmp_pa
     interactions = pytest.importorskip("google.genai.interactions")
     request = {key: value for key, value in calls.requests[0].items() if key != "timeout"}
     interactions.CreateModelInteraction.model_validate(request)
+
+
+def test_attempts_and_retry_pauses_are_measured(config: AiReviewConfig) -> None:
+    from app.services.timings import Timings, measuring
+
+    clock = Clock()
+    calls = FakeInteractions([SdkError(503, "UNAVAILABLE"), interaction()])
+    model = _model(config, FakeFiles(states=["ACTIVE"]), calls, clock=clock)
+    timings = Timings(clock=clock.time)
+
+    with measuring(timings):
+        _generate(model)
+
+    data = timings.as_dict()
+    assert [(a["model"], a["attempt"], a["result"]) for a in data["gemini_attempts"]] == [
+        ("gemini-3.8-flash", 1, "503"),
+        ("gemini-3.8-flash", 2, "ok"),
+    ]
+    assert data["gemini_attempts"][0]["google_status"] == "UNAVAILABLE"
+    names = [item["name"] for item in data["steps"]]
+    assert names.count("gemini.generate") == 2
+    assert "gemini.retry_sleep" in names
+    assert {"gemini.upload", "gemini.wait_active", "gemini.delete"} <= set(names)
+    sleep = next(item for item in data["steps"] if item["name"] == "gemini.retry_sleep")
+    assert sleep["sec"] == config.retry_delays_sec[0]

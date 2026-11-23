@@ -266,6 +266,17 @@ def test_worker_builds_report_saves_words_and_charges_minutes(
     assert counter.minutes_used == billed_minutes(float(video.duration or 0))
     assert counter.minutes_used > 0
 
+    # Время шагов попытки сохраняется в задаче; пользователю в статусе не отдаётся.
+    stored = db.scalars(select(Job)).one()
+    timings = stored.payload["timings"]
+    names = {item["name"] for item in timings["steps"]}
+    assert {"download", "hash", "probe", "analyze", "transcribe", "gemini", "save"} <= names
+    assert {"analyze.frames", "analyze.cuts", "analyze.loudness"} <= names
+    assert timings["attempt"] == 1
+    assert timings["video_sec"] > 0
+    assert timings["gemini_primary_model"] == "fake-model"
+    assert "timings" not in str(job)
+
 
 def test_report_endpoint_hides_internal_costs_and_has_disclaimer(
     client: TestClient,
@@ -475,6 +486,10 @@ def test_service_failure_is_retried_then_reported(
     assert db.scalars(select(Report)).all() == []
     assert db.scalars(select(UsageCounter)).all() == []
     assert _status(client, auth_headers, project_id)["can_start"] is True
+    failed = db.scalars(select(Job)).one()
+    transcribe = [i for i in failed.payload["timings"]["steps"] if i["name"] == "transcribe"]
+    assert transcribe and transcribe[0]["failed"] is True
+    assert failed.payload["timings"]["attempt"] == processing_config.worker.max_attempts
 
 
 def test_invalid_video_fails_without_retry_or_charge(

@@ -192,6 +192,18 @@ def run_answer(
             if end is None:
                 raise ExternalServiceError("Тренер", "Ответ оборвался", retryable=True)
             totals.add(end, config)
+            # Диагностика обрывов: почему модель закончила шаг (без текста ответа).
+            logger.info(
+                "Шаг тренера",
+                extra={
+                    "run_id": str(run.id),
+                    "step": step + 1,
+                    "model": end.model,
+                    "stop_reason": end.stop_reason,
+                    "output_tokens": end.usage.output_tokens,
+                    "max_output_tokens": limits.max_output_tokens,
+                },
+            )
             live_parts.clear()
             if violated:
                 replaced = True

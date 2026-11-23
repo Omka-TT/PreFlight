@@ -40,6 +40,9 @@ from app.services.profiles import (
 from app.services.review import ReviewDeps, ReviewRun, run_review_full
 from app.services.review_cache import find_cached_report
 from app.services.storage import Storage, StorageError, StorageObjectMissing
+from app.services.timings import Timings, measuring
+from app.services.timings import current as current_timings
+from app.services.timings import step as timed
 from app.services.video_pipeline import VideoValidationError, probe_video
 
 logger = logging.getLogger(__name__)
@@ -94,9 +97,13 @@ def process_job(db: Session, job: Job, deps: ProcessingDeps) -> None:
     """Выполняет взятую задачу до конца: успех, ошибка или возврат в очередь.
 
     KeyboardInterrupt (остановка воркера) возвращает задачу в очередь и пробрасывается.
+    Время шагов этой попытки сохраняется в job.payload["timings"] при любом исходе.
     """
+    timings = Timings()
+    timings.meta["attempt"] = job.attempt
     try:
-        _process(db, job, deps)
+        with measuring(timings):
+            _process(db, job, deps)
     except KeyboardInterrupt:
         db.rollback()
         jobs_service.requeue(db, job, now=deps.now)
@@ -125,6 +132,17 @@ def process_job(db: Session, job: Job, deps: ProcessingDeps) -> None:
         # Трассировка без содержимого видео и речи: в исключениях их нет.
         logger.exception("Непредвиденный сбой задачи", extra={"job_id": str(job.id)})
         jobs_service.fail_job(db, job, INTERNAL_ERROR_MESSAGE, retryable=True, now=deps.now)
+    _save_timings(db, job, timings)
+
+
+def _save_timings(db: Session, job: Job, timings: Timings) -> None:
+    """Отдельная короткая транзакция: сбой записи замера не портит итог задачи."""
+    try:
+        job.payload = {**(job.payload or {}), "timings": timings.as_dict()}
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.warning("Не удалось сохранить замер времени", extra={"job_id": str(job.id)})
 
 
 def _retry_or_fail(db: Session, job: Job, deps: ProcessingDeps, message: str) -> None:
@@ -164,25 +182,36 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
         # Скачивание может идти минуту: соединение на это время не держим.
         db.commit()
         try:
-            deps.storage.download_to(
-                video.storage_path, source, deps.processing_config.download.max_bytes
-            )
+            with timed("download"):
+                deps.storage.download_to(
+                    video.storage_path, source, deps.processing_config.download.max_bytes
+                )
         except StorageObjectMissing:
             raise
         except StorageError as exc:
             raise _Retry(SERVICE_DOWN_MESSAGE) from exc
 
-        sha = sha256_of(source)
+        with timed("hash"):
+            sha = sha256_of(source)
         video.content_sha256 = sha
         db.commit()
 
-        cached = find_cached_report(db, job.user_id, sha, language, deps.scoring_config.version)
+        with timed("cache_lookup"):
+            cached = find_cached_report(db, job.user_id, sha, language, deps.scoring_config.version)
         if cached is not None:
-            _save_from_cache(db, job, video, project, cached, deps)
+            timings = current_timings()
+            if timings is not None:
+                timings.meta["from_cache"] = True
+            with timed("save"):
+                _save_from_cache(db, job, video, project, cached, deps)
             return
 
         _mark(db, job, "probe", deps)
-        probe = probe_video(source, deps.pipeline_config)
+        with timed("probe"):
+            probe = probe_video(source, deps.pipeline_config)
+        timings = current_timings()
+        if timings is not None:
+            timings.meta["video_sec"] = round(probe.duration_sec, 3)
         _check_minutes_left(db, job, probe.duration_sec, deps)
         # До долгих вызовов Groq и Gemini транзакция закрыта: соединение не занято.
         db.commit()
@@ -207,7 +236,14 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
                 raise _Retry(SERVICE_DOWN_MESSAGE) from exc
             jobs_service.fail_job(db, job, exc.message, retryable=True, now=deps.now)
             return
-        _save_new(db, job, video, project, run, sha, language, deps)
+        timings = current_timings()
+        if timings is not None:
+            timings.meta["gemini_model"] = run.report.model_versions.get("gemini_model")
+            timings.meta["gemini_primary_model"] = run.report.model_versions.get(
+                "gemini_primary_model"
+            )
+        with timed("save"):
+            _save_new(db, job, video, project, run, sha, language, deps)
 
 
 def _mark(db: Session, job: Job, step: JobStep, deps: ProcessingDeps) -> None:

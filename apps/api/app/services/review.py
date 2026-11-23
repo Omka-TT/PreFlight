@@ -26,6 +26,7 @@ from app.schemas.review import (
 from app.services.ai_prompts import RUBRIC_VERSION
 from app.services.ai_review import VideoModel, review_with_ai
 from app.services.scoring import build_report
+from app.services.timings import step as timed
 from app.services.transcription import Transcriber, speech_metrics
 from app.services.video_pipeline import (
     VideoValidationError,
@@ -167,7 +168,8 @@ def run_review_full(
             "unsupported_format", "Поддерживаются только видео в форматах MP4 и MOV"
         )
 
-    probe = probe_video(source, pipeline_config)
+    with timed("probe_review"):
+        probe = probe_video(source, pipeline_config)
     limit = ai_config.ai_review.max_video_sec
     if probe.duration_sec > limit:
         raise VideoValidationError(
@@ -182,13 +184,15 @@ def run_review_full(
         raise ReviewCancelled
 
     step("analyze")
-    analysis = analyze_video(source, "review", workdir, pipeline_config)
+    with timed("analyze"):
+        analysis = analyze_video(source, "review", workdir, pipeline_config)
 
     transcript: Transcript | None = None
     audio_sec = 0.0
     if analysis.artifacts.audio_path is not None:
         step("transcribe")
-        transcript = deps.transcriber.transcribe(analysis.artifacts.audio_path, language)
+        with timed("transcribe"):
+            transcript = deps.transcriber.transcribe(analysis.artifacts.audio_path, language)
         audio_sec = analysis.probe.duration_sec
         logger.info(
             "Речь распознана",
@@ -199,16 +203,17 @@ def run_review_full(
         transcript, analysis.probe.duration_sec, pipeline_config.extraction.hook_seconds
     )
     step("ai_review")
-    outcome = review_with_ai(
-        source,
-        analysis,
-        transcript,
-        speech,
-        video_model=deps.video_model,
-        config=ai_config,
-        language=language,
-        mime_type=mime_type,
-    )
+    with timed("gemini"):
+        outcome = review_with_ai(
+            source,
+            analysis,
+            transcript,
+            speech,
+            video_model=deps.video_model,
+            config=ai_config,
+            language=language,
+            mime_type=mime_type,
+        )
     logger.info(
         "Оценка ИИ получена",
         extra={
@@ -242,9 +247,10 @@ def run_review_full(
         **analysis.tool_versions,
     }
     step("report")
-    report = build_report(
-        analysis, speech, outcome.result, scoring_config, model_versions=versions, usage=usage
-    )
+    with timed("scoring"):
+        report = build_report(
+            analysis, speech, outcome.result, scoring_config, model_versions=versions, usage=usage
+        )
     return ReviewRun(
         report=report,
         transcript=transcript,

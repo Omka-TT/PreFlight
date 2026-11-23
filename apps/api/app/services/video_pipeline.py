@@ -35,6 +35,7 @@ from app.services.ffmpeg_tools import (
     run_tool,
     tool_version,
 )
+from app.services.timings import step as timed
 
 logger = logging.getLogger(__name__)
 
@@ -364,7 +365,8 @@ def analyze_video(
     аудио и тишина: кадры, хук и склейки нужны каждому клипу отдельно (этап 8).
     """
     config = config or get_pipeline_config()
-    probe = probe_video(source, config)
+    with timed("analyze.probe"):
+        probe = probe_video(source, config)
     validate_probe(probe, mode, config)
     workdir.mkdir(parents=True, exist_ok=True)
 
@@ -374,30 +376,38 @@ def analyze_video(
 
     if probe.has_audio:
         audio_path = workdir / "audio.wav"
-        extract_audio(source, audio_path, probe, config)
+        with timed("analyze.audio_extract"):
+            extract_audio(source, audio_path, probe, config)
         artifacts.audio_path = audio_path
-        metrics.audio = measure_audio(source, probe, config)
+        with timed("analyze.loudness"):
+            metrics.audio = measure_audio(source, probe, config)
 
     if mode == "review":
         hook_seconds = min(config.extraction.hook_seconds, probe.duration_sec)
         hook_path = workdir / "hook.mp4"
-        extract_hook_clip(source, hook_path, probe, config)
+        with timed("analyze.hook_clip"):
+            extract_hook_clip(source, hook_path, probe, config)
         artifacts.hook_clip_path = hook_path
 
         frames_dir = workdir / "frames"
         frames_dir.mkdir(exist_ok=True)
-        artifacts.frames = extract_frames(source, frames_dir, probe, config)
+        with timed("analyze.frames"):
+            artifacts.frames = extract_frames(source, frames_dir, probe, config)
 
-        metrics.cuts = detect_cuts(source, probe, config)
-        hook_loudness = (
-            measure_hook_loudness(source, hook_seconds, config).integrated_lufs
-            if probe.has_audio
-            else None
-        )
+        with timed("analyze.cuts"):
+            metrics.cuts = detect_cuts(source, probe, config)
+        with timed("analyze.hook_loudness"):
+            hook_loudness = (
+                measure_hook_loudness(source, hook_seconds, config).integrated_lufs
+                if probe.has_audio
+                else None
+            )
         overall = metrics.audio.integrated_lufs if metrics.audio else None
+        with timed("analyze.motion"):
+            motion = measure_motion(hook_path, config)
         metrics.hook = HookMetrics(
             duration_sec=round(hook_seconds, 3),
-            motion_score=measure_motion(hook_path, config),
+            motion_score=motion,
             loudness_lufs=hook_loudness,
             loudness_delta_lu=(
                 round(hook_loudness - overall, 2)
