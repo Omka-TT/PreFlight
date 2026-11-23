@@ -21,6 +21,7 @@ from app.core.processing_config import ProcessingConfig, load_processing_config
 from app.core.scoring_config import load_scoring_config
 from app.db.models import Job, Report, Transcript, UsageCounter, Video
 from app.main import app
+from app.schemas.review import Transcript as SpeechTranscript
 from app.services import jobs as jobs_service
 from app.services import reports as reports_service
 from app.services.cleanup import run_cleanup
@@ -729,7 +730,7 @@ class _WatchingTranscriber(FakeTranscriber):
     sessions: list[Session]
     seen: list[bool]
 
-    def transcribe(self, audio_path: Path, language: str | None) -> object:
+    def transcribe(self, audio_path: Path, language: str | None) -> SpeechTranscript:
         self.seen.append(any(session.in_transaction() for session in self.sessions))
         return super().transcribe(audio_path, language)
 

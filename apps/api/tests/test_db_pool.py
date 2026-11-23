@@ -31,7 +31,7 @@ RESERVED = 4
 
 
 def _settings(**overrides: Any) -> Settings:
-    return Settings(_env_file=None, **overrides)  # type: ignore[call-arg]
+    return Settings(_env_file=None, **overrides)
 
 
 # ---------- Размеры пулов ----------
