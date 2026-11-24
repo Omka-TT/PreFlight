@@ -170,6 +170,9 @@ def test_review_is_queued_once_even_on_double_click(
     assert first["can_start"] is False
     assert first["project_status"] == "queued"
     assert len(db.scalars(select(Job)).all()) == 1
+    # Оценка оставшегося времени есть, пока задача активна.
+    eta = _job(first)["eta_sec"]
+    assert isinstance(eta, int) and eta > 0
 
 
 def test_other_user_cannot_start_or_see_review(
@@ -239,6 +242,7 @@ def test_worker_builds_report_saves_words_and_charges_minutes(
     job = _job(status)
     assert job["status"] == "succeeded"
     assert job["progress"] == 100
+    assert job["eta_sec"] is None
     assert status["project_status"] == "ready"
     assert status["report_id"] is not None
     assert status["can_start"] is True

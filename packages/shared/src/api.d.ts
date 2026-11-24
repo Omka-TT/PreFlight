@@ -791,6 +791,8 @@ export interface components {
             created_at: string;
             /** Error */
             error: string | null;
+            /** Eta Sec */
+            eta_sec?: number | null;
             /** Finished At */
             finished_at: string | null;
             /**

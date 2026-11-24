@@ -27,6 +27,9 @@ class JobOut(BaseModel):
     attempt: int
     created_at: dt.datetime
     finished_at: dt.datetime | None
+    # Оценка оставшегося времени по замерам прошлых проверок, секунды. 0 — «почти готово»,
+    # None — задача не активна.
+    eta_sec: int | None = None
 
 
 class RecheckEstimate(BaseModel):

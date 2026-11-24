@@ -212,6 +212,8 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
         timings = current_timings()
         if timings is not None:
             timings.meta["video_sec"] = round(probe.duration_sec, 3)
+        # Длина ролика для оценки оставшегося времени на экране обработки.
+        job.payload = {**(job.payload or {}), "video_sec": round(probe.duration_sec, 3)}
         _check_minutes_left(db, job, probe.duration_sec, deps)
         # До долгих вызовов Groq и Gemini транзакция закрыта: соединение не занято.
         db.commit()
