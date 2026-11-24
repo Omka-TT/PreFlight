@@ -5,6 +5,7 @@ from app.core.config import ConfigurationError, get_settings
 from app.services.agent.anthropic_coach import AnthropicCoachModel, make_anthropic_client
 from app.services.agent.gemini_coach import GeminiCoachModel, make_coach_sdk_client
 from app.services.agent.model import CoachModel
+from app.services.model_quota import get_model_quota
 
 
 def build_coach_model(config: AgentConfig) -> CoachModel:
@@ -18,6 +19,7 @@ def build_coach_model(config: AgentConfig) -> CoachModel:
             model=model,
             fallback_models=settings.agent_fallback_model_list,
             config=config,
+            quota=get_model_quota(),
         )
     if provider == "anthropic":
         if settings.agent_fallback_model_list:

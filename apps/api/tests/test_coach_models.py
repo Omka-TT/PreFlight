@@ -419,3 +419,41 @@ def test_gemini_stream_error_keeps_code_and_reason_without_key(config: AgentConf
     assert details["message"] is not None
     assert "overloaded" in str(details["message"])
     assert "AIza" not in str(details["message"])
+
+
+def test_coach_skips_model_with_exhausted_daily_quota(config: AgentConfig, tmp_path: Any) -> None:
+    from app.core.ai_config import ModelLimit, QuotaConfig
+    from app.services.model_quota import ModelQuota
+
+    quota = ModelQuota(
+        QuotaConfig(
+            reset_timezone="America/Los_Angeles",
+            state_file="tmp/q.json",
+            rpm_max_wait_sec=0,
+            models={"gemini-3.5-flash-lite": ModelLimit(rpm=15, rpd=500)},
+        ),
+        tmp_path / "q.json",
+    )
+    daily = HttpError(429)
+    daily.body = {"error": {"status": "RESOURCE_EXHAUSTED", "message": "limit 500 per day"}}  # type: ignore[attr-defined]
+    model, _requests = _gemini(
+        config, [daily, _text_events("Ответ запасной")], fallbacks=("gemini-3.1-flash-lite",)
+    )
+    model.quota = quota
+
+    text, end = _collect(
+        model.stream_turn(system="s", history=[UserMessage("?")], tools=[], max_output_tokens=100)
+    )
+
+    assert text == "Ответ запасной"
+    assert end.model == "gemini-3.1-flash-lite"
+    assert quota.is_exhausted("gemini-3.5-flash-lite")
+    # Следующий ответ (и после перезапуска API) к исчерпанной модели не идёт.
+    again, again_requests = _gemini(
+        config, [_text_events("Снова запасная")], fallbacks=("gemini-3.1-flash-lite",)
+    )
+    again.quota = ModelQuota(quota._config, tmp_path / "q.json")
+    _collect(
+        again.stream_turn(system="s", history=[UserMessage("?")], tools=[], max_output_tokens=100)
+    )
+    assert [r["model"] for r in again_requests.requests] == ["gemini-3.1-flash-lite"]

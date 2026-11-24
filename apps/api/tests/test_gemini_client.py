@@ -699,3 +699,107 @@ def test_attempts_and_retry_pauses_are_measured(config: AiReviewConfig) -> None:
     assert {"gemini.upload", "gemini.wait_active", "gemini.delete"} <= set(names)
     sleep = next(item for item in data["steps"] if item["name"] == "gemini.retry_sleep")
     assert sleep["sec"] == config.retry_delays_sec[0]
+
+
+# ---------- лимиты бесплатного уровня (model_quota) ----------
+
+
+def _quota(tmp_path: Path, clock: Clock, *, rpm: int = 5, rpd: int = 20) -> Any:
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+
+    from app.core.ai_config import ModelLimit, QuotaConfig
+    from app.services.model_quota import ModelQuota
+
+    # Часы квоты — «настенные»: 24.11.2026 10:00 по Лос-Анджелесу плюс время теста.
+    base = dt.datetime(2026, 11, 24, 10, 0, tzinfo=ZoneInfo("America/Los_Angeles")).timestamp()
+    config = QuotaConfig(
+        reset_timezone="America/Los_Angeles",
+        state_file="tmp/q.json",
+        rpm_max_wait_sec=15,
+        models={
+            "gemini-3.6-flash": ModelLimit(rpm=rpm, rpd=rpd),
+            "gemini-3.8-flash": ModelLimit(rpm=rpm, rpd=rpd),
+        },
+    )
+    return ModelQuota(
+        config, tmp_path / "q.json", clock=lambda: base + clock.now, sleep=clock.sleep
+    )
+
+
+def _quota_model(config: AiReviewConfig, calls: FakeInteractions, quota: Any, clock: Clock) -> Any:
+    return GeminiVideoModel(
+        api_key="k",
+        model="gemini-3.6-flash",
+        fallback_models=("gemini-3.8-flash",),
+        config=config,
+        client=SimpleNamespace(files=FakeFiles(states=["ACTIVE"]), interactions=calls),
+        sleep=clock.sleep,
+        clock=clock.time,
+        quota=quota,
+    )
+
+
+def test_daily_quota_429_blocks_model_until_reset_and_after_restart(
+    config: AiReviewConfig, tmp_path: Path
+) -> None:
+    clock = Clock()
+    quota = _quota(tmp_path, clock)
+    daily = SdkError(
+        429,
+        "RESOURCE_EXHAUSTED",
+        "Quota exceeded for metric generate_content_free_tier_requests, limit: 20, "
+        "quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier. Please retry in 41s.",
+    )
+    calls = FakeInteractions([daily, interaction(), interaction()])
+
+    _generate(_quota_model(config, calls, quota, clock))
+
+    assert [r["model"] for r in calls.requests] == ["gemini-3.6-flash", "gemini-3.8-flash"]
+    # Не «подождать 41 с», а до полуночи по Лос-Анджелесу.
+    assert quota.state("gemini-3.6-flash").exhausted_until is not None
+    assert quota.state("gemini-3.6-flash").exhausted_until - quota._clock() > 3600
+    # Перезапуск воркера: новый клиент и новая квота читают тот же файл.
+    restarted = _quota(tmp_path, clock)
+    second = FakeInteractions([interaction()])
+    _generate(_quota_model(config, second, restarted, clock))
+    assert [r["model"] for r in second.requests] == ["gemini-3.8-flash"]
+
+
+def test_full_minute_limit_sends_request_to_next_model_and_is_measured(
+    config: AiReviewConfig, tmp_path: Path
+) -> None:
+    from app.services.timings import Timings, measuring
+
+    clock = Clock()
+    quota = _quota(tmp_path, clock, rpm=1)
+    assert quota.acquire("gemini-3.6-flash", max_wait=0)  # минута занята другим запросом
+    calls = FakeInteractions([interaction()])
+    timings = Timings(clock=clock.time)
+
+    with measuring(timings):
+        _generate(_quota_model(config, calls, quota, clock))
+
+    assert [r["model"] for r in calls.requests] == ["gemini-3.8-flash"]
+    attempts = timings.as_dict()["gemini_attempts"]
+    assert attempts[0]["model"] == "gemini-3.6-flash" and attempts[0]["result"] == "rpm_full"
+    assert attempts[-1] == {
+        "model": "gemini-3.8-flash",
+        "attempt": 1,
+        "sec": 0.0,
+        "result": "ok",
+        "minute_requests": 1,
+    }
+    assert quota.state("gemini-3.8-flash").requests_today == 1
+
+
+def test_local_daily_counter_stops_requests_at_rpd(config: AiReviewConfig, tmp_path: Path) -> None:
+    clock = Clock()
+    quota = _quota(tmp_path, clock, rpd=1)
+    calls = FakeInteractions([interaction(), interaction()])
+    model = _quota_model(config, calls, quota, clock)
+
+    _generate(model, times=2)
+
+    # Первый ответ исчерпал rpd=1 у основной: второй запрос сразу к запасной.
+    assert [r["model"] for r in calls.requests] == ["gemini-3.6-flash", "gemini-3.8-flash"]

@@ -19,6 +19,7 @@
 
 import datetime as dt
 import logging
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -60,6 +61,7 @@ EMPTY_ANSWER = "Не получилось сформулировать отве�
 INTERRUPTED_NOTE = "\n\n(Ответ прервался: тренер временно недоступен.)"
 INTERNAL_ERROR = "Что-то пошло не так. Попробуй ещё раз"
 BROKEN_ANSWER = "Ответ прервался: тренер временно недоступен. Нажми «Повторить»"
+DEADLINE_ANSWER = "Тренер не успел ответить вовремя. Нажми «Повторить»"
 
 Event = dict[str, Any]
 
@@ -72,6 +74,8 @@ class CoachDeps:
     # forbidden_phrases из ai.yaml и agent.yaml вместе.
     promise_filter: PromiseFilter
     now: Callable[[], dt.datetime]
+    # Часы для жёсткого срока ответа (limits.answer_deadline_sec).
+    monotonic: Callable[[], float] = time.monotonic
 
 
 @dataclass
@@ -169,6 +173,18 @@ def run_answer(
     replaced = False
     rewritten = False
     finished = False
+    started = deps.monotonic()
+
+    def overdue() -> bool:
+        return deps.monotonic() - started >= limits.answer_deadline_sec
+
+    def deadline_error() -> ExternalServiceError:
+        logger.warning(
+            "Тренер не уложился в срок ответа",
+            extra={"run_id": str(run.id), "deadline_sec": limits.answer_deadline_sec},
+        )
+        return ExternalServiceError("Тренер", DEADLINE_ANSWER, retryable=True)
+
     try:
         yield {"type": "start", "run_id": str(run.id)}
         # Какая версия промпта и какая модель отвечает: видно в логе API (и в meta ответа).
@@ -182,6 +198,10 @@ def run_answer(
                 step == limits.max_steps - 1
                 or totals.input_total >= limits.max_input_tokens_per_answer
             )
+            if overdue():
+                if texts:
+                    break  # срок вышел: отдаём то, что модель уже написала
+                raise deadline_error()
             end: TurnEnd | None = None
             live = ""
             live_parts.clear()
@@ -196,6 +216,8 @@ def run_answer(
                     tools=() if last else TOOL_SPECS,
                     max_output_tokens=limits.max_output_tokens,
                 ):
+                    if overdue():
+                        raise deadline_error()
                     if isinstance(event, TextDelta):
                         live += event.text
                         if violated:
@@ -216,7 +238,7 @@ def run_answer(
             except ExternalServiceError as exc:
                 # До первого слова повторы и запасные модели уже были (retry.py). Обрыв
                 # посреди показанного текста — один раз пишем ответ заново целиком.
-                if not live_parts or rewritten:
+                if not live_parts or rewritten or overdue():
                     raise
                 rewritten = True
                 log_provider_error("Обрыв ответа тренера, пишем заново", exc, run.id, step + 1)
@@ -274,7 +296,7 @@ def run_answer(
             final_text = SAFE_FALLBACK
         quality: dict[str, Any] = {}
         bad_steps = answer_format.step_violations(final_text, config.forbidden_step_verbs)
-        if bad_steps and final_text != SAFE_FALLBACK:
+        if bad_steps and final_text != SAFE_FALLBACK and not overdue():
             # Шаг без действия («проверь…»): один раз пишем ответ заново с поправкой.
             yield {"type": "rewriting"}
             release_connection(db)
@@ -305,6 +327,9 @@ def run_answer(
                 "loudness_last": formatted.loudness_moved,
             }
         quality["prompt"] = PROMPT_VERSION
+        if is_lite_model(totals.model):
+            # Облегчённая модель чаще ошибается в числах и формулировках: пометка в ответе.
+            quality["lite_model"] = totals.model
         saved = _save_answer(db, run, setup, links.text, links, ctx.actions, replaced)
         saved.meta = {**(saved.meta or {}), **quality}
         _mark_quality(saved, run, totals, checked)
@@ -321,7 +346,7 @@ def run_answer(
         log_provider_error("Тренер не ответил", exc, run.id, totals.steps + 1)
         _fail(db, run, setup, totals, exc.service, deps)
         finished = True
-        message = BROKEN_ANSWER if shown else exc.message
+        message = BROKEN_ANSWER if shown and exc.message != DEADLINE_ANSWER else exc.message
         yield {"type": "error", "message": message, "retryable": exc.retryable or shown}
     except Exception:
         db.rollback()
@@ -347,6 +372,12 @@ def release_connection(db: Session) -> None:
     """
     if db.in_transaction():
         db.commit()
+
+
+def is_lite_model(model: str | None) -> bool:
+    """Облегчённый вариант модели (gemini-…-flash-lite, claude-haiku-…)."""
+    name = (model or "").lower()
+    return name.endswith("-lite") or "-lite-" in name or "haiku" in name
 
 
 def _mark_quality(

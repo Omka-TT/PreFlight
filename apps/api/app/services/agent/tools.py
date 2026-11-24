@@ -241,10 +241,14 @@ def report_priorities(parsed: ReviewReport) -> list[dict[str, Any]]:
     (по силе влияния на балл). Советы в отчёте есть только у критериев ниже порога
     advice.max_score и у измеренной громкости."""
     weakness = parsed.main_weakness
-    ordered = sorted(
-        parsed.advice,
-        key=lambda item: 0 if weakness is not None and item.criterion == weakness.criterion else 1,
-    )
+
+    def rank(item: Any) -> int:
+        if weakness is not None and item.criterion == weakness.criterion:
+            return 0
+        # Измеренная громкость — последней («ориентир справочный»).
+        return 2 if item.source == "измерено" else 1
+
+    ordered = sorted(parsed.advice, key=rank)
     return [
         {
             "rank": rank,

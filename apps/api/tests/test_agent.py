@@ -6,6 +6,7 @@
 прогон — scripts/coach_eval.py.
 """
 
+import dataclasses
 import datetime as dt
 import json
 import uuid
@@ -759,10 +760,7 @@ def test_greeting_is_written_once_and_not_counted(
     client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
 ) -> None:
     project, _ = _project_with_report(db)
-    model = use_model(
-        Turn(calls=(_call("get_report", project_id=str(project.id)),)),
-        Turn(text="Итог: хук слабый. 1) На 0:01 … [совет:ai-hook]"),
-    )
+    model = use_model(Turn(text="не должно быть вызова"))
 
     first = client.post(
         "/api/v1/agent/greeting", headers=auth_headers(USER_A), json={"project_id": str(project.id)}
@@ -771,11 +769,23 @@ def test_greeting_is_written_once_and_not_counted(
         "/api/v1/agent/greeting", headers=auth_headers(USER_A), json={"project_id": str(project.id)}
     )
 
-    assert _done(_events(first))["message"]["meta"]["kind"] == "greeting"
-    assert _done(_events(second))["message"]["id"] == _done(_events(first))["message"]["id"]
-    assert len(model.systems) == 2
+    message = _done(_events(first))["message"]
+    assert message["meta"]["kind"] == "greeting"
+    assert _done(_events(second))["message"]["id"] == message["id"]
+    # План пишет код по отчёту: модель не вызывается, квота не тратится.
+    assert model.systems == []
+    assert message["content"] == (
+        "Главная слабость — хук. Что исправить по порядку:\n"
+        "1) На 0:01 — покажи результат в первую секунду [совет:ai-hook].\n"
+        "2) Общая громкость −24,6 LUFS ниже типичного уровня — ориентир справочный "
+        "[совет:measured-loudness].\n"
+        "Спроси про любой пункт — разберём подробнее."
+    )
+    assert message["meta"]["advice_ids"] == ["ai-hook", "measured-loudness"]
+    assert message["meta"]["timecodes"] == [1.0]
     run = db.scalars(select(AgentRun)).one()
     assert run.kind == "greeting" and run.counted is False
+    assert run.model == "code" and run.input_tokens == 0
     state = client.get(
         "/api/v1/agent/conversation",
         params={"project_id": str(project.id)},
@@ -1138,3 +1148,45 @@ def test_dev_switch_lifts_daily_coach_limit(
     usage = _done(_events(response))["usage"]
     assert usage["unlimited"] is True
     assert usage["used_today"] == limit + 1
+
+
+def test_answer_of_lite_model_has_note(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    use_model(Turn(text="Добавь призыв в конце."))  # ScriptedModel отвечает как …-flash-lite
+
+    message = _done(_events(_chat(client, auth_headers, message="Что ещё?")))["message"]
+
+    assert message["meta"]["lite_model"] == "gemini-3.5-flash-lite"
+
+
+def test_hard_deadline_stops_answer_without_charge(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    db: Session,
+    use_model: Any,
+    agent_config: AgentConfig,
+) -> None:
+    from app.main import app
+    from app.routers.agent import get_coach_deps
+    from app.services.agent import loop as loop_module
+    from tests.agent_fakes import ScriptedModel, _deps
+
+    ticks = iter([0.0, 0.0, agent_config.limits.answer_deadline_sec + 1])
+    model = ScriptedModel(
+        [Turn(text="Смотрю. ", calls=(_call("get_user_history"),)), Turn(text="не успеет")]
+    )
+    deps = dataclasses.replace(
+        _deps(model, agent_config),
+        monotonic=lambda: next(ticks, agent_config.limits.answer_deadline_sec + 5),
+    )
+    app.dependency_overrides[get_coach_deps] = lambda: deps
+
+    events = _events(_chat(client, auth_headers, message="Что исправить?"))
+
+    error = events[-1]
+    assert error["type"] == "error" and error["retryable"] is True
+    assert error["message"] == loop_module.DEADLINE_ANSWER
+    run = db.scalars(select(AgentRun)).one()
+    assert run.status == "failed" and run.counted is False
+    assert len(model.systems) == 1  # второй шаг не начался

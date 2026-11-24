@@ -29,6 +29,12 @@ describe("разметка ответа тренера", () => {
       actions: [],
       replaced: true,
       status: undefined,
+      liteModel: false,
     });
+  });
+
+  it("отмечает ответ облегчённой модели", () => {
+    expect(readMeta({ lite_model: "gemini-3.5-flash-lite" }).liteModel).toBe(true);
+    expect(readMeta({ lite_model: 1 }).liteModel).toBe(false);
   });
 });

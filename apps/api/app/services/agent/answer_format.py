@@ -43,21 +43,29 @@ class Formatted:
     loudness_moved: bool = False
 
 
-def _items(block: str) -> tuple[str, list[str], list[str]] | None:
-    """Пункты списка в блоке: (текст до списка, пункты без хвостовых пробелов, разделители)."""
+def _items(block: str) -> tuple[str, list[str], list[str], str] | None:
+    """Пункты списка в блоке: (текст до списка, пункты без хвостовых пробелов, разделители,
+    текст после списка). Последний пункт кончается концом своей строки: следующая строка
+    («Спроси про любой пункт…») — уже не пункт."""
     marks = list(_ITEM.finditer(block))
     if len(marks) < 2:
         return None
     prefix = block[: marks[0].start()]
     items: list[str] = []
     separators: list[str] = []
+    suffix = ""
     for index, mark in enumerate(marks):
-        end = marks[index + 1].start() if index + 1 < len(marks) else len(block)
+        if index + 1 < len(marks):
+            end = marks[index + 1].start()
+        else:
+            newline = block.find("\n", mark.end())
+            end = newline if newline != -1 else len(block)
+            suffix = block[end:]
         raw = block[mark.start() : end]
         stripped = raw.rstrip()
         items.append(stripped)
         separators.append(raw[len(stripped) :])
-    return prefix, items, separators
+    return prefix, items, separators, suffix
 
 
 def step_starts(text: str) -> list[str]:
@@ -134,7 +142,7 @@ def format_answer(text: str) -> Formatted:
         if parsed is None:
             out.append(_unit(block, result) if block.strip() else block)
             continue
-        prefix, items, separators = parsed
+        prefix, items, separators, suffix = parsed
         first = _ITEM.match(items[0].lstrip())
         first_number = int(first.group(1)) if first else 1
         loud = [index for index, item in enumerate(items) if _LOUDNESS.search(item)]
@@ -150,6 +158,10 @@ def format_answer(text: str) -> Formatted:
         joined = prefix
         for offset, item in enumerate(rendered):
             joined += item + (separators[offset] if offset < len(rendered) - 1 else "")
-        out.append(joined + separators[-1])
+        tail = ""
+        if suffix.strip():
+            lead = suffix[: len(suffix) - len(suffix.lstrip())]
+            tail = lead + _unit(suffix.strip(), result)
+        out.append(joined + separators[-1] + tail)
     result.text = _tidy("".join(out)).strip()
     return result

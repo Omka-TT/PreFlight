@@ -36,7 +36,13 @@ from app.services.agent.model import (
 )
 from app.services.agent.retry import stream_with_retries
 from app.services.external import ExternalServiceError
-from app.services.gemini_client import _KEY_PATTERN, _to_service_error, server_retry_after
+from app.services.gemini_client import (
+    _KEY_PATTERN,
+    _to_service_error,
+    is_daily_quota,
+    server_retry_after,
+)
+from app.services.model_quota import ModelQuota
 
 logger = logging.getLogger(__name__)
 
@@ -330,8 +336,10 @@ class GeminiCoachModel:
         fallback_models: Sequence[str],
         config: AgentConfig,
         sleep: Callable[[float], None] | None = None,
+        quota: ModelQuota | None = None,
     ) -> None:
         self.client = client
+        self.quota = quota
         self._model = model
         self._models = [model, *[name for name in fallback_models if name != model]]
         self._config = config
@@ -387,4 +395,6 @@ class GeminiCoachModel:
             retry_after=server_retry_after,
             config=self._config.requests,
             sleep=self._sleep or time.sleep,
+            quota=self.quota,
+            daily_quota=is_daily_quota,
         )

@@ -524,6 +524,9 @@ function MessageBubble({
         />
       </div>
       {meta.replaced ? <p className="text-muted-foreground text-xs">{text.replaced}</p> : null}
+      {meta.liteModel ? (
+        <p className="text-muted-foreground text-[11px] leading-snug">{text.liteModel}</p>
+      ) : null}
       {cards.map((card) => (
         <ActionCardView key={card.id} card={card} projectKey={projectKey} />
       ))}

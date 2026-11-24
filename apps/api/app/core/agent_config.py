@@ -24,6 +24,8 @@ class AgentLimits(_Strict):
     message_max_chars: int = Field(ge=100, le=8000)
     transcript_excerpt_max_sec: float = Field(gt=0, le=180)
     history_reports_max: int = Field(ge=1, le=50)
+    # Жёсткий срок одного ответа целиком (все шаги, повторы и переписывание).
+    answer_deadline_sec: float = Field(gt=0, le=600)
 
 
 class ActionsConfig(_Strict):

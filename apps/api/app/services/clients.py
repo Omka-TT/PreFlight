@@ -2,6 +2,7 @@
 
 from app.core.ai_config import AiConfig
 from app.core.config import get_settings
+from app.services.model_quota import get_model_quota
 from app.services.review import ReviewDeps
 
 
@@ -23,5 +24,6 @@ def build_review_deps(ai_config: AiConfig) -> ReviewDeps:
         model=settings.require_model("gemini_model"),
         fallback_models=settings.gemini_fallback_model_list,
         config=ai_config.ai_review,
+        quota=get_model_quota(),
     )
     return ReviewDeps(transcriber=transcriber, whisper_model=whisper_model, video_model=video_model)
