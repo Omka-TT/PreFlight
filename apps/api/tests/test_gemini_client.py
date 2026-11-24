@@ -170,7 +170,8 @@ def test_sdk_client_uses_v1beta_without_internal_retries(config: AiReviewConfig)
     sdk_config = client.interactions.sdk_configuration
     assert sdk_config.globals.api_version == "v1beta"
     assert sdk_config.retry_config.max_retries == 0
-    assert sdk_config.timeout_ms == int(config.request_timeout_sec * 1000)
+    # Общий таймаут HTTP — для Files API; запрос к модели ограничен create(timeout=...).
+    assert sdk_config.timeout_ms == int(config.files_timeout_sec * 1000)
 
 
 def test_real_sdk_sends_request_to_v1beta_once(config: AiReviewConfig) -> None:
@@ -230,17 +231,38 @@ def test_real_sdk_sends_request_to_v1beta_once(config: AiReviewConfig) -> None:
 # ---------- повторы и запасные модели ----------
 
 
-def test_overload_is_retried_with_configured_delays(config: AiReviewConfig) -> None:
+def test_overload_gets_one_quick_retry(config: AiReviewConfig) -> None:
+    assert len(config.retry_delays_sec) == 1
     clock = Clock()
-    calls = FakeInteractions(
-        [SdkError(503, "UNAVAILABLE"), SdkError(429, "RESOURCE_EXHAUSTED"), interaction()]
-    )
+    calls = FakeInteractions([SdkError(503, "UNAVAILABLE"), interaction()])
     model = _model(config, FakeFiles(states=["ACTIVE"]), calls, clock=clock)
 
     _generate(model)
 
-    assert len(calls.requests) == 3
-    assert clock.sleeps == list(config.retry_delays_sec[:2])
+    assert len(calls.requests) == 2
+    assert clock.sleeps == list(config.retry_delays_sec)
+
+
+def test_second_overload_goes_to_next_model_without_long_pauses(
+    config: AiReviewConfig,
+) -> None:
+    clock = Clock()
+    calls = FakeInteractions(
+        [SdkError(503, "UNAVAILABLE"), SdkError(503, "UNAVAILABLE"), interaction()]
+    )
+    model = _model(
+        config, FakeFiles(states=["ACTIVE"]), calls, fallbacks=("gemini-3.6-flash",), clock=clock
+    )
+
+    (reply,) = _generate(model)
+
+    assert [request["model"] for request in calls.requests] == [
+        "gemini-3.8-flash",
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+    ]
+    assert sum(clock.sleeps) <= 5
+    assert reply.model_version == "gemini-3.6-flash"
 
 
 def test_fallback_model_answers_when_primary_is_overloaded(config: AiReviewConfig) -> None:
@@ -290,13 +312,32 @@ def test_bad_request_does_not_switch_models(config: AiReviewConfig) -> None:
     assert error.value.details["message"] == "bad field"
 
 
-def test_timeouts_count_as_overload(config: AiReviewConfig) -> None:
+def test_timeout_goes_straight_to_next_model(config: AiReviewConfig) -> None:
+    """Зависший запрос не повторяется на той же модели: это ещё request_timeout_sec."""
+    clock = Clock()
     calls = FakeInteractions([SdkTimeout("timed out"), interaction()])
-    model = _model(config, FakeFiles(states=["ACTIVE"]), calls)
+    model = _model(
+        config, FakeFiles(states=["ACTIVE"]), calls, fallbacks=("gemini-3.6-flash",), clock=clock
+    )
 
     _generate(model)
 
-    assert len(calls.requests) == 2
+    assert [request["model"] for request in calls.requests] == [
+        "gemini-3.8-flash",
+        "gemini-3.6-flash",
+    ]
+    assert clock.sleeps == []
+    assert calls.requests[0]["timeout"] == config.request_timeout_sec
+
+
+def test_timeout_of_only_model_is_an_overload_error(config: AiReviewConfig) -> None:
+    calls = FakeInteractions([SdkTimeout("timed out")])
+    model = _model(config, FakeFiles(states=["ACTIVE"]), calls)
+
+    with pytest.raises(ExternalServiceError) as error:
+        _generate(model)
+
+    assert error.value.retryable is True
 
 
 def test_model_time_budget_limits_retries(config: AiReviewConfig) -> None:
@@ -500,14 +541,100 @@ def test_daily_quota_switches_to_fallback_without_waiting(config: AiReviewConfig
     assert reply.model_version == "gemini-3.5-flash-lite"
 
 
-def test_short_server_delay_is_respected(config: AiReviewConfig) -> None:
+def test_server_delay_longer_than_quick_retry_switches_model(config: AiReviewConfig) -> None:
     clock = Clock()
     calls = FakeInteractions([SdkError(429, message="Please retry in 20s."), interaction()])
+    model = _model(
+        config, FakeFiles(states=["ACTIVE"]), calls, fallbacks=("gemini-3.6-flash",), clock=clock
+    )
+
+    _generate(model)
+
+    assert clock.sleeps == []
+    assert calls.requests[-1]["model"] == "gemini-3.6-flash"
+
+
+def test_short_server_delay_uses_quick_retry(config: AiReviewConfig) -> None:
+    clock = Clock()
+    calls = FakeInteractions([SdkError(429, message="Please retry in 1s."), interaction()])
     model = _model(config, FakeFiles(states=["ACTIVE"]), calls, clock=clock)
 
     _generate(model)
 
-    assert clock.sleeps == [max(config.retry_delays_sec[0], 20.0)]
+    assert clock.sleeps == [config.retry_delays_sec[0]]
+    assert len(calls.requests) == 2
+
+
+# ---------- память о доступности моделей ----------
+
+
+def test_failed_model_is_skipped_for_cooldown_then_tried_again(config: AiReviewConfig) -> None:
+    clock = Clock()
+    overloaded = [SdkError(503, "UNAVAILABLE")] * (len(config.retry_delays_sec) + 1)
+    calls = FakeInteractions([*overloaded, interaction(), interaction(), interaction()])
+    model = _model(
+        config, FakeFiles(states=["ACTIVE"]), calls, fallbacks=("gemini-3.6-flash",), clock=clock
+    )
+
+    with model.open_video(Path("c.mp4"), "video/mp4", response_schema={}) as session:
+        session.generate(system_instruction="s", prompt="p")  # основная отказала
+        assert "gemini-3.8-flash" in model.unavailable_models()
+        clock.now += 60
+        session.generate(system_instruction="s", prompt="p")  # основная пропускается
+        clock.now += config.unavailable_cooldown_sec + config.sticky_model_sec
+        session.generate(system_instruction="s", prompt="p")  # снова порядок из .env
+
+    used = [request["model"] for request in calls.requests]
+    assert used[len(overloaded) :] == ["gemini-3.6-flash", "gemini-3.6-flash", "gemini-3.8-flash"]
+    assert model.unavailable_models() == {}
+
+
+def test_last_successful_model_goes_first_only_for_a_while(config: AiReviewConfig) -> None:
+    clock = Clock()
+    model = _model(
+        config,
+        FakeFiles(states=["ACTIVE"]),
+        FakeInteractions([]),
+        fallbacks=("gemini-3.6-flash", "gemini-3.5-flash-lite"),
+        clock=clock,
+    )
+    model._last_success = ("gemini-3.5-flash-lite", clock.now)
+
+    assert model.model_order() == ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"]
+    clock.now += config.sticky_model_sec + 1
+    assert model.model_order() == ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+
+
+def test_cooling_models_are_last_resort_with_single_attempt(config: AiReviewConfig) -> None:
+    clock = Clock()
+    calls = FakeInteractions([SdkError(503), interaction()])
+    model = _model(
+        config, FakeFiles(states=["ACTIVE"]), calls, fallbacks=("gemini-3.6-flash",), clock=clock
+    )
+    model._unavailable_until = {"gemini-3.8-flash": 100.0, "gemini-3.6-flash": 50.0}
+
+    (reply,) = _generate(model)
+
+    # Обе «остывают»: сначала та, что освободится раньше, по одной попытке без пауз.
+    assert [request["model"] for request in calls.requests] == [
+        "gemini-3.6-flash",
+        "gemini-3.8-flash",
+    ]
+    assert clock.sleeps == []
+    assert reply.model_version == "gemini-3.8-flash"
+
+
+def test_daily_quota_skips_model_for_longer(config: AiReviewConfig) -> None:
+    clock = Clock()
+    quota = SdkError(429, message="Quota exceeded: 20 requests per day")
+    calls = FakeInteractions([quota, interaction()])
+    model = _model(
+        config, FakeFiles(states=["ACTIVE"]), calls, fallbacks=("gemini-3.6-flash",), clock=clock
+    )
+
+    _generate(model)
+
+    assert model.unavailable_models()["gemini-3.8-flash"] == config.quota_cooldown_sec
 
 
 def test_error_description_has_no_empty_status() -> None:
