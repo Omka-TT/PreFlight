@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, LoaderCircle, RotateCcw, Send, Square } from "lucide-react";
+import { CircleAlert, Lightbulb, LoaderCircle, RotateCcw, Send, Square } from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
@@ -51,7 +51,15 @@ interface LiveAnswer {
   text: string;
   tool: string | null;
   retracting: boolean;
+  rewriting: boolean;
   actions: ActionCard[];
+}
+
+/** Ответ не получен: текст ошибки, запрос для «Повторить» и вопрос, чтобы он не пропал. */
+interface ChatFailure {
+  message: string;
+  retry: ChatRequest | null;
+  question: string | null;
 }
 
 interface CoachChatProps {
@@ -116,7 +124,7 @@ export function CoachChat({
       query.state.data?.greeting === "pending" ? GREETING_POLL_MS : false,
   });
   const [live, setLive] = useState<LiveAnswer | null>(null);
-  const [error, setError] = useState<{ message: string; retry: ChatRequest | null } | null>(null);
+  const [error, setError] = useState<ChatFailure | null>(null);
   const [draft, setDraft] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const greetingStarted = useRef(false);
@@ -150,13 +158,21 @@ export function CoachChat({
     try {
       token = await requireToken();
     } catch (exc) {
-      setError({ message: (exc as Error).message, retry: body });
+      setError({ message: (exc as Error).message, retry: body, question: userText });
       return;
     }
     const controller = new AbortController();
     abortRef.current = controller;
     setError(null);
-    setLive({ kind, userText, text: "", tool: null, retracting: false, actions: [] });
+    setLive({
+      kind,
+      userText,
+      text: "",
+      tool: null,
+      retracting: false,
+      rewriting: false,
+      actions: [],
+    });
     let failure: { message: string; retryable: boolean } | null = null;
     const onEvent = (event: AgentEvent) => {
       if (event.type === "text") {
@@ -171,6 +187,12 @@ export function CoachChat({
         );
       } else if (event.type === "retract") {
         setLive((state) => (state ? { ...state, text: "", retracting: true } : state));
+      } else if (event.type === "rewriting") {
+        setLive((state) => (state ? { ...state, rewriting: true, tool: null } : state));
+      } else if (event.type === "replace") {
+        setLive((state) =>
+          state ? { ...state, text: event.text, rewriting: false, retracting: false } : state,
+        );
       } else if (event.type === "action") {
         setLive((state) =>
           state ? { ...state, actions: [...state.actions, event.action] } : state,
@@ -188,11 +210,16 @@ export function CoachChat({
     setLive(null);
     const finalFailure = failure as { message: string; retryable: boolean } | null;
     if (!result.ok && result.message !== "aborted") {
-      setError({ message: result.message, retry: kind === "chat" ? body : null });
+      setError({
+        message: result.message,
+        retry: kind === "chat" ? body : null,
+        question: userText,
+      });
     } else if (finalFailure) {
       setError({
         message: finalFailure.message,
         retry: finalFailure.retryable && kind === "chat" ? body : null,
+        question: userText,
       });
     }
   }
@@ -289,6 +316,11 @@ export function CoachChat({
         )}
         {error ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            {error.question && error.retry ? (
+              <p className="text-muted-foreground w-full text-xs whitespace-pre-wrap">
+                {formatMessage(text.failedQuestion, { question: error.question })}
+              </p>
+            ) : null}
             <CircleAlert className="text-danger h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="text-danger">{error.message}</span>
             {error.retry ? (
@@ -297,7 +329,7 @@ export function CoachChat({
                 variant="ghost"
                 onClick={() => {
                   const retry = error.retry;
-                  if (retry) send(retry, retry.message ?? "");
+                  if (retry) send(retry, error.question ?? retry.message ?? "");
                 }}
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
@@ -500,8 +532,10 @@ function MessageBubble({
 function LiveBubble({ live }: { live: LiveAnswer }) {
   const status = live.retracting
     ? text.retracting
-    : (live.tool ??
-      (live.text ? null : live.kind === "greeting" ? text.greetingWriting : text.thinking));
+    : live.rewriting
+      ? text.rewriting
+      : (live.tool ??
+        (live.text ? null : live.kind === "greeting" ? text.greetingWriting : text.thinking));
   return (
     <>
       {live.userText ? (
@@ -565,14 +599,22 @@ function RichText({
           <button
             key={index}
             type="button"
-            className="text-primary cursor-pointer underline-offset-2 hover:underline"
+            className="text-primary hover:bg-muted inline-flex cursor-pointer items-center rounded-sm px-0.5 align-[-2px]"
             onClick={() => onAdvice(segment.adviceId)}
+            aria-label={text.adviceLink}
+            title={text.adviceLink}
           >
-            ({text.adviceLink})
+            <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         ) : (
-          <span key={index} className="text-muted-foreground">
-            ({text.adviceLink})
+          <span
+            key={index}
+            className="text-muted-foreground inline-flex items-center px-0.5 align-[-2px]"
+            role="img"
+            aria-label={text.adviceLink}
+            title={text.adviceLink}
+          >
+            <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
         );
       })}

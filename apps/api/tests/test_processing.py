@@ -8,10 +8,11 @@ import uuid
 from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.ai_config import load_ai_config
@@ -170,6 +171,9 @@ def test_review_is_queued_once_even_on_double_click(
     assert first["can_start"] is False
     assert first["project_status"] == "queued"
     assert len(db.scalars(select(Job)).all()) == 1
+    # Оценка оставшегося времени есть, пока задача активна.
+    eta = _job(first)["eta_sec"]
+    assert isinstance(eta, int) and eta > 0
 
 
 def test_other_user_cannot_start_or_see_review(
@@ -239,6 +243,7 @@ def test_worker_builds_report_saves_words_and_charges_minutes(
     job = _job(status)
     assert job["status"] == "succeeded"
     assert job["progress"] == 100
+    assert job["eta_sec"] is None
     assert status["project_status"] == "ready"
     assert status["report_id"] is not None
     assert status["can_start"] is True
@@ -265,6 +270,17 @@ def test_worker_builds_report_saves_words_and_charges_minutes(
     assert counter is not None
     assert counter.minutes_used == billed_minutes(float(video.duration or 0))
     assert counter.minutes_used > 0
+
+    # Время шагов попытки сохраняется в задаче; пользователю в статусе не отдаётся.
+    stored = db.scalars(select(Job)).one()
+    timings = stored.payload["timings"]
+    names = {item["name"] for item in timings["steps"]}
+    assert {"download", "hash", "probe", "analyze", "transcribe", "gemini", "save"} <= names
+    assert {"analyze.frames", "analyze.cuts", "analyze.loudness"} <= names
+    assert timings["attempt"] == 1
+    assert timings["video_sec"] > 0
+    assert timings["gemini_primary_model"] == "fake-model"
+    assert "timings" not in str(job)
 
 
 def test_report_endpoint_hides_internal_costs_and_has_disclaimer(
@@ -475,6 +491,10 @@ def test_service_failure_is_retried_then_reported(
     assert db.scalars(select(Report)).all() == []
     assert db.scalars(select(UsageCounter)).all() == []
     assert _status(client, auth_headers, project_id)["can_start"] is True
+    failed = db.scalars(select(Job)).one()
+    transcribe = [i for i in failed.payload["timings"]["steps"] if i["name"] == "transcribe"]
+    assert transcribe and transcribe[0]["failed"] is True
+    assert failed.payload["timings"]["attempt"] == processing_config.worker.max_attempts
 
 
 def test_invalid_video_fails_without_retry_or_charge(
@@ -762,3 +782,56 @@ def test_worker_holds_no_connection_during_paid_calls(
 
     # Пока идёт долгий вызов Groq, соединение с базой возвращено в пул.
     assert transcriber.seen == [False]
+
+
+def test_database_round_trips_of_a_review_are_few(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """База далеко (около 440 мс на обращение, замер 24.11.2026): каждое обращение на счету.
+
+    Считаются SQL-команды за всю задачу и за сохранение отчёта (BEGIN не виден в SQLite,
+    в PostgreSQL он добавляет по одному обращению на транзакцию).
+    """
+    from app.services import processing as processing_module
+
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    statements: list[str] = []
+    in_save: list[str] = []
+    saving = False
+
+    def count(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        statements.append(statement)
+        if saving:
+            in_save.append(statement)
+
+    original = processing_module._save_new
+
+    def save(*args: Any, **kwargs: Any) -> None:
+        nonlocal saving
+        saving = True
+        try:
+            original(*args, **kwargs)
+        finally:
+            saving = False
+
+    monkeypatch.setattr(processing_module, "_save_new", save)
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        assert _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+
+    # До 24.11.2026: 17 команд при сохранении и 36 за задачу. Сейчас при сохранении одно
+    # чтение и записи; первая проверка автора добавляет SAVEPOINT для подсказки о тарифе.
+    assert len(in_save) <= 12
+    assert sum(statement.startswith("SELECT") for statement in in_save) == 1
+    assert len(statements) <= 28

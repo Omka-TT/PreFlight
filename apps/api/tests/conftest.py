@@ -17,6 +17,7 @@ from app.core.security import get_token_verifier
 from app.db.models import Base
 from app.db.session import get_db, get_db_factory
 from app.main import app
+from app.services import eta as eta_service
 from app.services.storage import StorageError, StorageObjectMissing, StoredObject, get_storage
 from tests.agent_fakes import agent_config, use_model  # noqa: F401 — общие фикстуры тренера
 from tests.jwt_helpers import AUDIENCE, ISSUER, generate_key, make_token
@@ -85,9 +86,11 @@ def _isolated_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("CONFIG_DIR", str(REPO_CONFIG_DIR))
     get_settings.cache_clear()
     get_plans.cache_clear()
+    eta_service.reset_cache()
     yield
     get_settings.cache_clear()
     get_plans.cache_clear()
+    eta_service.reset_cache()
 
 
 @pytest.fixture(scope="session")

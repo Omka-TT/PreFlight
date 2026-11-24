@@ -5,9 +5,12 @@
 «по оценке ИИ».
 """
 
+import contextvars
 import importlib
 import logging
 import math
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from types import ModuleType
 
@@ -35,6 +38,7 @@ from app.services.ffmpeg_tools import (
     run_tool,
     tool_version,
 )
+from app.services.timings import step as timed
 
 logger = logging.getLogger(__name__)
 
@@ -272,12 +276,26 @@ def measure_hook_loudness(source: Path, hook_seconds: float, config: PipelineCon
     return parse_loudnorm(output.stderr)
 
 
-def detect_cuts(source: Path, probe: VideoProbe, config: PipelineConfig) -> CutMetrics:
-    """Склейки по PySceneDetect. Склейка — начало каждого плана, кроме первого."""
+def detect_cuts(
+    source: Path, probe: VideoProbe, config: PipelineConfig, *, workdir: Path | None = None
+) -> CutMetrics:
+    """Склейки по PySceneDetect. Склейка — начало каждого плана, кроме первого.
+
+    Если задан metrics.cuts_proxy_width и есть workdir, детектор читает уменьшенную копию
+    той же частоты кадров (ffmpeg декодирует исходник в несколько потоков быстрее, чем
+    OpenCV в одном). Порог тот же; сверка с полным размером — в CLAUDE.md.
+    """
     scenedetect = _optional_module("scenedetect")
+    target = source
+    width = config.metrics.cuts_proxy_width
+    if width and workdir is not None and probe.width > width:
+        target = workdir / "cuts_proxy.mp4"
+        with timed("analyze.cuts_proxy"):
+            make_cuts_proxy(source, target, width, probe, config)
     try:
         detector = scenedetect.ContentDetector(threshold=config.metrics.scene_threshold)
-        scenes = scenedetect.detect(str(source), detector)
+        with timed("analyze.cuts_detect"):
+            scenes = scenedetect.detect(str(target), detector)
     except Exception as exc:  # библиотека бросает разные исключения в зависимости от бэкенда
         raise PipelineError(f"Не удалось определить склейки: {exc}") from exc
 
@@ -292,6 +310,32 @@ def detect_cuts(source: Path, probe: VideoProbe, config: PipelineConfig) -> CutM
         cut_times_sec=cut_times,
         cuts_per_second=round(len(cut_times) / probe.duration_sec, 4),
         avg_shot_length_sec=round(probe.duration_sec / shot_count, 3),
+    )
+
+
+def make_cuts_proxy(
+    source: Path, target: Path, width: int, probe: VideoProbe, config: PipelineConfig
+) -> None:
+    """Копия без звука шириной width, все кадры исходника, почти без потерь (crf 18)."""
+    run_tool(
+        [
+            *_base_args(),
+            "-loglevel",
+            "error",
+            "-i",
+            str(source),
+            "-an",
+            "-vf",
+            f"scale={width}:-2",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "18",
+            str(target),
+        ],
+        timeout_sec=config.timeouts.for_duration(probe.duration_sec),
     )
 
 
@@ -351,57 +395,104 @@ def measure_motion(hook_clip: Path, config: PipelineConfig) -> float | None:
     return round(sum(differences) / len(differences), 4)
 
 
+AudioReady = Callable[[Path], None]
+
+
 def analyze_video(
     source: Path,
     mode: PipelineMode,
     workdir: Path,
     config: PipelineConfig | None = None,
+    *,
+    probe: VideoProbe | None = None,
+    parallel: bool = False,
+    on_audio_ready: AudioReady | None = None,
 ) -> VideoAnalysis:
     """Полный проход по файлу.
 
     Материалы (фрагмент хука, кадры, аудио) складываются в workdir; каталог создаёт
     и удаляет вызывающий код. Для режима нарезки считаются только сведения о файле,
     аудио и тишина: кадры, хук и склейки нужны каждому клипу отдельно (этап 8).
+
+    Шаги независимы друг от друга (каждый читает исходник сам), поэтому при parallel=True
+    они идут в отдельных потоках: ffmpeg и OpenCV работают вне GIL. Результат тот же, что
+    и при последовательном проходе. on_audio_ready вызывается сразу после извлечения
+    аудио (из потока шага), чтобы распознавание речи началось, не дожидаясь остального.
+    probe — уже прочитанные сведения о файле, чтобы не запускать ffprobe ещё раз.
     """
     config = config or get_pipeline_config()
-    probe = probe_video(source, config)
+    if probe is None:
+        with timed("analyze.probe"):
+            probe = probe_video(source, config)
     validate_probe(probe, mode, config)
     workdir.mkdir(parents=True, exist_ok=True)
+    known = probe
 
     artifacts = AnalysisArtifacts()
     metrics = VideoMetrics()
     versions = {"ffmpeg": tool_version()}
+    hook_seconds = min(config.extraction.hook_seconds, known.duration_sec)
+    audio_path = workdir / "audio.wav"
+    hook_path = workdir / "hook.mp4"
+    frames_dir = workdir / "frames"
 
-    if probe.has_audio:
-        audio_path = workdir / "audio.wav"
-        extract_audio(source, audio_path, probe, config)
+    def audio() -> None:
+        with timed("analyze.audio_extract"):
+            extract_audio(source, audio_path, known, config)
         artifacts.audio_path = audio_path
-        metrics.audio = measure_audio(source, probe, config)
+        if on_audio_ready is not None:
+            on_audio_ready(audio_path)
+
+    def loudness() -> None:
+        with timed("analyze.loudness"):
+            metrics.audio = measure_audio(source, known, config)
+
+    def hook() -> float | None:
+        with timed("analyze.hook_clip"):
+            extract_hook_clip(source, hook_path, known, config)
+        artifacts.hook_clip_path = hook_path
+        with timed("analyze.motion"):
+            return measure_motion(hook_path, config)
+
+    def frames() -> None:
+        frames_dir.mkdir(exist_ok=True)
+        with timed("analyze.frames"):
+            artifacts.frames = extract_frames(source, frames_dir, known, config)
+
+    def cuts() -> None:
+        with timed("analyze.cuts"):
+            metrics.cuts = detect_cuts(source, known, config, workdir=workdir)
+
+    def hook_loudness() -> float | None:
+        with timed("analyze.hook_loudness"):
+            return measure_hook_loudness(source, hook_seconds, config).integrated_lufs
+
+    tasks: dict[str, Callable[[], object]] = {}
+    if known.has_audio:
+        tasks["audio"] = audio
+        tasks["loudness"] = loudness
+    if mode == "review":
+        # Самые долгие шаги первыми: в последовательном режиме порядок не важен.
+        tasks["cuts"] = cuts
+        tasks["hook"] = hook
+        tasks["frames"] = frames
+        if known.has_audio:
+            tasks["hook_loudness"] = hook_loudness
+    results = _run_tasks(tasks, parallel=parallel)
 
     if mode == "review":
-        hook_seconds = min(config.extraction.hook_seconds, probe.duration_sec)
-        hook_path = workdir / "hook.mp4"
-        extract_hook_clip(source, hook_path, probe, config)
-        artifacts.hook_clip_path = hook_path
-
-        frames_dir = workdir / "frames"
-        frames_dir.mkdir(exist_ok=True)
-        artifacts.frames = extract_frames(source, frames_dir, probe, config)
-
-        metrics.cuts = detect_cuts(source, probe, config)
-        hook_loudness = (
-            measure_hook_loudness(source, hook_seconds, config).integrated_lufs
-            if probe.has_audio
-            else None
-        )
+        assert metrics.cuts is not None
+        lufs = results.get("hook_loudness")
+        hook_lufs = lufs if isinstance(lufs, int | float) else None
+        motion = results.get("hook")
         overall = metrics.audio.integrated_lufs if metrics.audio else None
         metrics.hook = HookMetrics(
             duration_sec=round(hook_seconds, 3),
-            motion_score=measure_motion(hook_path, config),
-            loudness_lufs=hook_loudness,
+            motion_score=motion if isinstance(motion, int | float) else None,
+            loudness_lufs=hook_lufs,
             loudness_delta_lu=(
-                round(hook_loudness - overall, 2)
-                if hook_loudness is not None and overall is not None
+                round(hook_lufs - overall, 2)
+                if hook_lufs is not None and overall is not None
                 else None
             ),
             cut_count=sum(1 for time in metrics.cuts.cut_times_sec if time < hook_seconds),
@@ -411,11 +502,29 @@ def analyze_video(
 
     return VideoAnalysis(
         mode=mode,
-        probe=probe,
+        probe=known,
         artifacts=artifacts,
         metrics=metrics,
         tool_versions=versions,
     )
+
+
+def _run_tasks(tasks: dict[str, Callable[[], object]], *, parallel: bool) -> dict[str, object]:
+    """Выполняет шаги по очереди или в потоках. Ошибка шага пробрасывается после того,
+    как закончатся остальные (запущенный ffmpeg не прервать), — временный каталог
+    вызывающего кода удаляется уже без работающих процессов."""
+    if not parallel or len(tasks) < 2:
+        return {name: task() for name, task in tasks.items()}
+    results: dict[str, object] = {}
+    with ThreadPoolExecutor(max_workers=len(tasks), thread_name_prefix="analyze") as pool:
+        # Замер времени (contextvars) передаётся в каждый поток.
+        futures = {
+            name: pool.submit(contextvars.copy_context().run, task) for name, task in tasks.items()
+        }
+        wait(futures.values())
+    for name, future in futures.items():
+        results[name] = future.result()
+    return results
 
 
 def _package_version(name: str) -> str:

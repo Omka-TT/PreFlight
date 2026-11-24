@@ -11,13 +11,14 @@ from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.errors import ServiceError
 from app.core.plans import PlansConfig, get_plans
-from app.core.processing_config import WorkerConfig
+from app.core.processing_config import WorkerConfig, get_processing_config
 from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
 from app.db.models import ACTIVE_JOB_STATUSES, Job, Project, Report, Video
@@ -28,6 +29,7 @@ from app.schemas.processing import (
     ProjectStatusOut,
     RecheckEstimate,
 )
+from app.services import eta as eta_service
 from app.services import projects as projects_service
 from app.services.profiles import (
     billed_minutes,
@@ -214,13 +216,46 @@ def claim_next(db: Session, *, now: Clock = utc_now) -> Job | None:
     return job
 
 
+def _engine_of(db: Session) -> Engine:
+    bind = db.get_bind()
+    return bind if isinstance(bind, Engine) else bind.engine
+
+
 def mark_step(db: Session, job_id: uuid.UUID, step: JobStep, *, now: Clock = utc_now) -> None:
-    db.execute(
+    """Шаг для экрана обработки — одним обращением к базе.
+
+    Если у сессии нет открытой транзакции, UPDATE идёт в режиме autocommit, без BEGIN и
+    COMMIT: база далеко (около 440 мс на обращение, замер 24.11.2026), и обычная
+    транзакция стоила бы трёх обращений вместо одного.
+    """
+    statement = (
         update(Job)
         .where(Job.id == job_id, Job.status == "running")
         .values(step=step, progress=STEP_PROGRESS[step], heartbeat_at=now())
     )
-    db.commit()
+    if db.in_transaction():
+        db.execute(statement)
+        db.commit()
+        return
+    with _engine_of(db).connect() as connection:
+        connection.execution_options(isolation_level="AUTOCOMMIT").execute(statement)
+
+
+def save_payload_value(db: Session, job_id: uuid.UUID, key: str, value: Any) -> None:
+    """Одно поле payload задачи одним обращением (autocommit), не трогая сессию."""
+    job = db.get(Job, job_id)
+    if job is None:
+        return
+    payload = {**(job.payload or {}), key: value}
+    statement = update(Job).where(Job.id == job_id).values(payload=payload)
+    if db.in_transaction():
+        db.execute(statement)
+        db.commit()
+    else:
+        with _engine_of(db).connect() as connection:
+            connection.execution_options(isolation_level="AUTOCOMMIT").execute(statement)
+    # Значение уже в базе: в сессии оно не помечается изменённым (без второго UPDATE).
+    set_committed_value(job, "payload", payload)
 
 
 def heartbeat(db: Session, job_id: uuid.UUID, *, now: Clock = utc_now) -> None:
@@ -301,9 +336,10 @@ def _known_step(value: str) -> JobStep:
     return "queued"
 
 
-def job_out(job: Job) -> JobOut:
+def job_out(job: Job, *, eta_sec: int | None = None) -> JobOut:
     payload = job.payload or {}
     return JobOut(
+        eta_sec=eta_sec,
         id=job.id,
         status=_known_status(job.status),
         step=_known_step(job.step),
@@ -342,6 +378,23 @@ def recheck_estimate(
     )
 
 
+def _eta(db: Session, job: Job, video: Video | None, now: Clock) -> int | None:
+    if job.status not in ACTIVE_JOB_STATUSES:
+        return None
+    config = get_processing_config().eta
+    measured = (job.payload or {}).get("video_sec")
+    if isinstance(measured, int | float):
+        video_sec: float | None = float(measured)
+    elif video is not None and video.duration is not None:
+        video_sec = float(video.duration)
+    else:
+        video_sec = None
+    total = eta_service.estimate_total_sec(
+        video_sec, eta_service.recent_samples(db, config), config
+    )
+    return eta_service.remaining_sec(job, total, now(), _aware(job.started_at))
+
+
 def project_status(
     db: Session,
     user_id: uuid.UUID,
@@ -363,7 +416,7 @@ def project_status(
     return ProjectStatusOut(
         project_id=project.id,
         project_status=project.status,
-        job=job_out(job) if job is not None else None,
+        job=job_out(job, eta_sec=_eta(db, job, video, now)) if job is not None else None,
         report_id=report.id if report is not None else None,
         can_start=(
             project.mode == "review" and source_available and not job_is_active and not blocked

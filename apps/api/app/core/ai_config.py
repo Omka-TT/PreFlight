@@ -31,10 +31,14 @@ class AiReviewConfig(_Strict):
     max_output_tokens: int = Field(ge=256)
     max_attempts: int = Field(ge=1, le=5)
     request_timeout_sec: float = Field(gt=0)
+    files_timeout_sec: float = Field(gt=0)
     file_ready_timeout_sec: float = Field(gt=0)
     retry_delays_sec: tuple[float, ...] = Field(max_length=10)
     model_time_budget_sec: float = Field(gt=0)
     total_time_budget_sec: float = Field(gt=0)
+    unavailable_cooldown_sec: float = Field(ge=0)
+    quota_cooldown_sec: float = Field(ge=0)
+    sticky_model_sec: float = Field(ge=0)
     backoff_sec: float = Field(ge=0)
 
 

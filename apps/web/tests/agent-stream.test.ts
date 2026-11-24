@@ -38,6 +38,20 @@ describe("поток ответа тренера", () => {
     expect(events).toEqual([{ type: "retract" }]);
   });
 
+  it("принимает переписывание ответа после обрыва и замену текста", async () => {
+    const events: AgentEvent[] = [];
+    await readNdjson(
+      streamOf([
+        '{"type":"text","delta":"в кадре полностью отсут"}\n',
+        '{"type":"rewriting"}\n',
+        '{"type":"replace","text":"Полный ответ."}\n',
+      ]),
+      (event) => events.push(event),
+    );
+    expect(events.map((event) => event.type)).toEqual(["text", "rewriting", "replace"]);
+    expect(events[2]).toEqual({ type: "replace", text: "Полный ответ." });
+  });
+
   it("отправляет токен в заголовке и отдаёт текст ошибки лимита", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ detail: "Сообщения тренеру на сегодня закончились" }), {

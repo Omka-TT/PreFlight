@@ -59,6 +59,8 @@ class MetricsConfig(_Strict):
     true_peak_limit_dbtp: float = Field(le=0)
     motion_sample_fps: float = Field(gt=0)
     motion_frame_width_px: int = Field(ge=16)
+    # Ширина уменьшенной копии для поиска склеек; 0 — искать по исходнику.
+    cuts_proxy_width: int = Field(ge=0)
 
 
 class TimeoutsConfig(_Strict):

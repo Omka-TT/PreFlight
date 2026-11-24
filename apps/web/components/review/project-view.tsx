@@ -296,6 +296,9 @@ function ProcessingPanel({ job }: { job: Job }) {
       {job.status === "queued" ? (
         <p className="text-muted-foreground mt-2 text-sm">{text.processing.queued}</p>
       ) : null}
+      {job.eta_sec !== null && job.eta_sec !== undefined ? (
+        <p className="text-muted-foreground mt-2 text-sm tabular-nums">{etaText(job.eta_sec)}</p>
+      ) : null}
 
       <div
         role="progressbar"
@@ -343,6 +346,25 @@ function ProcessingPanel({ job }: { job: Job }) {
       <p className="text-muted-foreground mt-5 text-xs">{text.processing.leaveNote}</p>
     </section>
   );
+}
+
+/**
+ * Оценка по замерам прошлых проверок, округлённо: до 45 с — секунды шагом 10,
+ * до полутора минут — «около минуты», дальше — целые минуты.
+ */
+export function etaText(seconds: number): string {
+  if (seconds <= 0) {
+    return text.processing.etaAlmost;
+  }
+  if (seconds <= 45) {
+    return formatMessage(text.processing.etaSeconds, {
+      seconds: Math.max(10, Math.round(seconds / 10) * 10),
+    });
+  }
+  if (seconds < 90) {
+    return text.processing.etaMinute;
+  }
+  return formatMessage(text.processing.etaMinutes, { minutes: Math.round(seconds / 60) });
 }
 
 function FailedPanel({ job }: { job: Job }) {

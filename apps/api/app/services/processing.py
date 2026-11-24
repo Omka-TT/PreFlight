@@ -16,6 +16,7 @@ from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session
 
 from app.core.ai_config import AiConfig
@@ -23,7 +24,16 @@ from app.core.pipeline_config import PipelineConfig
 from app.core.plans import PlansConfig
 from app.core.processing_config import ProcessingConfig
 from app.core.scoring_config import ScoringConfig
-from app.db.models import Job, Project, Report, Transcript, Video
+from app.db.models import (
+    Job,
+    Profile,
+    Project,
+    Report,
+    Transcript,
+    UsageCounter,
+    UsageEvent,
+    Video,
+)
 from app.schemas.processing import JobStep
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
@@ -32,7 +42,6 @@ from app.services.external import ExternalServiceError
 from app.services.ffmpeg_tools import PipelineError
 from app.services.profiles import (
     billed_minutes,
-    charge_minutes,
     current_period,
     get_minutes_used,
     minutes_limit,
@@ -40,6 +49,9 @@ from app.services.profiles import (
 from app.services.review import ReviewDeps, ReviewRun, run_review_full
 from app.services.review_cache import find_cached_report
 from app.services.storage import Storage, StorageError, StorageObjectMissing
+from app.services.timings import Timings, measuring
+from app.services.timings import current as current_timings
+from app.services.timings import step as timed
 from app.services.video_pipeline import VideoValidationError, probe_video
 
 logger = logging.getLogger(__name__)
@@ -94,9 +106,13 @@ def process_job(db: Session, job: Job, deps: ProcessingDeps) -> None:
     """Выполняет взятую задачу до конца: успех, ошибка или возврат в очередь.
 
     KeyboardInterrupt (остановка воркера) возвращает задачу в очередь и пробрасывается.
+    Время шагов этой попытки сохраняется в job.payload["timings"] при любом исходе.
     """
+    timings = Timings()
+    timings.meta["attempt"] = job.attempt
     try:
-        _process(db, job, deps)
+        with measuring(timings):
+            _process(db, job, deps)
     except KeyboardInterrupt:
         db.rollback()
         jobs_service.requeue(db, job, now=deps.now)
@@ -125,6 +141,18 @@ def process_job(db: Session, job: Job, deps: ProcessingDeps) -> None:
         # Трассировка без содержимого видео и речи: в исключениях их нет.
         logger.exception("Непредвиденный сбой задачи", extra={"job_id": str(job.id)})
         jobs_service.fail_job(db, job, INTERNAL_ERROR_MESSAGE, retryable=True, now=deps.now)
+    _save_timings(db, job, timings)
+
+
+def _save_timings(db: Session, job: Job, timings: Timings) -> None:
+    """Отдельная короткая транзакция: сбой записи замера не портит итог задачи."""
+    try:
+        if db.in_transaction():
+            db.commit()
+        jobs_service.save_payload_value(db, job.id, "timings", timings.as_dict())
+    except Exception:
+        db.rollback()
+        logger.warning("Не удалось сохранить замер времени", extra={"job_id": str(job.id)})
 
 
 def _retry_or_fail(db: Session, job: Job, deps: ProcessingDeps, message: str) -> None:
@@ -164,28 +192,45 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
         # Скачивание может идти минуту: соединение на это время не держим.
         db.commit()
         try:
-            deps.storage.download_to(
-                video.storage_path, source, deps.processing_config.download.max_bytes
-            )
+            with timed("download"):
+                deps.storage.download_to(
+                    video.storage_path, source, deps.processing_config.download.max_bytes
+                )
         except StorageObjectMissing:
             raise
         except StorageError as exc:
             raise _Retry(SERVICE_DOWN_MESSAGE) from exc
 
-        sha = sha256_of(source)
+        with timed("hash"):
+            sha = sha256_of(source)
+        # Хеш, поиск в кеше, проба, проверка минут и шаг «probe» — одна транзакция:
+        # каждое обращение к базе стоит около 0,4 с (замер 24.11.2026).
         video.content_sha256 = sha
-        db.commit()
 
-        cached = find_cached_report(db, job.user_id, sha, language, deps.scoring_config.version)
+        with timed("cache_lookup"):
+            cached = find_cached_report(db, job.user_id, sha, language, deps.scoring_config.version)
         if cached is not None:
-            _save_from_cache(db, job, video, project, cached, deps)
+            timings = current_timings()
+            if timings is not None:
+                timings.meta["from_cache"] = True
+            with timed("save"):
+                _save_from_cache(db, job, video, project, cached, deps)
             return
 
-        _mark(db, job, "probe", deps)
-        probe = probe_video(source, deps.pipeline_config)
+        with timed("probe"):
+            probe = probe_video(source, deps.pipeline_config)
+        timings = current_timings()
+        if timings is not None:
+            timings.meta["video_sec"] = round(probe.duration_sec, 3)
         _check_minutes_left(db, job, probe.duration_sec, deps)
+        job.step = "probe"
+        job.progress = jobs_service.STEP_PROGRESS["probe"]
+        job.heartbeat_at = deps.now()
+        # Длина ролика для оценки оставшегося времени на экране обработки.
+        job.payload = {**(job.payload or {}), "video_sec": round(probe.duration_sec, 3)}
         # До долгих вызовов Groq и Gemini транзакция закрыта: соединение не занято.
         db.commit()
+        marked: list[JobStep] = ["probe"]
 
         try:
             run = run_review_full(
@@ -196,7 +241,7 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
                 ai_config=deps.ai_config,
                 scoring_config=deps.scoring_config,
                 language=language,
-                on_step=lambda step: _mark(db, job, step, deps),
+                on_step=lambda step: _mark(db, job, step, deps, marked),
             )
         except ExternalServiceError as exc:
             logger.warning(
@@ -207,10 +252,24 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
                 raise _Retry(SERVICE_DOWN_MESSAGE) from exc
             jobs_service.fail_job(db, job, exc.message, retryable=True, now=deps.now)
             return
-        _save_new(db, job, video, project, run, sha, language, deps)
+        timings = current_timings()
+        if timings is not None:
+            timings.meta["gemini_model"] = run.report.model_versions.get("gemini_model")
+            timings.meta["gemini_primary_model"] = run.report.model_versions.get(
+                "gemini_primary_model"
+            )
+        with timed("save"):
+            _save_new(db, job, video, project, run, sha, language, deps)
 
 
-def _mark(db: Session, job: Job, step: JobStep, deps: ProcessingDeps) -> None:
+def _mark(
+    db: Session, job: Job, step: JobStep, deps: ProcessingDeps, marked: list[JobStep]
+) -> None:
+    """Шаг на экране обработки. Повтор того же шага и мгновенный «report» (сразу за ним
+    идёт сохранение) не пишутся: каждое обращение к базе — около 0,4 с."""
+    if step == "report" or (marked and marked[-1] == step):
+        return
+    marked.append(step)
     jobs_service.mark_step(db, job.id, step, now=deps.now)
 
 
@@ -268,6 +327,9 @@ def _save_new(
 ) -> None:
     report = run.report
     usage = report.usage
+    period = current_period(deps.now().date())
+    minutes = billed_minutes(run.duration_sec)
+    state = _save_state(db, job.user_id, video.id, period)
     db.add(
         Report(
             video_id=video.id,
@@ -285,15 +347,29 @@ def _save_new(
             created_at=deps.now(),
         )
     )
-    _save_transcript(db, job.user_id, video.id, run)
-    minutes = billed_minutes(run.duration_sec)
-    charge_minutes(db, job.user_id, minutes, current_period(deps.now().date()))
+    _save_transcript(db, job.user_id, video.id, run, exists=state.transcript_exists)
+    if state.counter_exists:
+        # Атомарное прибавление: без чтения строки счётчика с блокировкой.
+        db.execute(
+            update(UsageCounter)
+            .where(UsageCounter.user_id == job.user_id, UsageCounter.period == period)
+            .values(minutes_used=UsageCounter.minutes_used + minutes)
+        )
+    else:
+        db.add(UsageCounter(user_id=job.user_id, period=period, minutes_used=minutes))
     _finish(db, job, video, project, run.duration_sec, deps)
-    first_review = not usage_service.has_event(db, job.user_id, "review")
+    # Задача сохраняется одной транзакцией: события этой задачи ещё нет, дубль исключён.
     usage_service.record_usage(
-        db, job.user_id, "review", billed=True, project_id=project.id, job_id=job.id
+        db,
+        job.user_id,
+        "review",
+        billed=True,
+        project_id=project.id,
+        job_id=job.id,
+        plan=state.plan,
+        guard_duplicate=False,
     )
-    if first_review:
+    if not state.has_review:
         # Момент ценности: первый полный отчёт (подсказка о тарифе — этап 11).
         usage_service.record_upsell(db, job.user_id, "first_report")
     job.payload = {
@@ -314,15 +390,51 @@ def _save_new(
     )
 
 
-def _save_transcript(db: Session, user_id: uuid.UUID, video_id: uuid.UUID, run: ReviewRun) -> None:
+@dataclass(frozen=True)
+class _SaveState:
+    transcript_exists: bool
+    counter_exists: bool
+    has_review: bool
+    plan: str
+
+
+def _save_state(
+    db: Session, user_id: uuid.UUID, video_id: uuid.UUID, period: dt.date
+) -> _SaveState:
+    """Всё, что нужно прочитать перед сохранением отчёта, — одним запросом."""
+    row = db.execute(
+        select(
+            exists().where(Transcript.video_id == video_id, Transcript.user_id == user_id),
+            exists().where(UsageCounter.user_id == user_id, UsageCounter.period == period),
+            exists().where(UsageEvent.user_id == user_id, UsageEvent.kind == "review"),
+            select(Profile.plan).where(Profile.id == user_id).scalar_subquery(),
+        )
+    ).one()
+    return _SaveState(
+        transcript_exists=bool(row[0]),
+        counter_exists=bool(row[1]),
+        has_review=bool(row[2]),
+        plan=row[3] or "free",
+    )
+
+
+def _save_transcript(
+    db: Session,
+    user_id: uuid.UUID,
+    video_id: uuid.UUID,
+    run: ReviewRun,
+    *,
+    exists: bool | None = None,
+) -> None:
     if run.transcript is None:
         return
     words: list[dict[str, Any]] = [word.model_dump() for word in run.transcript.words]
-    existing = db.get(Transcript, video_id)
-    if existing is not None and existing.user_id == user_id:
-        existing.language = run.transcript.language
-        existing.words = words
-        return
+    if exists is None or exists:
+        existing = db.get(Transcript, video_id)
+        if existing is not None and existing.user_id == user_id:
+            existing.language = run.transcript.language
+            existing.words = words
+            return
     db.add(
         Transcript(
             video_id=video_id, user_id=user_id, language=run.transcript.language, words=words

@@ -96,6 +96,27 @@ def load_history(
     return history
 
 
+def already_advised(
+    db: Session, user_id: uuid.UUID, project_id: uuid.UUID | None, limit: int
+) -> list[str]:
+    """Советы отчёта, на которые тренер уже ссылался в этом диалоге (по порядку).
+
+    После «Новый диалог» сообщения удаляются — список начинается заново.
+    """
+    rows = db.scalars(
+        select(ChatMessage)
+        .where(*_conversation_filter(user_id, project_id), ChatMessage.role == "assistant")
+        .order_by(ChatMessage.created_at.desc())
+        .limit(limit)
+    ).all()
+    advised: list[str] = []
+    for row in reversed(rows):
+        for advice_id in (row.meta or {}).get("advice_ids") or []:
+            if isinstance(advice_id, str) and advice_id not in advised:
+                advised.append(advice_id)
+    return advised
+
+
 def user_notes(db: Session, user_id: uuid.UUID) -> dict[str, str]:
     rows = db.scalars(select(UserNote).where(UserNote.user_id == user_id)).all()
     return {row.key: clean_text(row.value, 500) for row in rows}
@@ -107,6 +128,12 @@ def _system(db: Session, user: AuthenticatedUser, context: ProjectContext, deps:
         project_title=clean_text(context.project.title, 200) if context.project else None,
         notes=user_notes(db, user.id),
         today=deps.now().date().isoformat(),
+        advised=already_advised(
+            db,
+            user.id,
+            context.project.id if context.project else None,
+            deps.config.limits.history_messages,
+        ),
     )
 
 

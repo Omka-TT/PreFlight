@@ -32,11 +32,21 @@ class DownloadConfig(_Strict):
     max_bytes: int = Field(gt=0)
 
 
+class EtaConfig(_Strict):
+    base_sec: float = Field(ge=0)
+    per_video_sec: float = Field(ge=0)
+    default_video_sec: float = Field(gt=0)
+    samples: int = Field(ge=1, le=200)
+    min_samples: int = Field(ge=1)
+    cache_sec: float = Field(ge=0)
+
+
 class ProcessingConfig(_Strict):
     worker: WorkerConfig
     retention: RetentionConfig
     playback: PlaybackConfig
     download: DownloadConfig
+    eta: EtaConfig
 
 
 def load_processing_config(config_dir: Path) -> ProcessingConfig:

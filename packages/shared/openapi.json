@@ -847,6 +847,17 @@
             ],
             "title": "Error"
           },
+          "eta_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Sec"
+          },
           "finished_at": {
             "anyOf": [
               {

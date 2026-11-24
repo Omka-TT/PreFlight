@@ -36,6 +36,10 @@ export type AgentEvent =
   | { type: "tool"; name: string; label: string; status: "start" | "done" }
   | { type: "action"; action: ActionCard }
   | { type: "retract" }
+  // Поток оборвался посреди ответа: тренер пишет его заново, показанный текст остаётся.
+  | { type: "rewriting" }
+  // Весь показанный текст заменяется новым вариантом.
+  | { type: "replace"; text: string }
   | { type: "pending" }
   | { type: "done"; message: ChatMessage; usage: UsageToday }
   | { type: "error"; message: string; retryable: boolean };
@@ -46,6 +50,8 @@ const KNOWN_TYPES = new Set([
   "tool",
   "action",
   "retract",
+  "rewriting",
+  "replace",
   "pending",
   "done",
   "error",

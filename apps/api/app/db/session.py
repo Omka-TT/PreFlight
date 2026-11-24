@@ -8,11 +8,13 @@ Supabase Session pooler (15 на Free) должен вмещать все про
 """
 
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from typing import Annotated, Any, Literal
 
 from fastapi import Depends
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
+from sqlalchemy.exc import DisconnectionError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
@@ -33,7 +35,8 @@ def engine_options(settings: Settings, role: DbRole) -> dict[str, Any]:
     else:
         pool_size, max_overflow = settings.db_pool_size, settings.db_max_overflow
     return {
-        "pool_pre_ping": True,
+        # Проверка соединения перед выдачей — своя, ленивая (install_lazy_ping).
+        "pool_pre_ping": False,
         "pool_size": pool_size,
         "max_overflow": max_overflow,
         "pool_timeout": settings.db_pool_timeout_sec,
@@ -56,8 +59,37 @@ def get_engine(role: DbRole = "api") -> Engine:
             engine = create_engine(
                 settings.sqlalchemy_database_url, **engine_options(settings, role)
             )
+            install_lazy_ping(engine, settings.db_ping_idle_sec)
             _engines[role] = engine
         return engine
+
+
+def install_lazy_ping(
+    engine: Engine, idle_sec: float, clock: Callable[[], float] = time.monotonic
+) -> None:
+    """Проверка соединения (SELECT 1) только после простоя дольше idle_sec.
+
+    Обычный pool_pre_ping тратит обращение к базе при каждой выдаче соединения, а их за
+    одну проверку ролика десятки (каждый коммит возвращает соединение в пул). Соединение,
+    которое использовалось только что, живо; долго простоявшее проверяется, как раньше,
+    и при обрыве заменяется новым (DisconnectionError — пул сам переподключается).
+    """
+
+    @event.listens_for(engine, "checkin")
+    def _checked_in(_dbapi_connection: Any, record: Any) -> None:
+        record.info["checked_in_at"] = clock()
+
+    @event.listens_for(engine, "checkout")
+    def _checked_out(dbapi_connection: Any, record: Any, _proxy: Any) -> None:
+        returned = record.info.get("checked_in_at")
+        if returned is None or clock() - returned < idle_sec:
+            return
+        try:
+            alive = engine.dialect.do_ping(dbapi_connection)
+        except Exception as exc:  # драйвер бросает свои классы ошибок соединения
+            raise DisconnectionError() from exc
+        if not alive:
+            raise DisconnectionError()
 
 
 def get_session_factory(role: DbRole = "api") -> sessionmaker[Session]:

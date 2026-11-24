@@ -62,6 +62,9 @@ def stream_with_retries(
                         "attempt": attempt + 1,
                         "error": type(exc).__name__,
                         "status": mapped.details.get("http_status"),
+                        "provider_status": mapped.details.get("status"),
+                        "reason": mapped.details.get("message"),
+                        "emitted": emitted,
                     },
                 )
                 if emitted or not mapped.retryable:

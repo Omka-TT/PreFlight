@@ -8,7 +8,7 @@ import json
 import logging
 import re
 from collections.abc import Iterator, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -66,7 +66,15 @@ class ModelReply:
 class VideoSession(Protocol):
     """Один загруженный ролик, к которому можно обратиться несколько раз."""
 
-    def generate(self, *, system_instruction: str, prompt: str) -> ModelReply: ...
+    def generate(
+        self,
+        *,
+        system_instruction: str,
+        prompt: str,
+        frames: Sequence[FrameImage] | None = None,
+    ) -> ModelReply:
+        """frames — кадры к этому запросу; None — кадры, переданные в open_video."""
+        ...
 
 
 class VideoModel(Protocol):
@@ -229,8 +237,13 @@ def review_with_ai(
     config: AiConfig,
     language: str | None,
     mime_type: str = "video/mp4",
+    session: VideoSession | None = None,
 ) -> AiReviewOutcome:
-    """Запрашивает оценку; при невалидном JSON или обещаниях просит переделать."""
+    """Запрашивает оценку; при невалидном JSON или обещаниях просит переделать.
+
+    session — уже загруженный ролик (загрузка шла параллельно с анализом); без него
+    ролик загружается здесь. Запрос к модели в обоих случаях одинаковый.
+    """
     if analysis.probe.duration_sec > config.ai_review.max_video_sec:
         raise ExternalServiceError(
             SERVICE,
@@ -253,13 +266,21 @@ def review_with_ai(
     last_valid: AiReviewResult | None = None
     model_version = video_model.model
 
-    with video_model.open_video(
-        video_path, mime_type, response_schema=gemini_schema(AiReviewResult), frames=frames
-    ) as session:
+    with ExitStack() as stack:
+        if session is None:
+            session = stack.enter_context(
+                video_model.open_video(
+                    video_path,
+                    mime_type,
+                    response_schema=gemini_schema(AiReviewResult),
+                    frames=frames,
+                )
+            )
         for _attempt in _range(attempts):
             reply = session.generate(
                 system_instruction=SYSTEM_INSTRUCTION,
                 prompt=build_prompt(metrics_json, lines, frame_lines, correction),
+                frames=frames,
             )
             calls += 1
             model_version = reply.model_version or model_version

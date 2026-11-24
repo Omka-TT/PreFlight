@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     db_pool_timeout_sec: float = Field(default=10, gt=0, le=60)
     # Соединение старше этого пересоздаётся: пулер может закрыть простаивающее.
     db_pool_recycle_sec: int = Field(default=300, ge=30, le=3600)
+    # Соединение, вернувшееся в пул раньше этого срока, отдаётся без проверки SELECT 1:
+    # каждая проверка — обращение к далёкой базе (около 440 мс, замер 24.11.2026).
+    db_ping_idle_sec: float = Field(default=30, ge=0, le=600)
 
     @property
     def cors_origin_list(self) -> list[str]:
