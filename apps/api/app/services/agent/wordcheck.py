@@ -47,6 +47,9 @@ ALLOWED = frozenset(
         "футажи",
         "джамп-кат",
         "джамп-каты",
+        # Есть в обычных словарях, но нет в OpenCorpora (замечено 24.11.2026).
+        "тиховато",
+        "громковато",
     }
 )
 
@@ -61,7 +64,7 @@ class WordChecker:
         with self._lock:
             if self._morph is None and not self._unavailable:
                 try:
-                    import pymorphy3  # type: ignore[import-not-found,unused-ignore]
+                    import pymorphy3  # type: ignore[import-not-found,import-untyped,unused-ignore]
 
                     self._morph = pymorphy3.MorphAnalyzer()
                 except Exception as exc:  # нет пакета или словаря
@@ -98,3 +101,8 @@ _checker = WordChecker()
 
 def unknown_words(text: str) -> list[str]:
     return _checker.unknown_words(text)
+
+
+def analyzer() -> Any:
+    """Словарь pymorphy3 или None, если пакет не установлен."""
+    return _checker._analyzer()

@@ -88,6 +88,15 @@ def _report_payload() -> dict[str, Any]:
             },
             {
                 **criterion,
+                "key": "pace",
+                "title": "Темп",
+                "score": 91,
+                "ai_score": 91,
+                "reason": "Динамичная нарезка",
+                "evidence_sec": None,
+            },
+            {
+                **criterion,
                 "key": "sound",
                 "title": "Звук",
                 "score": 70,
@@ -122,7 +131,13 @@ def _report_payload() -> dict[str, Any]:
             {"key": "topic", "title": "Тема", "value": "Обзор Mazda", "label": "по оценке ИИ"}
         ],
         "measured": [
-            {"key": "lufs", "title": "Громкость", "value": "−24,6 LUFS", "label": "измерено"}
+            {"key": "lufs", "title": "Громкость", "value": "−24,6 LUFS", "label": "измерено"},
+            {
+                "key": "avg_shot",
+                "title": "Средняя длина плана",
+                "value": "около 2.1 с",
+                "label": "оценка",
+            },
         ],
         "model_versions": {"rubric": "rubric-test"},
         "usage": None,
@@ -974,7 +989,49 @@ def test_unknown_words_are_marked_without_rewriting(
     assert message["content"] == "Сделай новайс-чек перед публикацией."
     assert message["meta"]["unknown_words"] == ["новайс-чек"]
     assert len(model.systems) == 1  # без перегенерации
-    record = next(r for r in caplog.records if "не из словаря" in r.getMessage())
-    assert record.__dict__["count"] == 1
+    record = next(r for r in caplog.records if r.getMessage() == "Проверка текста ответа тренера")
+    assert record.__dict__["unknown_words"] == 1
     # Ответ модели в лог не попадает.
     assert "новайс" not in caplog.text
+
+
+def test_report_gives_priorities_with_main_weakness_first_and_strong_sides(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, report = _project_with_report(db)
+    payload = dict(report.report or {})
+    payload["advice"] = list(reversed(payload["advice"]))  # громкость первой в отчёте
+    report.report = payload
+    db.commit()
+    model = use_model(
+        Turn(calls=(_call("get_report", project_id=str(project.id)),)),
+        Turn(text="Главное — хук."),
+    )
+
+    _done(_events(_chat(client, auth_headers, project_id=project.id, message="Что главное?")))
+
+    data = next(r for r in model.tool_results() if r["name"] == "get_report")["data"]
+    assert [item["advice_id"] for item in data["priorities"]] == ["ai-hook", "measured-loudness"]
+    assert data["priorities"][0]["main_weakness"] is True
+    assert data["strong"] == [{"title": "Темп", "score": 91}]
+    assert data["advice_threshold"] == 80
+    shot = next(item for item in data["measured"] if item["title"] == "Средняя длина плана")
+    assert shot["source"] == "измерено приблизительно"
+
+
+def test_wrong_source_label_in_answer_is_fixed_by_code(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, _report = _project_with_report(db)
+    use_model(
+        Turn(calls=(_call("get_report", project_id=str(project.id)),)),
+        Turn(text="Средняя длина плана около 2,1 с, нарезка быстрая (по оценке ИИ) ."),
+    )
+
+    events = _events(_chat(client, auth_headers, project_id=project.id, message="Темп ок?"))
+
+    message = _done(events)["message"]
+    assert message["content"] == (
+        "Средняя длина плана около 2,1 с, нарезка быстрая (измерено приблизительно)."
+    )
+    assert message["meta"]["label_fixes"] == 1

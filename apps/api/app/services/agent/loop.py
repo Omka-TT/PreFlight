@@ -32,7 +32,7 @@ from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
 from app.services import jobs as jobs_service
-from app.services.agent import wordcheck
+from app.services.agent import labels, wordcheck
 from app.services.agent.guard import KnownRefs, PromiseFilter, check_links
 from app.services.agent.limits import daily_usage
 from app.services.agent.model import (
@@ -266,15 +266,10 @@ def run_answer(
         if links.unverified:
             logger.info("Ссылки тренера без опоры в данных", extra={"count": links.unverified})
         status = "blocked" if final_text == SAFE_FALLBACK else "completed"
+        checked = labels.fix_source_labels(labels.tidy_punctuation(links.text), ctx.refs.sources)
+        links.text = checked.text
         saved = _save_answer(db, run, setup, links.text, links, ctx.actions, replaced)
-        strange = wordcheck.unknown_words(links.text)
-        if strange:
-            # Не перегенерируем: отмечаем случай. Сами слова — только в meta сообщения.
-            saved.meta = {**(saved.meta or {}), "unknown_words": strange}
-            logger.warning(
-                "В ответе тренера слова не из словаря",
-                extra={"run_id": str(run.id), "count": len(strange), "model": totals.model},
-            )
+        _mark_quality(saved, run, totals, checked)
         _finish_run(run, totals, status, None, deps.now())
         db.commit()
         finished = True
@@ -314,6 +309,35 @@ def release_connection(db: Session) -> None:
     """
     if db.in_transaction():
         db.commit()
+
+
+def _mark_quality(
+    saved: ChatMessage, run: AgentRun, totals: _Totals, checked: labels.LabelCheck
+) -> None:
+    """Проверки текста без перегенерации: отметки в meta сообщения, в лог — только числа."""
+    marks: dict[str, Any] = {}
+    strange = wordcheck.unknown_words(saved.content)
+    if strange:
+        marks["unknown_words"] = strange
+    grammar = labels.verb_mismatches(saved.content, wordcheck.analyzer())
+    if grammar:
+        marks["grammar"] = grammar
+    if checked.fixed:
+        marks["label_fixes"] = checked.fixed
+    if not marks and not checked.mixed:
+        return
+    saved.meta = {**(saved.meta or {}), **marks}
+    logger.warning(
+        "Проверка текста ответа тренера",
+        extra={
+            "run_id": str(run.id),
+            "model": totals.model,
+            "unknown_words": len(strange),
+            "grammar": len(grammar),
+            "label_fixes": checked.fixed,
+            "label_mixed": checked.mixed,
+        },
+    )
 
 
 def log_provider_error(

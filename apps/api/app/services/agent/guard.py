@@ -5,6 +5,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.services.agent.labels import SourceIndex
+
 # Управляющие символы (кроме перевода строки и табуляции) и «невидимые» символы
 # направления текста: ими прячут инструкции в названиях и речи.
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f​-‏‪-‮⁦-⁩]")
@@ -44,10 +46,13 @@ class KnownRefs:
     advice_ids: set[str] = field(default_factory=set)
     seconds: set[float] = field(default_factory=set)
     duration_sec: float | None = None
+    # Числа отчёта и их метки источника: метки в ответе сверяются кодом (labels.py).
+    sources: SourceIndex = field(default_factory=SourceIndex)
 
     def merge(self, other: "KnownRefs") -> None:
         self.advice_ids |= other.advice_ids
         self.seconds |= other.seconds
+        self.sources.merge(other.sources)
         if other.duration_sec is not None:
             self.duration_sec = max(self.duration_sec or 0.0, other.duration_sec)
 

@@ -21,12 +21,14 @@ from sqlalchemy.orm import Session
 
 from app.core.agent_config import AgentConfig
 from app.core.plans import PlansConfig
+from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
 from app.db.models import USER_NOTE_KEYS, AgentAction, Project, Report, Transcript, UserNote, Video
 from app.schemas.review import ReviewReport
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services.agent.guard import KnownRefs, clean_data, clean_text
+from app.services.agent.labels import REPORT_LABELS, index_report
 from app.services.agent.model import ToolCall, ToolResult, ToolSpec
 from app.services.reports import parse_report
 
@@ -234,14 +236,37 @@ def report_refs(parsed: ReviewReport, duration: float | None) -> KnownRefs:
     return refs
 
 
+def report_priorities(parsed: ReviewReport) -> list[dict[str, Any]]:
+    """Порядок исправлений: совет по главной слабости первым, дальше порядок отчёта
+    (по силе влияния на балл). Советы в отчёте есть только у критериев ниже порога
+    advice.max_score и у измеренной громкости."""
+    weakness = parsed.main_weakness
+    ordered = sorted(
+        parsed.advice,
+        key=lambda item: 0 if weakness is not None and item.criterion == weakness.criterion else 1,
+    )
+    return [
+        {
+            "rank": rank,
+            "advice_id": item.id,
+            "title": item.title,
+            "text": item.text,
+            "evidence_sec": item.evidence_sec,
+            "main_weakness": weakness is not None and item.criterion == weakness.criterion,
+        }
+        for rank, item in enumerate(ordered, start=1)
+    ]
+
+
 def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
     project = _own_project(ctx, args.project_id)
     video, report = _report_of(ctx, project)
     parsed = parse_report(report)
     duration = float(video.duration) if video.duration is not None else None
-    ctx.refs.merge(report_refs(parsed, duration))
+    refs = report_refs(parsed, duration)
+    threshold = get_scoring_config().advice.max_score
     weakness = parsed.main_weakness
-    return {
+    data = {
         "project_id": str(project.id),
         "title": project.title,
         "report_id": str(report.id),
@@ -268,7 +293,7 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
                 "key": c.key,
                 "title": c.title,
                 "score": c.score,
-                "source": c.source,
+                "source": REPORT_LABELS.get(c.source, c.source),
                 "reason": c.reason,
                 "evidence_sec": c.evidence_sec,
                 "labels": c.labels,
@@ -289,9 +314,24 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
             {"title": o.title, "value": o.value, "source": o.label} for o in parsed.observations
         ],
         "measured": [
-            {"title": m.title, "value": m.value, "source": m.label} for m in parsed.measured
+            {
+                "title": m.title,
+                "value": m.value,
+                "source": REPORT_LABELS[m.label],
+                "report_label": m.label,
+            }
+            for m in parsed.measured
+        ],
+        # Посчитано кодом: что исправлять и в каком порядке, и что уже сильное.
+        "priorities": report_priorities(parsed),
+        "advice_threshold": threshold,
+        "strong": [
+            {"title": c.title, "score": c.score} for c in parsed.criteria if c.score >= threshold
         ],
     }
+    refs.sources = index_report(data)
+    ctx.refs.merge(refs)
+    return data
 
 
 def get_transcript_excerpt(ctx: ToolContext, args: TranscriptArgs) -> dict[str, Any]:
