@@ -8,10 +8,11 @@ import uuid
 from collections.abc import Iterator
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import Engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.ai_config import load_ai_config
@@ -781,3 +782,56 @@ def test_worker_holds_no_connection_during_paid_calls(
 
     # Пока идёт долгий вызов Groq, соединение с базой возвращено в пул.
     assert transcriber.seen == [False]
+
+
+def test_database_round_trips_of_a_review_are_few(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """База далеко (около 440 мс на обращение, замер 24.11.2026): каждое обращение на счету.
+
+    Считаются SQL-команды за всю задачу и за сохранение отчёта (BEGIN не виден в SQLite,
+    в PostgreSQL он добавляет по одному обращению на транзакцию).
+    """
+    from app.services import processing as processing_module
+
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    statements: list[str] = []
+    in_save: list[str] = []
+    saving = False
+
+    def count(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        statements.append(statement)
+        if saving:
+            in_save.append(statement)
+
+    original = processing_module._save_new
+
+    def save(*args: Any, **kwargs: Any) -> None:
+        nonlocal saving
+        saving = True
+        try:
+            original(*args, **kwargs)
+        finally:
+            saving = False
+
+    monkeypatch.setattr(processing_module, "_save_new", save)
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        assert _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+
+    # До 24.11.2026: 17 команд при сохранении и 36 за задачу. Сейчас при сохранении одно
+    # чтение и записи; первая проверка автора добавляет SAVEPOINT для подсказки о тарифе.
+    assert len(in_save) <= 12
+    assert sum(statement.startswith("SELECT") for statement in in_save) == 1
+    assert len(statements) <= 28

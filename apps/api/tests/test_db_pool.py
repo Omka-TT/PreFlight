@@ -47,7 +47,8 @@ def test_default_pool_sizes_per_role() -> None:
     assert (worker["pool_size"], worker["max_overflow"]) == (2, 0)
     assert (script["pool_size"], script["max_overflow"]) == (1, 0)
     for options in (api, worker, script):
-        assert options["pool_pre_ping"] is True
+        # Своя ленивая проверка вместо pre_ping на каждую выдачу (install_lazy_ping).
+        assert options["pool_pre_ping"] is False
         assert options["pool_recycle"] == 300
         assert options["pool_timeout"] == 10
     assert api["connect_args"]["application_name"] == "preflight-api"
@@ -83,7 +84,7 @@ def test_postgres_engine_is_built_with_limits_without_connecting(
         pool: Any = engine.pool
         assert pool.size() == 2
         assert pool._max_overflow == 0
-        assert pool._pre_ping is True
+        assert pool._pre_ping is False
         assert db_session.get_engine("worker") is engine
     finally:
         dispose_engines()
@@ -207,3 +208,58 @@ def test_finish_stream_tolerates_plain_iterators(engine: Engine) -> None:
     _finish_stream(iter(items), session)
 
     assert session.closed is True
+
+
+# ---------- Ленивая проверка соединения ----------
+
+
+def test_connection_is_pinged_only_after_idle(engine: Engine) -> None:
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import QueuePool
+
+    now = [0.0]
+    pings: list[int] = []
+    test_engine = create_engine("sqlite+pysqlite://", poolclass=QueuePool, pool_size=1)
+    original = test_engine.dialect.do_ping
+
+    def counting_ping(connection: Any) -> bool:
+        pings.append(1)
+        return original(connection)
+
+    test_engine.dialect.do_ping = counting_ping  # type: ignore[method-assign,assignment]
+    db_session.install_lazy_ping(test_engine, 30, clock=lambda: now[0])
+    try:
+        for advance in (0.0, 5.0, 31.0, 1.0):
+            now[0] += advance
+            with test_engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+    finally:
+        test_engine.dispose()
+
+    # Новое соединение и через 5 с — без проверки; после 31 с простоя — одна проверка.
+    assert len(pings) == 1
+
+
+def test_dead_idle_connection_is_replaced(engine: Engine) -> None:
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import QueuePool
+
+    now = [0.0]
+    test_engine = create_engine("sqlite+pysqlite://", poolclass=QueuePool, pool_size=1)
+    calls: list[int] = []
+
+    def dead_once(_connection: Any) -> bool:
+        calls.append(1)
+        return len(calls) > 1
+
+    test_engine.dialect.do_ping = dead_once  # type: ignore[method-assign,assignment]
+    db_session.install_lazy_ping(test_engine, 30, clock=lambda: now[0])
+    try:
+        with test_engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        now[0] += 60
+        with test_engine.connect() as connection:
+            assert connection.execute(text("SELECT 1")).scalar() == 1
+    finally:
+        test_engine.dispose()
+    assert calls == [1]

@@ -46,17 +46,27 @@ def record_usage(
     project_id: uuid.UUID | None = None,
     job_id: uuid.UUID | None = None,
     subject_key: str | None = None,
+    plan: str | None = None,
+    guard_duplicate: bool = True,
 ) -> bool:
-    """Добавляет событие в текущую транзакцию. False — такое событие уже есть."""
+    """Добавляет событие в текущую транзакцию. False — такое событие уже есть.
+
+    plan — тариф, если вызывающий код его уже прочитал (без лишнего запроса).
+    guard_duplicate=False — вызывающий код знает, что дубля быть не может: событие
+    добавляется без SAVEPOINT (каждый SAVEPOINT — обращение к далёкой базе).
+    """
     event = UsageEvent(
         user_id=user_id,
         kind=kind,
         billed=billed,
-        plan=_plan_of(db, user_id),
+        plan=plan or _plan_of(db, user_id),
         project_id=project_id,
         job_id=job_id,
         subject_key=subject_key,
     )
+    if not guard_duplicate:
+        db.add(event)
+        return True
     try:
         with db.begin_nested():
             db.add(event)

@@ -11,9 +11,10 @@ from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.errors import ServiceError
 from app.core.plans import PlansConfig, get_plans
@@ -215,13 +216,46 @@ def claim_next(db: Session, *, now: Clock = utc_now) -> Job | None:
     return job
 
 
+def _engine_of(db: Session) -> Engine:
+    bind = db.get_bind()
+    return bind if isinstance(bind, Engine) else bind.engine
+
+
 def mark_step(db: Session, job_id: uuid.UUID, step: JobStep, *, now: Clock = utc_now) -> None:
-    db.execute(
+    """Шаг для экрана обработки — одним обращением к базе.
+
+    Если у сессии нет открытой транзакции, UPDATE идёт в режиме autocommit, без BEGIN и
+    COMMIT: база далеко (около 440 мс на обращение, замер 24.11.2026), и обычная
+    транзакция стоила бы трёх обращений вместо одного.
+    """
+    statement = (
         update(Job)
         .where(Job.id == job_id, Job.status == "running")
         .values(step=step, progress=STEP_PROGRESS[step], heartbeat_at=now())
     )
-    db.commit()
+    if db.in_transaction():
+        db.execute(statement)
+        db.commit()
+        return
+    with _engine_of(db).connect() as connection:
+        connection.execution_options(isolation_level="AUTOCOMMIT").execute(statement)
+
+
+def save_payload_value(db: Session, job_id: uuid.UUID, key: str, value: Any) -> None:
+    """Одно поле payload задачи одним обращением (autocommit), не трогая сессию."""
+    job = db.get(Job, job_id)
+    if job is None:
+        return
+    payload = {**(job.payload or {}), key: value}
+    statement = update(Job).where(Job.id == job_id).values(payload=payload)
+    if db.in_transaction():
+        db.execute(statement)
+        db.commit()
+    else:
+        with _engine_of(db).connect() as connection:
+            connection.execution_options(isolation_level="AUTOCOMMIT").execute(statement)
+    # Значение уже в базе: в сессии оно не помечается изменённым (без второго UPDATE).
+    set_committed_value(job, "payload", payload)
 
 
 def heartbeat(db: Session, job_id: uuid.UUID, *, now: Clock = utc_now) -> None:
