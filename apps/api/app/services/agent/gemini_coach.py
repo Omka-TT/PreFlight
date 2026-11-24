@@ -36,7 +36,7 @@ from app.services.agent.model import (
 )
 from app.services.agent.retry import stream_with_retries
 from app.services.external import ExternalServiceError
-from app.services.gemini_client import _to_service_error, server_retry_after
+from app.services.gemini_client import _KEY_PATTERN, _to_service_error, server_retry_after
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +191,7 @@ class StreamAccumulator:
                     if isinstance(error.get("code"), int)
                     else None,
                     "status": error.get("status") if isinstance(error.get("status"), str) else None,
-                    "message": None,
+                    "message": _error_text(error.get("message")),
                 },
             )
         return ""
@@ -280,6 +280,13 @@ class StreamAccumulator:
             model=model,
             stop_reason=stop,
         )
+
+
+def _error_text(value: Any) -> str | None:
+    """Текст ошибки сервиса для лога: без ключей API, одной строкой, не длиннее 300."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return _KEY_PATTERN.sub("[ключ скрыт]", " ".join(value.split()))[:300]
 
 
 def _arguments(step: _Step) -> dict[str, Any]:

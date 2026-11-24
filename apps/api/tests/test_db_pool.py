@@ -165,7 +165,9 @@ def test_session_is_closed_when_model_fails(
                 text="Начинаю",
                 error=ExternalServiceError("Gemini", "Ответ оборвался", retryable=True),
                 error_after_text=True,
-            )
+            ),
+            # Повтор после обрыва тоже падает: итог — ошибка.
+            Turn(error=ExternalServiceError("Gemini", "Ответ оборвался", retryable=True)),
         ],
         tracked,
     )

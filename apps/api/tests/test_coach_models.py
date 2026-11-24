@@ -396,3 +396,26 @@ def test_anthropic_overload_is_retried(config: AgentConfig) -> None:
     assert text == "Готово"
     assert end.stop_reason == "end"
     assert len(messages.requests) == 2
+
+
+def test_gemini_stream_error_keeps_code_and_reason_without_key(config: AgentConfig) -> None:
+    error = {
+        "code": 503,
+        "status": "UNAVAILABLE",
+        "message": "The model is overloaded. key AIzaSyA1234567890abcdefghijklmn",
+    }
+    broken = [*_text_events("Начало ответа")[:3], {"event_type": "error", "error": error}]
+    model, _interactions = _gemini(config, [broken])
+
+    with pytest.raises(ExternalServiceError) as caught:
+        for _event in model.stream_turn(
+            system="s", history=[UserMessage("?")], tools=[], max_output_tokens=100
+        ):
+            pass
+
+    details = caught.value.details
+    assert details["http_status"] == 503
+    assert details["status"] == "UNAVAILABLE"
+    assert details["message"] is not None
+    assert "overloaded" in str(details["message"])
+    assert "AIza" not in str(details["message"])

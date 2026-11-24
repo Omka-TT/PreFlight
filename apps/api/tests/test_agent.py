@@ -466,24 +466,94 @@ def test_failure_before_first_word_is_not_counted_and_leaves_no_duplicate(
     assert db.scalars(select(ChatMessage)).all() == []
 
 
-def test_failure_after_text_keeps_partial_answer_and_counts(
+def test_broken_stream_is_rewritten_once_and_replaces_shown_text(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    db: Session,
+    use_model: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    broken = ExternalServiceError(
+        "Gemini",
+        "Gemini прервал ответ тренера",
+        retryable=True,
+        details={"http_status": 503, "status": "UNAVAILABLE", "message": "overloaded"},
+    )
+    model = use_model(
+        Turn(
+            text="Ролик получил 65 баллов, в кадре полностью отсут",
+            error=broken,
+            error_after_text=True,
+        ),
+        Turn(text="Ролик получил 65 баллов. Главное — хук на 0:01."),
+    )
+
+    with caplog.at_level("WARNING"):
+        events = _events(_chat(client, auth_headers, message="Что исправить?"))
+
+    types = [event["type"] for event in events]
+    assert "rewriting" in types and "error" not in types
+    replace = next(event for event in events if event["type"] == "replace")
+    assert replace["text"] == "Ролик получил 65 баллов. Главное — хук на 0:01."
+    # Новый вариант собирается целиком, без инструментов: после replace текста нет.
+    assert types.index("replace") > types.index("rewriting")
+    assert "text" not in types[types.index("rewriting") :]
+    assert model.tools_seen[-1] == []
+    assert _done(events)["message"]["content"] == replace["text"]
+
+    run = db.scalars(select(AgentRun)).one()
+    assert run.status == "completed" and run.counted is True
+    assistant = db.scalars(select(ChatMessage).where(ChatMessage.role == "assistant")).all()
+    assert [message.content for message in assistant] == [replace["text"]]
+    # В логе код и причина ошибки провайдера.
+    record = next(r for r in caplog.records if r.getMessage().startswith("Обрыв ответа"))
+    assert record.__dict__["http_status"] == 503
+    assert record.__dict__["provider_status"] == "UNAVAILABLE"
+    assert record.__dict__["reason"] == "overloaded"
+
+
+def test_second_break_gives_retry_without_partial_answer_or_charge(
     client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
 ) -> None:
+    broken = ExternalServiceError("Gemini", "Ответ оборвался", retryable=True)
     use_model(
-        Turn(
-            text="Начинаю ответ",
-            error=ExternalServiceError("Gemini", "Ответ оборвался", retryable=True),
-            error_after_text=True,
-        )
+        Turn(text="Начинаю ответ", error=broken, error_after_text=True),
+        Turn(error=broken),
     )
 
     events = _events(_chat(client, auth_headers, message="Привет"))
 
     assert events[-1]["type"] == "error"
+    assert events[-1]["retryable"] is True
+    assert "Повторить" in events[-1]["message"]
     run = db.scalars(select(AgentRun)).one()
-    assert run.status == "failed" and run.counted is True
-    assistant = db.scalars(select(ChatMessage).where(ChatMessage.role == "assistant")).one()
-    assert assistant.content.startswith("Начинаю ответ")
+    assert run.status == "failed" and run.counted is False
+    # Обрывок не сохраняется, вопрос удалён: «Повторить» отправит его без дубля.
+    assert db.scalars(select(ChatMessage)).all() == []
+
+    use_model(Turn(text="Теперь всё получилось."))
+    retried = _events(_chat(client, auth_headers, message="Привет"))
+    assert _done(retried)["message"]["content"] == "Теперь всё получилось."
+    users = db.scalars(select(ChatMessage).where(ChatMessage.role == "user")).all()
+    assert [message.content for message in users] == ["Привет"]
+
+
+def test_break_after_tool_step_keeps_earlier_text_in_replacement(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    broken = ExternalServiceError("Gemini", "Ответ оборвался", retryable=True)
+    model = use_model(
+        Turn(text="Смотрю отчёт.", calls=(_call("get_user_history", limit=3),)),
+        Turn(text="Итог: хук сла", error=broken, error_after_text=True),
+        Turn(text="Итог: хук слабый, начни с вопроса."),
+    )
+
+    events = _events(_chat(client, auth_headers, message="Как дела у роликов?"))
+
+    replace = next(event for event in events if event["type"] == "replace")
+    assert replace["text"] == "Смотрю отчёт.\n\nИтог: хук слабый, начни с вопроса."
+    # Повтор видит результат инструмента из первого шага.
+    assert any(item["name"] == "get_user_history" for item in model.tool_results())
 
 
 def test_conversation_token_ceiling(

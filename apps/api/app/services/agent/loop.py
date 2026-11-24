@@ -3,7 +3,14 @@
 События (по одному JSON на строку, см. routers/agent.py):
   start {run_id} · text {delta} · tool {name, label, status} · action {action}
   · retract {} (показанный текст забракован фильтром, идёт новый вариант)
+  · rewriting {} (поток оборвался посреди ответа, ответ пишется заново; показанный
+    текст остаётся на экране) · replace {text} (весь показанный текст заменяется этим)
   · done {message, usage} · error {message, retryable}
+
+Обрыв потока после первого показанного слова: ответ один раз тихо пишется заново
+(без инструментов, по тем же данным) и заменяет показанный текст событием replace.
+Не вышло — ошибка с retryable=true: обрывок не сохраняется, запуск не идёт в дневной
+лимит, сообщение пользователя удаляется, чтобы «Повторить» не создал дубль.
 
 Запись в БД: запуск в agent_runs (токены, стоимость, шаги, имена инструментов, статус),
 ответ в chat_messages. Если модель упала до первого слова, запуск не идёт в дневной лимит,
@@ -43,8 +50,10 @@ from app.services.external import ExternalServiceError
 logger = logging.getLogger(__name__)
 
 EMPTY_ANSWER = "Не получилось сформулировать ответ. Спроси ещё раз, пожалуйста."
+# Пометка обрывка в ответах до 24.11.2026 (теперь обрывки не сохраняются): ищет coach_runs.py.
 INTERRUPTED_NOTE = "\n\n(Ответ прервался: тренер временно недоступен.)"
 INTERNAL_ERROR = "Что-то пошло не так. Попробуй ещё раз"
+BROKEN_ANSWER = "Ответ прервался: тренер временно недоступен. Нажми «Повторить»"
 
 Event = dict[str, Any]
 
@@ -152,6 +161,7 @@ def run_answer(
     live_parts: list[str] = []
     shown = False
     replaced = False
+    rewritten = False
     finished = False
     try:
         yield {"type": "start", "run_id": str(run.id)}
@@ -168,29 +178,47 @@ def run_answer(
             # Завершаем транзакцию до вызова модели: соединение возвращается в пул и не
             # занято секундами, пока модель отвечает (лимит клиентов пулера Supabase).
             release_connection(db)
-            for event in deps.model.stream_turn(
-                system=system,
-                history=messages,
-                tools=() if last else TOOL_SPECS,
-                max_output_tokens=limits.max_output_tokens,
-            ):
-                if isinstance(event, TextDelta):
-                    live += event.text
-                    if violated:
-                        continue
-                    if deps.promise_filter.violates("".join(texts) + live):
-                        # Дочитываем поток молча: нужен итог с расходом токенов.
-                        violated = True
-                        if shown:
-                            yield {"type": "retract"}
-                        continue
-                    shown = True
-                    live_parts.append(event.text)
-                    yield {"type": "text", "delta": event.text}
-                else:
-                    end = event
-            if end is None:
-                raise ExternalServiceError("Тренер", "Ответ оборвался", retryable=True)
+            try:
+                for event in deps.model.stream_turn(
+                    system=system,
+                    history=messages,
+                    tools=() if last else TOOL_SPECS,
+                    max_output_tokens=limits.max_output_tokens,
+                ):
+                    if isinstance(event, TextDelta):
+                        live += event.text
+                        if violated:
+                            continue
+                        if deps.promise_filter.violates("".join(texts) + live):
+                            # Дочитываем поток молча: нужен итог с расходом токенов.
+                            violated = True
+                            if shown:
+                                yield {"type": "retract"}
+                            continue
+                        shown = True
+                        live_parts.append(event.text)
+                        yield {"type": "text", "delta": event.text}
+                    else:
+                        end = event
+                if end is None:
+                    raise ExternalServiceError("Тренер", "Ответ оборвался", retryable=True)
+            except ExternalServiceError as exc:
+                # До первого слова повторы и запасные модели уже были (retry.py). Обрыв
+                # посреди показанного текста — один раз пишем ответ заново целиком.
+                if not live_parts or rewritten:
+                    raise
+                rewritten = True
+                log_provider_error("Обрыв ответа тренера, пишем заново", exc, run.id, step + 1)
+                yield {"type": "rewriting"}
+                release_connection(db)
+                text = _rewrite(deps, system, messages, totals)
+                if deps.promise_filter.violates("\n\n".join([*texts, text])):
+                    replaced = True
+                    text = _regenerate(deps, system, messages, totals)
+                texts.append(text)
+                live_parts.clear()
+                yield {"type": "replace", "text": "\n\n".join(texts)}
+                break
             totals.add(end, config)
             # Диагностика обрывов: почему модель закончила шаг (без текста ответа).
             logger.info(
@@ -248,17 +276,15 @@ def run_answer(
         }
     except ExternalServiceError as exc:
         db.rollback()
-        logger.warning(
-            "Тренер не ответил",
-            extra={"service": exc.service, "status": exc.details.get("http_status")},
-        )
-        _fail(db, run, setup, totals, [*texts, "".join(live_parts)], shown, exc.service, deps)
+        log_provider_error("Тренер не ответил", exc, run.id, totals.steps + 1)
+        _fail(db, run, setup, totals, exc.service, deps)
         finished = True
-        yield {"type": "error", "message": exc.message, "retryable": exc.retryable}
+        message = BROKEN_ANSWER if shown else exc.message
+        yield {"type": "error", "message": message, "retryable": exc.retryable or shown}
     except Exception:
         db.rollback()
         logger.exception("Сбой цикла тренера")
-        _fail(db, run, setup, totals, [*texts, "".join(live_parts)], shown, "internal", deps)
+        _fail(db, run, setup, totals, "internal", deps)
         finished = True
         yield {"type": "error", "message": INTERNAL_ERROR, "retryable": True}
     finally:
@@ -279,6 +305,51 @@ def release_connection(db: Session) -> None:
     """
     if db.in_transaction():
         db.commit()
+
+
+def log_provider_error(
+    message: str, exc: ExternalServiceError, run_id: uuid.UUID, step: int
+) -> None:
+    """Код и причина ошибки провайдера. В details только ответ сервиса (код, статус и
+    текст ошибки без ключа), а не содержимое запроса: речи и отчёта в логе нет."""
+    details = exc.details or {}
+    logger.warning(
+        message,
+        extra={
+            "run_id": str(run_id),
+            "step": step,
+            "service": exc.service,
+            "http_status": details.get("http_status"),
+            "provider_status": details.get("status"),
+            "reason": details.get("message"),
+            "retryable": exc.retryable,
+        },
+    )
+
+
+def _rewrite(deps: CoachDeps, system: str, messages: list[Message], totals: _Totals) -> str:
+    """Ответ заново после обрыва: без инструментов, текст собирается целиком, а не
+    потоком (на экране пока остаётся прежний текст). Ошибка — ExternalServiceError."""
+    end: TurnEnd | None = None
+    for event in deps.model.stream_turn(
+        system=system,
+        history=messages,
+        tools=(),
+        max_output_tokens=deps.config.limits.max_output_tokens,
+    ):
+        if isinstance(event, TurnEnd):
+            end = event
+    if end is None:
+        raise ExternalServiceError("Тренер", "Ответ оборвался", retryable=True)
+    totals.add(end, deps.config)
+    logger.info(
+        "Ответ тренера написан заново",
+        extra={"stop_reason": end.stop_reason, "output_tokens": end.usage.output_tokens},
+    )
+    text = end.message.text.strip()
+    if not text:
+        raise ExternalServiceError("Тренер", "Пустой ответ после обрыва", retryable=True)
+    return text
 
 
 def _regenerate(deps: CoachDeps, system: str, messages: list[Message], totals: _Totals) -> str:
@@ -367,19 +438,14 @@ def _fail(
     run: AgentRun,
     setup: AnswerSetup,
     totals: _Totals,
-    texts: list[str],
-    shown: bool,
     error: str,
     deps: CoachDeps,
 ) -> None:
+    """Ответа нет: обрывок не сохраняется, в лимит не идёт, сообщение пользователя
+    удаляется — «Повторить» отправит тот же вопрос без дубля в истории."""
     _finish_run(run, totals, "failed", error[:100], deps.now())
-    if not shown:
-        # Ничего не показано: не считаем в лимит, и повтор не создаст дубль сообщения.
-        run.counted = False
-        _drop_placeholders(db, setup, drop_user=True)
-    else:
-        partial = ("\n\n".join(t.strip() for t in texts if t.strip()) + INTERRUPTED_NOTE).strip()
-        _save_answer(db, run, setup, partial, check_links(partial, setup.refs), [], False)
+    run.counted = False
+    _drop_placeholders(db, setup, drop_user=True)
     db.commit()
 
 
