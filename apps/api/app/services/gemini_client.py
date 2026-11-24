@@ -271,13 +271,26 @@ class _GeminiSession:
         self._mime_type = mime_type
         self._schema = response_schema
         self._frames = list(frames)
+        self._frames_key: tuple[tuple[int, Path], ...] | None = None
 
     @property
     def file_uri(self) -> str:
         return self._file_uri
 
-    def generate(self, *, system_instruction: str, prompt: str) -> ModelReply:
+    def generate(
+        self,
+        *,
+        system_instruction: str,
+        prompt: str,
+        frames: Sequence[FrameImage] | None = None,
+    ) -> ModelReply:
         owner = self._owner
+        if frames is not None:
+            # Кадры готовы позже загрузки ролика: кодируем один раз и запоминаем.
+            key = tuple((frame.number, frame.path) for frame in frames)
+            if key != self._frames_key:
+                self._frames = encode_frames(frames)
+                self._frames_key = key
 
         def request_for(model: str) -> dict[str, Any]:
             return build_interaction_request(

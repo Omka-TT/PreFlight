@@ -44,7 +44,13 @@ class FakeSession:
     prompts: list[str] = field(default_factory=list)
     system_instructions: list[str] = field(default_factory=list)
 
-    def generate(self, *, system_instruction: str, prompt: str) -> ModelReply:
+    def generate(
+        self, *, system_instruction: str, prompt: str, frames: Sequence[Any] | None = None
+    ) -> ModelReply:
+        if frames is not None:
+            self.frames = list(frames)
+            if self.owner is not None:
+                self.owner.frames = list(frames)
         self.system_instructions.append(system_instruction)
         self.prompts.append(prompt)
         text = self.replies.pop(0) if self.replies else self.last
@@ -52,6 +58,8 @@ class FakeSession:
         return ModelReply(text=text, input_tokens=1000, output_tokens=200, model_version="fake-1")
 
     last: str = ""
+    frames: list[Any] = field(default_factory=list)
+    owner: "FakeVideoModel | None" = None
 
 
 @dataclass
@@ -79,7 +87,7 @@ class FakeVideoModel:
         self.opened.append(video_path)
         self.schema = response_schema
         self.frames = list(frames)
-        self.session = FakeSession(list(self.replies))
+        self.session = FakeSession(list(self.replies), owner=self)
         try:
             yield self.session
         finally:

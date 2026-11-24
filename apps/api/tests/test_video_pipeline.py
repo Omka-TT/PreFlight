@@ -268,3 +268,57 @@ def test_review_analysis_of_video_without_audio(
     assert result.metrics.hook.loudness_delta_lu is None
     assert result.metrics.cuts is not None
     assert result.metrics.cuts.cut_count == 0
+
+
+# ---------- параллельный проход и уменьшенная копия для склеек ----------
+
+
+def test_parallel_analysis_matches_sequential(
+    vertical_video: Path, config: PipelineConfig, tmp_path: Path
+) -> None:
+    pytest.importorskip("scenedetect")
+    ready: list[Path] = []
+
+    sequential = analyze_video(vertical_video, "review", tmp_path / "seq", config)
+    parallel = analyze_video(
+        vertical_video,
+        "review",
+        tmp_path / "par",
+        config,
+        parallel=True,
+        on_audio_ready=ready.append,
+    )
+
+    assert parallel.metrics == sequential.metrics
+    assert len(parallel.artifacts.frames) == len(sequential.artifacts.frames)
+    assert parallel.artifacts.audio_path is not None
+    # Распознавание речи может стартовать сразу после извлечения аудио.
+    assert ready == [parallel.artifacts.audio_path]
+
+
+def test_step_error_in_parallel_analysis_is_raised(
+    vertical_video: Path, config: PipelineConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import video_pipeline
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise PipelineError("сбой кадров")
+
+    monkeypatch.setattr(video_pipeline, "extract_frames", broken)
+    with pytest.raises(PipelineError, match="сбой кадров"):
+        analyze_video(vertical_video, "review", tmp_path, config, parallel=True)
+
+
+def test_cuts_are_found_on_downscaled_copy(
+    vertical_video: Path, config: PipelineConfig, tmp_path: Path
+) -> None:
+    pytest.importorskip("scenedetect")
+    small = config.model_copy(
+        update={"metrics": config.metrics.model_copy(update={"cuts_proxy_width": 160})}
+    )
+
+    result = analyze_video(vertical_video, "review", tmp_path, small)
+
+    assert (tmp_path / "cuts_proxy.mp4").is_file()
+    assert result.metrics.cuts is not None
+    assert result.metrics.cuts.cut_times_sec == pytest.approx([2.0, 4.0], abs=0.2)

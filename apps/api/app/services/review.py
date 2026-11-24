@@ -4,9 +4,11 @@
 services/processing.py. Видео и аудио не копируются за пределы workdir и не пишутся в лог.
 """
 
+import contextvars
 import logging
 import math
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -14,7 +16,7 @@ from typing import Any, Literal
 from app.core.ai_config import AiConfig
 from app.core.pipeline_config import PipelineConfig
 from app.core.scoring_config import ScoringConfig
-from app.schemas.analysis import VideoAnalysis
+from app.schemas.analysis import VideoAnalysis, VideoProbe
 from app.schemas.review import (
     AiReviewResult,
     CostEstimate,
@@ -24,7 +26,7 @@ from app.schemas.review import (
     Usage,
 )
 from app.services.ai_prompts import RUBRIC_VERSION
-from app.services.ai_review import VideoModel, review_with_ai
+from app.services.ai_review import AiReviewOutcome, VideoModel, gemini_schema, review_with_ai
 from app.services.scoring import build_report
 from app.services.timings import step as timed
 from app.services.transcription import Transcriber, speech_metrics
@@ -33,6 +35,7 @@ from app.services.video_pipeline import (
     analyze_video,
     frame_timestamps,
     probe_video,
+    validate_probe,
 )
 
 logger = logging.getLogger(__name__)
@@ -119,6 +122,80 @@ def _actual_cost(
     return round(whisper + gemini, 5)
 
 
+def _analyze_and_review(
+    source: Path,
+    workdir: Path,
+    *,
+    probe: VideoProbe,
+    deps: ReviewDeps,
+    pipeline_config: PipelineConfig,
+    ai_config: AiConfig,
+    language: str | None,
+    mime_type: str,
+    step: Callable[[ReviewStep], None],
+) -> tuple[Transcript | None, VideoAnalysis, SpeechMetrics, AiReviewOutcome]:
+    """Анализ, речь и загрузка ролика в Gemini идут одновременно, затем запрос к модели.
+
+    Основной поток загружает ролик в Gemini и ждёт его обработки; пайплайн (ffmpeg,
+    склейки) идёт в отдельном потоке, распознавание речи — в третьем, как только готово
+    аудио. Запрос к модели тот же, что и при последовательной работе: он отправляется,
+    когда готовы кадры, метрики и речь. on_step вызывается только из основного потока
+    (сессия БД воркера не потокобезопасна). При ошибке пул дожидается запущенных шагов,
+    затем ролик удаляется из Gemini и ошибка пробрасывается.
+    """
+    transcripts: list[Future[Transcript]] = []
+
+    def transcribe(audio_path: Path) -> Transcript:
+        with timed("transcribe"):
+            return deps.transcriber.transcribe(audio_path, language)
+
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="review") as pool:
+
+        def audio_ready(audio_path: Path) -> None:
+            transcripts.append(pool.submit(contextvars.copy_context().run, transcribe, audio_path))
+
+        def analyze() -> VideoAnalysis:
+            with timed("analyze"):
+                return analyze_video(
+                    source,
+                    "review",
+                    workdir,
+                    pipeline_config,
+                    probe=probe,
+                    parallel=True,
+                    on_audio_ready=audio_ready,
+                )
+
+        analysis_future = pool.submit(contextvars.copy_context().run, analyze)
+        with deps.video_model.open_video(
+            source, mime_type, response_schema=gemini_schema(AiReviewResult)
+        ) as session:
+            analysis = analysis_future.result()
+            transcript = transcripts[0].result() if transcripts else None
+            if transcript is not None:
+                logger.info(
+                    "Речь распознана",
+                    extra={"words": len(transcript.words), "language": transcript.language},
+                )
+            speech = speech_metrics(
+                transcript, analysis.probe.duration_sec, pipeline_config.extraction.hook_seconds
+            )
+            step("ai_review")
+            with timed("gemini"):
+                outcome = review_with_ai(
+                    source,
+                    analysis,
+                    transcript,
+                    speech,
+                    video_model=deps.video_model,
+                    config=ai_config,
+                    language=language,
+                    mime_type=mime_type,
+                    session=session,
+                )
+    return transcript, analysis, speech, outcome
+
+
 def run_review(
     source: Path,
     workdir: Path,
@@ -184,36 +261,20 @@ def run_review_full(
         raise ReviewCancelled
 
     step("analyze")
-    with timed("analyze"):
-        analysis = analyze_video(source, "review", workdir, pipeline_config)
-
-    transcript: Transcript | None = None
-    audio_sec = 0.0
-    if analysis.artifacts.audio_path is not None:
-        step("transcribe")
-        with timed("transcribe"):
-            transcript = deps.transcriber.transcribe(analysis.artifacts.audio_path, language)
-        audio_sec = analysis.probe.duration_sec
-        logger.info(
-            "Речь распознана",
-            extra={"words": len(transcript.words), "language": transcript.language},
-        )
-
-    speech = speech_metrics(
-        transcript, analysis.probe.duration_sec, pipeline_config.extraction.hook_seconds
+    # Файл проверяется до загрузки в Gemini: неподходящий ролик никуда не отправляется.
+    validate_probe(probe, "review", pipeline_config)
+    transcript, analysis, speech, outcome = _analyze_and_review(
+        source,
+        workdir,
+        probe=probe,
+        deps=deps,
+        pipeline_config=pipeline_config,
+        ai_config=ai_config,
+        language=language,
+        mime_type=mime_type,
+        step=step,
     )
-    step("ai_review")
-    with timed("gemini"):
-        outcome = review_with_ai(
-            source,
-            analysis,
-            transcript,
-            speech,
-            video_model=deps.video_model,
-            config=ai_config,
-            language=language,
-            mime_type=mime_type,
-        )
+    audio_sec = analysis.probe.duration_sec if transcript is not None else 0.0
     logger.info(
         "Оценка ИИ получена",
         extra={
