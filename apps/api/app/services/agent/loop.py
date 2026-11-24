@@ -32,7 +32,7 @@ from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
 from app.services import jobs as jobs_service
-from app.services.agent import labels, wordcheck
+from app.services.agent import answer_format, labels, wordcheck
 from app.services.agent.guard import KnownRefs, PromiseFilter, check_links
 from app.services.agent.limits import daily_usage
 from app.services.agent.model import (
@@ -44,7 +44,12 @@ from app.services.agent.model import (
     TurnUsage,
     UserMessage,
 )
-from app.services.agent.prompts import CORRECTION_PROMISE, SAFE_FALLBACK
+from app.services.agent.prompts import (
+    CORRECTION_PROMISE,
+    CORRECTION_STEPS,
+    PROMPT_VERSION,
+    SAFE_FALLBACK,
+)
 from app.services.agent.tools import TOOL_LABELS, TOOL_SPECS, ToolContext, run_tool
 from app.services.external import ExternalServiceError
 
@@ -166,6 +171,11 @@ def run_answer(
     finished = False
     try:
         yield {"type": "start", "run_id": str(run.id)}
+        # Какая версия промпта и какая модель отвечает: видно в логе API (и в meta ответа).
+        logger.info(
+            "Запуск тренера",
+            extra={"run_id": str(run.id), "prompt": PROMPT_VERSION, "model": deps.model.model},
+        )
         system = setup.system
         for step in range(limits.max_steps):
             last = (
@@ -262,13 +272,41 @@ def run_answer(
         if deps.promise_filter.violates(final_text):
             replaced = True
             final_text = SAFE_FALLBACK
-        links = check_links(final_text, ctx.refs)
+        quality: dict[str, Any] = {}
+        bad_steps = answer_format.step_violations(final_text, config.forbidden_step_verbs)
+        if bad_steps and final_text != SAFE_FALLBACK:
+            # Шаг без действия («проверь…»): один раз пишем ответ заново с поправкой.
+            yield {"type": "rewriting"}
+            release_connection(db)
+            try:
+                fixed = _rewrite(deps, system + "\n" + CORRECTION_STEPS, messages, totals)
+            except ExternalServiceError as exc:
+                log_provider_error("Не удалось переписать шаги ответа", exc, run.id, 0)
+                fixed = ""
+            if fixed and not deps.promise_filter.violates(fixed):
+                final_text = fixed
+                quality["step_rewrite"] = True
+            left = answer_format.step_violations(final_text, config.forbidden_step_verbs)
+            if left:
+                quality["step_violations"] = left
+        formatted = answer_format.format_answer(check_links(final_text, ctx.refs).text)
+        links = check_links(formatted.text, ctx.refs)
         if links.unverified:
             logger.info("Ссылки тренера без опоры в данных", extra={"count": links.unverified})
         status = "blocked" if final_text == SAFE_FALLBACK else "completed"
         checked = labels.fix_source_labels(labels.tidy_punctuation(links.text), ctx.refs.sources)
         links.text = checked.text
+        if quality.get("step_rewrite"):
+            yield {"type": "replace", "text": links.text}
+        if formatted.moved_labels or formatted.moved_advice or formatted.loudness_moved:
+            quality["format"] = {
+                "labels": formatted.moved_labels,
+                "advice": formatted.moved_advice,
+                "loudness_last": formatted.loudness_moved,
+            }
+        quality["prompt"] = PROMPT_VERSION
         saved = _save_answer(db, run, setup, links.text, links, ctx.actions, replaced)
+        saved.meta = {**(saved.meta or {}), **quality}
         _mark_quality(saved, run, totals, checked)
         _finish_run(run, totals, status, None, deps.now())
         db.commit()

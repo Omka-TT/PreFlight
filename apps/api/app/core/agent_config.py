@@ -55,6 +55,8 @@ class AgentConfig(_Strict):
     gemini: GeminiAgentConfig
     prices: dict[str, ModelPrice]
     forbidden_phrases: tuple[str, ...]
+    # Глаголы, с которых шаг в ответе начинаться не должен: шаг без действия.
+    forbidden_step_verbs: tuple[str, ...] = Field(min_length=1)
 
     @field_validator("forbidden_phrases")
     @classmethod

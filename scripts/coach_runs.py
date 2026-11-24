@@ -86,7 +86,18 @@ def main() -> int:
                 if strange:
                     stats["unknown"] += 1
                     flags.append(f"не из словаря: {', '.join(map(str, strange))}")
-                answer = f"{len(text)} симв." + (f" ({', '.join(flags)})" if flags else "")
+                meta = message.meta or {}
+                if meta.get("step_rewrite"):
+                    flags.append("шаги переписаны")
+                if meta.get("step_violations"):
+                    flags.append(f"шаг без действия: {', '.join(meta['step_violations'])}")
+                if meta.get("label_fixes"):
+                    flags.append(f"меток исправлено: {meta['label_fixes']}")
+                # Версия промпта пишется с 24.11.2026 (v7); у старых ответов её нет.
+                prompt = str(meta.get("prompt", "до v7"))
+                answer = f"{prompt}, {len(text)} симв." + (
+                    f" ({', '.join(flags)})" if flags else ""
+                )
             print(
                 f"{run.created_at:%d.%m %H:%M} {run.kind:<9}{run.status:<10}"
                 f"{(run.error or '-')[:13]:<14}{run.model[:23]:<24}{run.steps:>6}"

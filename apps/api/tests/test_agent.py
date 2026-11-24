@@ -1035,3 +1035,70 @@ def test_wrong_source_label_in_answer_is_fixed_by_code(
         "Средняя длина плана около 2,1 с, нарезка быстрая (измерено приблизительно)."
     )
     assert message["meta"]["label_fixes"] == 1
+
+
+def test_step_without_action_is_rewritten_once_and_replaces_text(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    model = use_model(
+        Turn(text="Что сделать:\n1) Добавь призыв на 0:00.\n2) Проверь громкость звука."),
+        Turn(text="Что сделать:\n1) Добавь призыв на 0:00.\n2) Подними громкость до −14 LUFS."),
+    )
+
+    events = _events(_chat(client, auth_headers, message="Что исправить?"))
+
+    types = [event["type"] for event in events]
+    assert types.index("rewriting") < types.index("replace") < types.index("done")
+    message = _done(events)["message"]
+    assert "Проверь" not in message["content"]
+    assert message["content"].endswith("Подними громкость до −14 LUFS — ориентир справочный.")
+    assert message["meta"]["step_rewrite"] is True
+    assert "step_violations" not in message["meta"]
+    # Повтор — один, без инструментов, с поправкой в системном промпте.
+    assert len(model.systems) == 2
+    assert model.tools_seen[-1] == []
+    assert "проверки без действия" in model.systems[-1]
+
+
+def test_step_rule_rewrite_happens_only_once(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    model = use_model(
+        Turn(text="1) Убедись, что хук понятен.\n2) Добавь призыв."),
+        Turn(text="1) Послушай первую фразу.\n2) Добавь призыв."),
+    )
+
+    message = _done(_events(_chat(client, auth_headers, message="Что исправить?")))["message"]
+
+    assert len(model.systems) == 2
+    assert message["meta"]["step_violations"] == ["послушай"]
+
+
+def test_answer_records_prompt_version_and_moves_marks_to_step_end(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    from app.services.agent.prompts import PROMPT_VERSION
+
+    project, _report = _project_with_report(db)
+    use_model(
+        Turn(calls=(_call("get_report", project_id=str(project.id)),)),
+        Turn(
+            text=(
+                "Для Инстаграма подходит.\n\n1) Добавь в конце призыв написать в комментариях "
+                "[совет:ai-hook] на 0:01 по оценке ИИ.\n2) Сделай хук короче ."
+            )
+        ),
+    )
+
+    message = _done(_events(_chat(client, auth_headers, project_id=project.id, message="Ок?")))[
+        "message"
+    ]
+
+    assert message["meta"]["prompt"] == PROMPT_VERSION
+    assert (
+        "1) Добавь в конце призыв написать в комментариях на 0:01 (по оценке ИИ) "
+        in (message["content"])
+    )
+    assert "[совет:ai-hook]." in message["content"]
+    assert "  " not in message["content"] and " ." not in message["content"]
+    assert message["meta"]["format"]["advice"] == 1
