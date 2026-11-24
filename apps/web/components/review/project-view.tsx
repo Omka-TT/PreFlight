@@ -348,15 +348,21 @@ function ProcessingPanel({ job }: { job: Job }) {
   );
 }
 
-/** Оценка по замерам прошлых проверок: секунды шагом 5, от двух минут — минуты. */
+/**
+ * Оценка по замерам прошлых проверок, округлённо: до 45 с — секунды шагом 10,
+ * до полутора минут — «около минуты», дальше — целые минуты.
+ */
 export function etaText(seconds: number): string {
   if (seconds <= 0) {
     return text.processing.etaAlmost;
   }
-  if (seconds < 120) {
+  if (seconds <= 45) {
     return formatMessage(text.processing.etaSeconds, {
-      seconds: Math.max(5, Math.ceil(seconds / 5) * 5),
+      seconds: Math.max(10, Math.round(seconds / 10) * 10),
     });
+  }
+  if (seconds < 90) {
+    return text.processing.etaMinute;
   }
   return formatMessage(text.processing.etaMinutes, { minutes: Math.round(seconds / 60) });
 }

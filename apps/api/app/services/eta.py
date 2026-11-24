@@ -1,9 +1,10 @@
 """Оценка оставшегося времени проверки для экрана обработки — по реальным замерам.
 
-Модель: время проверки ≈ base_sec + per_video_sec × длительность ролика. Коэффициенты из
-config/processing.yaml (раздел eta) поправляются множителем: медиана отношения
-«фактическое время / модель» по последним успешным проверкам (jobs.payload.timings, без
-проверок из кеша). Берутся только числа времени, без данных пользователей; набор
+Пока замеров мало: base_sec + per_video_sec × длительность ролика (config/processing.yaml,
+раздел eta). Когда успешных проверок не меньше min_samples, оценка — медиана их
+фактического времени (jobs.payload.timings, без проверок из кеша): по замерам 24.11.2026
+время почти не зависит от длины ролика (15 с — 1:47, 54 с — 1:39), его определяют
+задержки сети и Gemini. Берутся только числа времени, без данных пользователей; набор
 запоминается в процессе на cache_sec, чтобы опрос статуса раз в 2 с не нагружал базу.
 """
 
@@ -70,11 +71,9 @@ def estimate_total_sec(video_sec: float | None, samples: list[Sample], config: E
             if samples
             else config.default_video_sec
         )
-    factor = 1.0
     if len(samples) >= config.min_samples:
-        factor = statistics.median(total / model(video) for video, total in samples)
-        factor = min(max(factor, 0.3), 5.0)
-    return model(video_sec) * factor
+        return statistics.median(total for _video, total in samples)
+    return model(video_sec)
 
 
 def remaining_sec(

@@ -1,6 +1,7 @@
 """Оценка оставшегося времени проверки: модель, поправка по замерам, отсчёт по ходу задачи."""
 
 import datetime as dt
+import statistics
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -33,24 +34,25 @@ def test_longer_video_takes_longer(config: EtaConfig) -> None:
     assert estimate_total_sec(54.0, [], config) > estimate_total_sec(15.0, [], config)
 
 
-def test_real_timings_correct_the_model(config: EtaConfig) -> None:
-    model = config.base_sec + config.per_video_sec * 30.0
-    slow = [(30.0, model * 2)] * config.min_samples
+def test_enough_timings_give_their_median(config: EtaConfig) -> None:
+    samples = [(15.0, 107.0), (54.0, 99.0), (30.0, 120.0)][: max(config.min_samples, 3)]
 
-    assert estimate_total_sec(30.0, slow, config) == pytest.approx(model * 2)
+    assert estimate_total_sec(15.0, samples, config) == pytest.approx(107.0)
 
 
 def test_too_few_samples_do_not_change_the_model(config: EtaConfig) -> None:
     model = config.base_sec + config.per_video_sec * 30.0
-    few = [(30.0, model * 2)] * (config.min_samples - 1)
+    few = [(30.0, 300.0)] * (config.min_samples - 1)
 
     assert estimate_total_sec(30.0, few, config) == pytest.approx(model)
 
 
 def test_unknown_length_uses_typical_length(config: EtaConfig) -> None:
-    samples = [(20.0, 60.0), (40.0, 80.0), (60.0, 100.0)]
+    samples = [(20.0, 60.0), (40.0, 80.0)][: config.min_samples - 1]
 
-    assert estimate_total_sec(None, samples, config) == estimate_total_sec(40.0, samples, config)
+    assert estimate_total_sec(None, samples, config) == estimate_total_sec(
+        statistics.median(video for video, _total in samples), samples, config
+    )
 
 
 def test_remaining_counts_down_and_stops_at_zero() -> None:
