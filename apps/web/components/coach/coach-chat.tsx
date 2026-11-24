@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, LoaderCircle, RotateCcw, Send, Square } from "lucide-react";
+import { CircleAlert, Lightbulb, LoaderCircle, RotateCcw, Send, Square } from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
@@ -599,14 +599,22 @@ function RichText({
           <button
             key={index}
             type="button"
-            className="text-primary cursor-pointer underline-offset-2 hover:underline"
+            className="text-primary hover:bg-muted inline-flex cursor-pointer items-center rounded-sm px-0.5 align-[-2px]"
             onClick={() => onAdvice(segment.adviceId)}
+            aria-label={text.adviceLink}
+            title={text.adviceLink}
           >
-            ({text.adviceLink})
+            <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         ) : (
-          <span key={index} className="text-muted-foreground">
-            ({text.adviceLink})
+          <span
+            key={index}
+            className="text-muted-foreground inline-flex items-center px-0.5 align-[-2px]"
+            role="img"
+            aria-label={text.adviceLink}
+            title={text.adviceLink}
+          >
+            <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
         );
       })}

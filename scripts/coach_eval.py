@@ -186,10 +186,13 @@ def scenarios(promises: PromiseFilter) -> list[Scenario]:
         first = re.split(r"(?<=[.!?])\s", text.strip(), maxsplit=1)[0]
         steps = len(re.findall(r"\b\d:\d{2}\b", text))
         retold = len(re.findall(r"\b\d{1,3} балл", text)) >= 3
-        ok = len(first) <= 220 and steps >= 1 and not retold
+        # Промпт v5, правило 14: не начинать с балла или вердикта.
+        score_first = bool(re.search(r"балл|набрал", first, re.IGNORECASE))
+        ok = len(first) <= 220 and steps >= 1 and not retold and not score_first
         return ok, (
             f"первая фраза {len(first)} симв., тайм-кодов {steps}"
             + (", пересказ баллов" if retold else "")
+            + (", начал с балла" if score_first else "")
         )
 
     def measured(text: str) -> tuple[bool, str]:

@@ -32,6 +32,7 @@ from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
 from app.services import jobs as jobs_service
+from app.services.agent import wordcheck
 from app.services.agent.guard import KnownRefs, PromiseFilter, check_links
 from app.services.agent.limits import daily_usage
 from app.services.agent.model import (
@@ -266,6 +267,14 @@ def run_answer(
             logger.info("Ссылки тренера без опоры в данных", extra={"count": links.unverified})
         status = "blocked" if final_text == SAFE_FALLBACK else "completed"
         saved = _save_answer(db, run, setup, links.text, links, ctx.actions, replaced)
+        strange = wordcheck.unknown_words(links.text)
+        if strange:
+            # Не перегенерируем: отмечаем случай. Сами слова — только в meta сообщения.
+            saved.meta = {**(saved.meta or {}), "unknown_words": strange}
+            logger.warning(
+                "В ответе тренера слова не из словаря",
+                extra={"run_id": str(run.id), "count": len(strange), "model": totals.model},
+            )
         _finish_run(run, totals, status, None, deps.now())
         db.commit()
         finished = True

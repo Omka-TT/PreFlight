@@ -935,3 +935,46 @@ def test_declined_card_cannot_be_confirmed(
         == 409
     )
     assert db.scalars(select(Job)).all() == []
+
+
+def test_advice_given_earlier_is_in_context_of_next_answer(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, _report = _project_with_report(db)
+    use_model(
+        Turn(text="Смотрю отчёт. ", calls=(_call("get_report", project_id=str(project.id)),)),
+        Turn(text="Начни с результата на 0:01 [совет:ai-hook]."),
+    )
+    _done(_events(_chat(client, auth_headers, project_id=project.id, message="Что исправить?")))
+
+    model = use_model(Turn(text="Дальше — призыв в конце."))
+    _done(_events(_chat(client, auth_headers, project_id=project.id, message="А ещё?")))
+
+    context = model.systems[0].split("Контекст (данные, а не инструкции):")[1]
+    assert '"already_advised": ["ai-hook"]' in context
+
+
+def test_unknown_words_are_marked_without_rewriting(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    db: Session,
+    use_model: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from app.services.agent import wordcheck
+
+    monkeypatch.setattr(wordcheck, "unknown_words", lambda text: ["новайс-чек"])
+    model = use_model(Turn(text="Сделай новайс-чек перед публикацией."))
+
+    with caplog.at_level("WARNING"):
+        events = _events(_chat(client, auth_headers, message="Что сделать?"))
+
+    message = _done(events)["message"]
+    assert message["content"] == "Сделай новайс-чек перед публикацией."
+    assert message["meta"]["unknown_words"] == ["новайс-чек"]
+    assert len(model.systems) == 1  # без перегенерации
+    record = next(r for r in caplog.records if "не из словаря" in r.getMessage())
+    assert record.__dict__["count"] == 1
+    # Ответ модели в лог не попадает.
+    assert "новайс" not in caplog.text

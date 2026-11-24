@@ -4,7 +4,8 @@
     python ../../scripts/coach_runs.py             # 30 последних запусков
     python ../../scripts/coach_runs.py --last 100
 
-Только чтение. Текст сообщений не печатается: по ответу видно лишь, есть ли в нём пометка
+Только чтение. Текст сообщений не печатается (кроме слов не из словаря, найденных
+проверкой wordcheck): по ответу видно лишь, есть ли в нём пометка
 «Ответ прервался», заканчивается ли он знаком конца фразы и его длина в символах.
 
 stop_reason в agent_runs не хранится. До этой ветки он нигде не записывался; теперь цикл
@@ -46,7 +47,14 @@ def main() -> int:
     )
     print(header)
     factory = get_session_factory("script")
-    stats = {"runs": 0, "near_ceiling": 0, "interrupted": 0, "no_end": 0, "failed": 0}
+    stats = {
+        "runs": 0,
+        "near_ceiling": 0,
+        "interrupted": 0,
+        "no_end": 0,
+        "failed": 0,
+        "unknown": 0,
+    }
     with factory() as db:
         runs = db.scalars(
             select(AgentRun).order_by(AgentRun.created_at.desc()).limit(args.last)
@@ -74,6 +82,10 @@ def main() -> int:
                     flags.append("ПРЕРВАН")
                 elif not clean_end:
                     flags.append("без конца фразы")
+                strange = (message.meta or {}).get("unknown_words") or []
+                if strange:
+                    stats["unknown"] += 1
+                    flags.append(f"не из словаря: {', '.join(map(str, strange))}")
                 answer = f"{len(text)} симв." + (f" ({', '.join(flags)})" if flags else "")
             print(
                 f"{run.created_at:%d.%m %H:%M} {run.kind:<9}{run.status:<10}"
@@ -84,7 +96,8 @@ def main() -> int:
     print(
         f"\nЗапусков: {stats['runs']}, со сбоем: {stats['failed']}, с пометкой «прервался»: "
         f"{stats['interrupted']}, без конца фразы: {stats['no_end']}, "
-        f"выход на шаг ≥90% потолка: {stats['near_ceiling']}"
+        f"выход на шаг ≥90% потолка: {stats['near_ceiling']}, "
+        f"со словами не из словаря: {stats['unknown']}"
     )
     return 0
 
