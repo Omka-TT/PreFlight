@@ -835,3 +835,40 @@ def test_database_round_trips_of_a_review_are_few(
     assert len(in_save) <= 12
     assert sum(statement.startswith("SELECT") for statement in in_save) == 1
     assert len(statements) <= 28
+
+
+def test_dev_switch_lifts_minutes_limit_but_minutes_are_still_counted(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.config import get_settings
+
+    project_id = _project(client, auth_headers, storage, clip)
+    limit = get_plans().limits_for("free").minutes_per_month
+    db.add(
+        UsageCounter(
+            user_id=USER_A, period=current_period(START.date()), minutes_used=Decimal(limit)
+        )
+    )
+    db.commit()
+    monkeypatch.setenv("LIMITS_DISABLED", "true")
+    get_settings.cache_clear()
+
+    # Постановка в очередь при исчерпанных минутах и сама проверка проходят.
+    _start(client, auth_headers, project_id)
+    assert _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+
+    assert _job(_status(client, auth_headers, project_id))["status"] == "succeeded"
+    counter = db.get(UsageCounter, (USER_A, current_period(START.date())))
+    assert counter is not None
+    db.refresh(counter)
+    assert counter.minutes_used > limit
+    me = client.get("/api/v1/me", headers=auth_headers(USER_A)).json()
+    assert me["limits_disabled"] is True

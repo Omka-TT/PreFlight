@@ -134,7 +134,12 @@ def _ready_event(
     return {
         "type": "done",
         "message": message_out(message),
-        "usage": {"used_today": usage.used, "limit_today": usage.limit, "left_today": usage.left},
+        "usage": {
+            "used_today": usage.used,
+            "limit_today": usage.limit,
+            "left_today": usage.left,
+            "unlimited": usage.unlimited,
+        },
     }
 
 

@@ -346,6 +346,7 @@ def conversation(
             used_today=usage.used,
             limit_today=usage.limit,
             left_today=usage.left,
+            unlimited=usage.unlimited,
             conversation_tokens=conversation_tokens(db, user.id, project_id),
             conversation_limit=deps.config.limits.max_tokens_per_conversation,
         ),

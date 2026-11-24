@@ -27,3 +27,5 @@ class MeResponse(BaseModel):
     onboarding_completed: bool
     usage: UsageOut
     upload_limits: UploadLimitsOut
+    # Переключатель разработки LIMITS_DISABLED: интерфейс показывает плашку.
+    limits_disabled: bool = False

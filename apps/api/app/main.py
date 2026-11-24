@@ -55,8 +55,11 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    # При LIMITS_DISABLED вне APP_ENV=development здесь ConfigurationError: API не стартует.
     settings = get_settings()
     configure_logging(settings.log_level)
+    if settings.limits_disabled:
+        logger.warning("Лимиты выключены (LIMITS_DISABLED, только для разработки)")
 
     app = FastAPI(
         title="PreFlight API",

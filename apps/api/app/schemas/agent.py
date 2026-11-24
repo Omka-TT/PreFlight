@@ -48,6 +48,8 @@ class CoachUsage(BaseModel):
     used_today: int
     limit_today: int
     left_today: int
+    # Лимит выключен переключателем разработки (LIMITS_DISABLED).
+    unlimited: bool = False
     conversation_tokens: int
     conversation_limit: int
 

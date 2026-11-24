@@ -149,8 +149,10 @@ def build_worker() -> Worker:
     from app.services.clients import build_review_deps
     from app.services.storage import get_storage
 
-    settings = get_settings()
+    settings = get_settings()  # проверяет и переключатель LIMITS_DISABLED
     config_dir = settings.config_dir
+    if settings.limits_disabled:
+        logger.warning("Лимиты выключены (LIMITS_DISABLED, только для разработки)")
     ai_config = load_ai_config(config_dir)
     deps = ProcessingDeps(
         storage=get_storage(),

@@ -533,4 +533,9 @@ def _drop_placeholders(db: Session, setup: AnswerSetup, *, drop_user: bool) -> N
 
 def _usage_event(db: Session, user: AuthenticatedUser, deps: CoachDeps) -> dict[str, int]:
     usage = daily_usage(db, user, deps.plans, deps.now())
-    return {"used_today": usage.used, "limit_today": usage.limit, "left_today": usage.left}
+    return {
+        "used_today": usage.used,
+        "limit_today": usage.limit,
+        "left_today": usage.left,
+        "unlimited": usage.unlimited,
+    }

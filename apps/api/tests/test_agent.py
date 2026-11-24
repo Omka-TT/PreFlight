@@ -1102,3 +1102,39 @@ def test_answer_records_prompt_version_and_moves_marks_to_step_end(
     assert "[совет:ai-hook]." in message["content"]
     assert "  " not in message["content"] and " ." not in message["content"]
     assert message["meta"]["format"]["advice"] == 1
+
+
+def test_dev_switch_lifts_daily_coach_limit(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    db: Session,
+    use_model: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.config import get_settings
+
+    limit = get_plans().limits_for("free").coach_messages_per_day
+    for _ in range(limit):
+        db.add(
+            AgentRun(
+                user_id=USER_A,
+                provider="gemini",
+                kind="chat",
+                model="m",
+                status="completed",
+                counted=True,
+                tool_calls=[],
+                created_at=NOW - dt.timedelta(hours=2),
+            )
+        )
+    db.commit()
+    monkeypatch.setenv("LIMITS_DISABLED", "true")
+    get_settings.cache_clear()
+    use_model(Turn(text="Отвечаю без лимита."))
+
+    response = _chat(client, auth_headers, message="Ещё вопрос")
+
+    assert response.status_code == 200
+    usage = _done(_events(response))["usage"]
+    assert usage["unlimited"] is True
+    assert usage["used_today"] == limit + 1

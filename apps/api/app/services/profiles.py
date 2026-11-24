@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import limits_disabled
 from app.core.errors import ServiceError
 from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
@@ -57,7 +58,12 @@ def minutes_limit(db: Session, user_id: uuid.UUID, email: str | None, plans: Pla
 
 
 def check_minutes_available(db: Session, user: AuthenticatedUser, plans: PlansConfig) -> None:
-    """Лимит проверяется до дорогих операций: без минут загрузка и проверка не начинаются."""
+    """Лимит проверяется до дорогих операций: без минут загрузка и проверка не начинаются.
+
+    Переключатель разработки LIMITS_DISABLED снимает проверку (минуты всё равно считаются).
+    """
+    if limits_disabled():
+        return
     limit = minutes_limit(db, user.id, user.email, plans)
     used = get_minutes_used(db, user.id, current_period())
     if used >= limit:

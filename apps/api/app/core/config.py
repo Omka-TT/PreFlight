@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "test", "production"] = "development"
+    # Переключатель для разработки: дневной лимит сообщений тренера и лимит минут
+    # (проверок) не действуют. Только при APP_ENV=development, иначе API и воркер не
+    # запускаются (check_limits_switch). Второе имя переменной — DEV_NO_LIMITS.
+    limits_disabled: bool = Field(
+        default=False, validation_alias=AliasChoices("LIMITS_DISABLED", "DEV_NO_LIMITS")
+    )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     # Список адресов фронтенда через запятую.
     cors_origins: str = "http://localhost:3000"
@@ -68,6 +74,15 @@ class Settings(BaseSettings):
     # Соединение, вернувшееся в пул раньше этого срока, отдаётся без проверки SELECT 1:
     # каждая проверка — обращение к далёкой базе (около 440 мс, замер 24.11.2026).
     db_ping_idle_sec: float = Field(default=30, ge=0, le=600)
+
+    def check_limits_switch(self) -> None:
+        """Лимиты можно выключить только при разработке: иначе запуск прерывается."""
+        if self.limits_disabled and self.app_env != "development":
+            raise ConfigurationError(
+                "LIMITS_DISABLED (DEV_NO_LIMITS) включён при APP_ENV="
+                f"{self.app_env}: выключать лимиты можно только при APP_ENV=development. "
+                "Уберите переменную из .env"
+            )
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -134,4 +149,11 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    settings.check_limits_switch()
+    return settings
+
+
+def limits_disabled() -> bool:
+    """Лимиты выключены переключателем разработки (проверено при запуске)."""
+    return get_settings().limits_disabled

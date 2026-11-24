@@ -65,6 +65,14 @@ export function UsageMeter({ userId, collapsed }: { userId: string; collapsed: b
 
   return (
     <div className="rounded-control border-border bg-card border p-3">
+      {query.data.limits_disabled ? (
+        <p
+          role="status"
+          className="bg-warning/15 text-warning rounded-control mb-2 px-2 py-1 text-xs font-medium"
+        >
+          {messages.usage.limitsOff}
+        </p>
+      ) : null}
       <div className="flex items-center justify-between text-xs">
         <span className="text-muted-foreground">{messages.usage.title}</span>
         <span className="font-medium">{messages.usage.plans[plan]}</span>

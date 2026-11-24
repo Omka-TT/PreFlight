@@ -84,6 +84,10 @@ class FakeStorage:
 def _isolated_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Тесты не зависят от каталога запуска и содержимого .env разработчика."""
     monkeypatch.setenv("CONFIG_DIR", str(REPO_CONFIG_DIR))
+    # Переключатель разработки из .env владельца не должен снимать лимиты в тестах.
+    monkeypatch.setenv("LIMITS_DISABLED", "false")
+    monkeypatch.setenv("DEV_NO_LIMITS", "false")
+    monkeypatch.setenv("APP_ENV", "development")
     get_settings.cache_clear()
     get_plans.cache_clear()
     eta_service.reset_cache()

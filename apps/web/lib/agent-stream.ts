@@ -28,6 +28,8 @@ export interface UsageToday {
   used_today: number;
   limit_today: number;
   left_today: number;
+  // Лимит выключен переключателем разработки LIMITS_DISABLED.
+  unlimited?: boolean;
 }
 
 export type AgentEvent =

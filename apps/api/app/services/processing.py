@@ -20,6 +20,7 @@ from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session
 
 from app.core.ai_config import AiConfig
+from app.core.config import limits_disabled
 from app.core.pipeline_config import PipelineConfig
 from app.core.plans import PlansConfig
 from app.core.processing_config import ProcessingConfig
@@ -274,7 +275,12 @@ def _mark(
 
 
 def _check_minutes_left(db: Session, job: Job, duration_sec: float, deps: ProcessingDeps) -> None:
-    """Ролик не должен уводить счётчик за лимит тарифа. Проверка до платных вызовов."""
+    """Ролик не должен уводить счётчик за лимит тарифа. Проверка до платных вызовов.
+
+    Переключатель разработки LIMITS_DISABLED снимает проверку; минуты всё равно списываются.
+    """
+    if limits_disabled():
+        return
     limit = Decimal(minutes_limit(db, job.user_id, None, deps.plans))
     used = get_minutes_used(db, job.user_id, current_period(deps.now().date()))
     needed = billed_minutes(duration_sec)

@@ -329,6 +329,11 @@
             "title": "Limit Today",
             "type": "integer"
           },
+          "unlimited": {
+            "default": false,
+            "title": "Unlimited",
+            "type": "boolean"
+          },
           "used_today": {
             "title": "Used Today",
             "type": "integer"
@@ -995,6 +1000,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "limits_disabled": {
+            "default": false,
+            "title": "Limits Disabled",
+            "type": "boolean"
           },
           "onboarding_completed": {
             "title": "Onboarding Completed",

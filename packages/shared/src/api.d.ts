@@ -600,6 +600,11 @@ export interface components {
             left_today: number;
             /** Limit Today */
             limit_today: number;
+            /**
+             * Unlimited
+             * @default false
+             */
+            unlimited: boolean;
             /** Used Today */
             used_today: number;
         };
@@ -849,6 +854,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Limits Disabled
+             * @default false
+             */
+            limits_disabled: boolean;
             /** Onboarding Completed */
             onboarding_completed: boolean;
             /**
