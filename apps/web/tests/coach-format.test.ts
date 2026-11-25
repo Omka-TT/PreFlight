@@ -33,9 +33,10 @@ describe("разметка ответа тренера", () => {
     });
   });
 
-  it("отмечает ответ облегчённой модели", () => {
-    expect(readMeta({ lite_model: "gemini-3.5-flash-lite" }).liteModel).toBe(true);
-    expect(readMeta({ lite_model: 1 }).liteModel).toBe(false);
+  it("отмечает подмену основной модели облегчённой", () => {
+    expect(readMeta({ lite_substitute: "gemini-3.5-flash-lite" }).liteModel).toBe(true);
+    // Прежняя отметка ставилась каждому ответу lite: по ней пометка не показывается.
+    expect(readMeta({ lite_model: "gemini-3.5-flash-lite" }).liteModel).toBe(false);
   });
 
   it("значок совета стоит после знака препинания и в старых ответах", () => {

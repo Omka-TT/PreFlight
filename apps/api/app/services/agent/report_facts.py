@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.schemas.review import ReviewReport
+from app.schemas.review import CriterionReport, ReviewReport
 
 MEASURED = "измерено"
 ESTIMATED = "измерено приблизительно"
@@ -18,7 +18,7 @@ REPORT_LABELS = {
     "измерено": MEASURED,
     "оценка": ESTIMATED,
     "по оценке ИИ": AI,
-    "измерено + по оценке ИИ": "измерено + по оценке ИИ",
+    "измерено + по оценке ИИ": "по измерениям и оценке ИИ",
 }
 LOUDNESS_ADVICE = "measured-loudness"
 
@@ -58,6 +58,7 @@ class ReportFacts:
     strong: tuple[str, ...] = ()
     loudness_text: str | None = None
     advice_texts: dict[str, str] = field(default_factory=dict)
+    advice_titles: dict[str, str] = field(default_factory=dict)
 
 
 def _stems(title: str) -> tuple[str, ...]:
@@ -117,6 +118,13 @@ def report_numbers(parsed: ReviewReport) -> set[str]:
     return set().union(*(numbers_in(text) for text in texts))
 
 
+def strong_criteria(parsed: ReviewReport, threshold: int) -> list[CriterionReport]:
+    """Сильные стороны: балл от порога и нет совета по этому критерию. Звук не сильная
+    сторона, пока в отчёте есть совет про громкость (у него критерий sound)."""
+    advised = {item.criterion for item in parsed.advice}
+    return [c for c in parsed.criteria if c.score >= threshold and c.key not in advised]
+
+
 def build_facts(
     parsed: ReviewReport, priorities: list[dict[str, Any]], threshold: int
 ) -> ReportFacts:
@@ -126,7 +134,8 @@ def build_facts(
             item.id: item.evidence_sec for item in parsed.advice if item.evidence_sec is not None
         },
         priority=tuple(str(item["advice_id"]) for item in priorities),
-        strong=tuple(c.title.lower() for c in parsed.criteria if c.score >= threshold),
+        strong=tuple(c.title.lower() for c in strong_criteria(parsed, threshold)),
         loudness_text=loudness,
         advice_texts={item.id: item.text for item in parsed.advice},
+        advice_titles={item.id: item.title for item in parsed.advice},
     )

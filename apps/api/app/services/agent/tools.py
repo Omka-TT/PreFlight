@@ -35,6 +35,7 @@ from app.services.agent.report_facts import (
     build_facts,
     report_numbers,
     sourced_values,
+    strong_criteria,
 )
 from app.services.reports import parse_report
 
@@ -340,7 +341,7 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
         "priorities": report_priorities(parsed),
         "advice_threshold": threshold,
         "strong": [
-            {"title": c.title, "score": c.score} for c in parsed.criteria if c.score >= threshold
+            {"title": c.title, "score": c.score} for c in strong_criteria(parsed, threshold)
         ],
     }
     ctx.refs.merge(refs)

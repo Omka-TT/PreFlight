@@ -15,6 +15,7 @@ stop_reason в agent_runs не хранится. До этой ветки он �
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from app.db.session import dispose_engines, get_session_factory  # noqa: E402
 from app.services.agent.loop import INTERRUPTED_NOTE  # noqa: E402
 
 SENTENCE_END = tuple('.!?…»)"')
+ADVICE_TAIL = re.compile(r"(?:\s*\[совет:[^\]]+\])+$")
 
 
 def main() -> int:
@@ -74,7 +76,8 @@ def main() -> int:
             if message is not None:
                 text = message.content.rstrip()
                 interrupted = text.endswith(INTERRUPTED_NOTE.strip())
-                clean_end = text.endswith(SENTENCE_END)
+                # Ссылки [совет:id] в конце ответа — после точки (с v8), это не обрыв.
+                clean_end = ADVICE_TAIL.sub("", text).endswith(SENTENCE_END)
                 stats["interrupted"] += 1 if interrupted else 0
                 stats["no_end"] += 0 if clean_end or interrupted else 1
                 flags = []
@@ -106,7 +109,9 @@ def main() -> int:
                 if meta.get("label_fixes"):
                     flags.append(f"меток исправлено: {meta['label_fixes']}")
                 # Версия промпта пишется с 24.11.2026 (v7); у старых ответов её нет.
-                prompt = str(meta.get("prompt", "до v7"))
+                prompt = str(
+                    meta.get("prompt", "кодом" if meta.get("source") == "code" else "до v7")
+                )
                 answer = f"{prompt}, {len(text)} симв." + (
                     f" ({', '.join(flags)})" if flags else ""
                 )

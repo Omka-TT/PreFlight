@@ -20,7 +20,10 @@ from typing import Any
 
 from app.services.agent.report_facts import NUMBER, SourcedValue, normal_number, numbers_in
 
-_WORDS = r"(?:измерено(?:\s+приблизительно)?|по\s+оценке\s+ИИ|по\s+измерени(?:ю|ям)|оценка)"
+_WORDS = (
+    r"(?:по\s+измерениям\s+и\s+оценке\s+ИИ|измерено(?:\s+приблизительно)?"
+    r"|по\s+оценке\s+ИИ|по\s+измерени(?:ю|ям)|оценка)"
+)
 # Метка модели в любых скобках: [измерено], (по оценке ИИ), [измерено + по оценке ИИ].
 _BRACKETED = re.compile(
     rf"[ \t]*[\[(]\s*{_WORDS}(?:\s*[+;,/и&]\s*{_WORDS})*\s*[+;,/]?\s*[\])]", re.IGNORECASE
@@ -31,6 +34,9 @@ _BARE = re.compile(
     r"(?<=[а-яё\d])[ \t]+по\s+измерени(?:ю|ям)\b",
     re.IGNORECASE | re.MULTILINE,
 )
+# Метка внутри скобок после числа: «(90 из 100, измерено + по оценке ИИ)» — так пишет код,
+# и модель повторяет это за историей диалога.
+_INSIDE = re.compile(rf"\s*,\s*{_WORDS}(?:\s*[+;,/и&]\s*{_WORDS})*(?=\s*\))", re.IGNORECASE)
 # Остатки: «[]», «[+]», «()».
 _EMPTY = re.compile(r"[ \t]*(?:\[[\s+;,]*\]|\([\s+;,]*\))")
 _TIMECODE = re.compile(r"(?<![\d:])\d{1,2}:[0-5]\d(?![\d:])")
@@ -41,7 +47,7 @@ _VERB_PAIR = re.compile(r"\b([а-яё]{4,})\s+(или|и)\s+([а-яё]{4,})\b", 
 def strip_labels(text: str) -> tuple[str, int]:
     """Текст без меток модели и число убранных."""
     removed = 0
-    for pattern in (_BRACKETED, _BARE, _EMPTY):
+    for pattern in (_BRACKETED, _INSIDE, _BARE, _EMPTY):
         text, count = pattern.subn("", text)
         removed += count
     return text, removed

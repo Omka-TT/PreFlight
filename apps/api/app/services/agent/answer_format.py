@@ -38,7 +38,18 @@ NOTHING_CONFIRMED = (
 # Пункт списка: «1) ».
 _ITEM = re.compile(r"(?:^|(?<=\s))(\d{1,2})\)\s+")
 _LOUDNESS = re.compile(r"LUFS|громкост", re.IGNORECASE)
-_WHAT_ELSE = re.compile(r"\bещ[её]\b|\bдальше\b|\bостал", re.IGNORECASE)
+_WHAT_ELSE = re.compile(
+    r"^\W*(?:а\s+)?что\s+(?:ещ[её]|дальше|осталось)\W*$"
+    r"|ещ[её]\s+(?:\w+\s+)?(?:улучш|исправ|доработ|подправ)"
+    r"|(?:улучш|исправ|доработ|подправ)\w*\s+(?:\w+\s+)?ещ[её]\b"
+    r"|что\s+осталось\s+(?:улучш|исправ|доработ)"
+    r"|ещ[её]\s+(?:\w+\s+)?(?:замечани|совет|проблем|ошибк)",
+    re.IGNORECASE,
+)
+# «На 0:53 — Добавь» → «На 0:53 — добавь» (в отчёте совет после тире с заглавной).
+_CAPITAL_AFTER_DASH = re.compile(
+    r"^((?:На|С|До|От)\s+\d{1,2}:[0-5]\d\s+—\s+|В конце ролика[^—\n]{0,30}—\s+)([А-ЯЁ])(?=[а-яё])"
+)
 # Формат кадра — не тайм-код.
 _ASPECT = re.compile(r"(?<![\d:])(?:9:16|16:9|1:1|4:5|3:4)(?![\d:])")
 _DROP_TIMECODE = re.compile(
@@ -51,6 +62,7 @@ _UNIT_AFTER = re.compile(
     r"\s*(?:LUFS|LU\b|dB|дБ|%|балл|из\s+\d|слов|просмотр|склеек|склейк)", re.IGNORECASE
 )
 _SMALL = 10
+_STEPS = 3
 
 
 @dataclass
@@ -254,7 +266,7 @@ def polish(
             node.text = " ".join(kept)
     if drop_item is not None:
         for node in nodes:
-            if node.text and drop_item(node.text):
+            if node.text and drop_item(_as_line(node)):
                 changes["hook_variants"] += 1
                 node.text = ""
                 node.markers = []
@@ -272,30 +284,49 @@ def polish(
         node.text = " ".join(parts)
 
     if loudness and facts is not None and facts.loudness_text is not None:
-        _add_loudness(nodes, facts, question, advised)
+        _add_loudness(nodes, facts)
+    if facts is not None and facts.priority and is_what_else(question):
+        # Первым — ближайший ещё не названный совет отчёта; иначе ответ собирает код.
+        rest = [item for item in facts.priority if item not in advised]
+        named = {marker for node in nodes for marker in node.markers}
+        if not rest or rest[0] not in named:
+            changes["what_else"] += 1
+            result.text = what_else_answer(facts, advised)
+            return result
     result.text = _render(nodes) or NOTHING_CONFIRMED
     return result
 
 
-def _add_loudness(
-    nodes: list[_Node], facts: ReportFacts, question: str, advised: Sequence[str]
-) -> None:
+def is_what_else(question: str) -> bool:
+    return bool(_WHAT_ELSE.search(question))
+
+
+def what_else_answer(facts: ReportFacts, advised: Sequence[str]) -> str:
+    """Ответ на «что ещё улучшить?» по отчёту: ещё не названные советы по порядку, а если
+    названы все — честный список без «критичных проблем нет» (названо — не исправлено)."""
+    rest = [item for item in facts.priority if item not in advised]
+    if rest:
+        nodes = [_Node("Следующее по отчёту:")]
+        nodes += [_Node(facts.advice_texts[a], item=True, markers=[a]) for a in rest[:_STEPS]]
+        return _render(nodes)
+    if not facts.priority:
+        strong = f" Сильные стороны: {', '.join(facts.strong)}." if facts.strong else ""
+        return f"Замечаний в отчёте нет.{strong}"
+    titles = ", ".join(_lower_first(facts.advice_titles[a]) for a in facts.priority)
+    text = f"Остальное я уже назвал: {titles}. Других замечаний в отчёте нет."
+    return _with_markers(_Node(text, markers=list(facts.priority)))
+
+
+def _lower_first(text: str) -> str:
+    return text[:1].lower() + text[1:]
+
+
+def _add_loudness(nodes: list[_Node], facts: ReportFacts) -> None:
     """Шаг про громкость из отчёта — последним пунктом (или отдельным абзацем)."""
     assert facts.loudness_text is not None
     step = _Node(facts.loudness_text, markers=[LOUDNESS_ADVICE])
     if not any(node.text for node in nodes):
-        rest = [a for a in facts.priority if a != LOUDNESS_ADVICE and a not in advised]
         nodes.clear()
-        if not rest and _WHAT_ELSE.search(question):
-            strong = f" Сильные стороны: {', '.join(facts.strong)}." if facts.strong else ""
-            nodes.append(
-                _Node(f"Критичных замечаний больше нет.{strong} Остался справочный ориентир.")
-            )
-            nodes.append(_Node(""))
-        elif rest and _WHAT_ELSE.search(question):
-            # Следующий по порядку отчёта, а громкость — после него.
-            nodes.append(_Node(facts.advice_texts[rest[0]], item=True, markers=[rest[0]]))
-            step.item = True
         nodes.append(step)
         return
     last = max((index for index, node in enumerate(nodes) if node.item), default=None)
@@ -304,6 +335,12 @@ def _add_loudness(
     else:
         step.item = True
         nodes.insert(last + 1, step)
+
+
+def _as_line(node: _Node) -> str:
+    """Строка для проверки вариантов хука: пункт — с номером и ссылками, как в ответе."""
+    marks = "".join(f" [совет:{marker}]" for marker in node.markers)
+    return f"1) {node.text}{marks}" if node.item else node.text
 
 
 def _render(nodes: list[_Node]) -> str:
@@ -322,7 +359,7 @@ def _render(nodes: list[_Node]) -> str:
 
 
 def _with_markers(node: _Node) -> str:
-    text = _tidy(node.text)
+    text = _CAPITAL_AFTER_DASH.sub(lambda m: m.group(1) + m.group(2).lower(), _tidy(node.text))
     if not node.markers:
         return text
     if text and text[-1] not in ".!?…:":

@@ -2,7 +2,12 @@
 
 import pytest
 
-from app.services.agent.answer_format import polish, step_violations, unknown_numbers
+from app.services.agent.answer_format import (
+    is_what_else,
+    polish,
+    step_violations,
+    unknown_numbers,
+)
 from app.services.agent.guard import KnownRefs
 from app.services.agent.report_facts import ReportFacts, SourcedValue, numbers_in
 
@@ -31,7 +36,16 @@ def refs() -> KnownRefs:
             priority=("ai-cta", "ai-hook", "measured-loudness"),
             strong=("хук", "темп"),
             loudness_text=LOUDNESS,
-            advice_texts={"ai-cta": "На 0:14 — Добавь призыв.", "ai-hook": "На 0:00 — Покажи."},
+            advice_texts={
+                "ai-cta": "На 0:14 — Добавь призыв.",
+                "ai-hook": "На 0:00 — Покажи.",
+                "measured-loudness": LOUDNESS,
+            },
+            advice_titles={
+                "ai-cta": "Призыв к действию",
+                "ai-hook": "Хук",
+                "measured-loudness": "Громкость",
+            },
         ),
     )
 
@@ -78,7 +92,7 @@ def test_what_else_names_next_advice_of_report_before_loudness(refs: KnownRefs) 
 
     polished = polish(text, refs, question="Что ещё улучшить?", advised=["ai-cta"])
 
-    assert polished.text == f"1) На 0:00 — Покажи. [совет:ai-hook]\n2) {STEP}"
+    assert polished.text == f"Следующее по отчёту:\n1) На 0:00 — покажи. [совет:ai-hook]\n2) {STEP}"
 
 
 def test_steps_follow_report_order(refs: KnownRefs) -> None:
@@ -131,3 +145,37 @@ def test_well_formed_answer_is_not_changed(refs: KnownRefs) -> None:
 
     assert polished.text == text
     assert not +polished.changes
+
+
+def test_nothing_left_is_not_called_no_problems(refs: KnownRefs) -> None:
+    advised = ["ai-cta", "ai-hook", "measured-loudness"]
+    text = "Критичных проблем больше нет, сильные стороны: хук, темп, звук."
+
+    assert polish(text, refs, question="Что ещё можно улучшить?", advised=advised).text == (
+        "Остальное я уже назвал: призыв к действию, хук, громкость. Других замечаний в отчёте "
+        "нет. [совет:ai-cta] [совет:ai-hook] [совет:measured-loudness]"
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Что ещё можно улучшить?", True),
+        ("что еще исправить", True),
+        ("А что дальше?", True),
+        ("Есть ещё замечания?", True),
+        ("Сделай ещё три варианта хука", False),
+        ("Что ещё написать в описании?", False),
+        ("Что исправить в первую очередь?", False),
+    ],
+)
+def test_what_else_question_is_recognized(question: str, expected: bool) -> None:
+    assert is_what_else(question) is expected
+
+
+def test_letter_after_dash_in_step_is_lowercase(refs: KnownRefs) -> None:
+    text = polish("1) На 0:14 — Добавь призыв. [совет:ai-cta]", refs).text
+
+    assert text == "1) На 0:14 — добавь призыв. [совет:ai-cta]"
+    keep = "Формат — Reels. Автор — Mazda."
+    assert polish(keep, refs).text == keep

@@ -11,6 +11,7 @@ from typing import Any
 from app.schemas.review import ReviewReport
 from app.services.agent.answer_format import polish
 from app.services.agent.guard import KnownRefs
+from app.services.agent.report_facts import strong_criteria
 from app.services.agent.tools import report_priorities
 
 PLAN_ITEMS = 3
@@ -25,7 +26,7 @@ def greeting_text(parsed: ReviewReport, threshold: int, refs: KnownRefs) -> str:
     elif priorities:
         head = "Критичных проблем нет. Что можно доработать по порядку:"
     else:
-        strong = ", ".join(c.title.lower() for c in parsed.criteria if c.score >= threshold)
+        strong = ", ".join(c.title.lower() for c in strong_criteria(parsed, threshold))
         tail = f" Сильные стороны: {strong}." if strong else ""
         return (
             f"Критичных проблем нет: замечаний в отчёте не осталось.{tail} Можно переписать "

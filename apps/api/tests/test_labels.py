@@ -10,7 +10,7 @@ VALUES = [
     SourcedValue(frozenset({"23.9"}), ("громк",), ("LUFS",), "измерено"),
     SourcedValue(frozenset({"3"}), ("средн", "длина", "плана"), (), "измерено приблизительно"),
     SourcedValue(frozenset({"90", "100"}), ("разбо", "голос"), (), "по оценке ИИ"),
-    SourcedValue(frozenset({"90"}), ("хук",), (), "измерено + по оценке ИИ"),
+    SourcedValue(frozenset({"90"}), ("хук",), (), "по измерениям и оценке ИИ"),
 ]
 
 
@@ -24,6 +24,7 @@ VALUES = [
         "Призыва нет [].",
         "Призыва нет, по оценке ИИ.",
         "Призыва нет (по оценке ИИ; измерено).",
+        "Призыва нет (по измерениям и оценке ИИ).",
     ],
 )
 def test_any_form_of_model_label_is_removed_whole(text: str) -> None:
@@ -44,10 +45,10 @@ def test_label_follows_source_of_the_named_number() -> None:
         "Средняя длина плана 3,0 с (измерено приблизительно)."
     )
     assert label_sentence("Хук сильный: 90 из 100, менять не надо.", VALUES).text == (
-        "Хук сильный: 90 из 100 (измерено + по оценке ИИ), менять не надо."
+        "Хук сильный: 90 из 100 (по измерениям и оценке ИИ), менять не надо."
     )
     assert label_sentence("Хук (90 из 100) сильный.", VALUES).text == (
-        "Хук (90 из 100, измерено + по оценке ИИ) сильный."
+        "Хук (90 из 100, по измерениям и оценке ИИ) сильный."
     )
 
 
@@ -81,3 +82,12 @@ def test_imperative_with_infinitive_is_flagged() -> None:
 
 def test_without_dictionary_grammar_check_is_off() -> None:
     assert verb_mismatches("Перезапиши или дополнить", None) == []
+
+
+def test_label_copied_from_history_is_not_doubled() -> None:
+    for label in ("измерено + по оценке ИИ", "по измерениям и оценке ИИ"):
+        text, removed = strip_labels(f"Хук сильный (оценка 90, {label}).")
+        assert (text, removed) == ("Хук сильный (оценка 90).", 1)
+        assert label_sentence(text, VALUES).text == (
+            "Хук сильный (оценка 90, по измерениям и оценке ИИ)."
+        )

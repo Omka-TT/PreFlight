@@ -43,5 +43,26 @@ def test_only_quoted_variants_are_checked() -> None:
 
 
 def test_hook_question_is_recognized() -> None:
-    assert is_hook_request("Перепиши хук") and is_hook_request("Как лучше первую фразу?")
+    assert is_hook_request("Перепиши мне хук")
+    assert is_hook_request("Предложи варианты первой фразы")
+    # Вопрос о хуке — шаги, а не варианты: слова пунктов не проверяются.
+    assert not is_hook_request("Почему у меня низкий хук?")
     assert not is_hook_request("Что с громкостью?")
+
+
+def test_step_of_another_advice_is_not_a_variant() -> None:
+    answer = "1) На 0:53 — добавь предложение подписаться на канал. [совет:ai-cta]"
+
+    assert invented_in_answer(answer, VOCABULARY, MORPH) == []
+
+
+def test_variants_without_guillemets_are_checked_too() -> None:
+    # Ответ 25.11.2026: первая фраза в прямых кавычках, варианты — пунктами без кавычек.
+    answer = (
+        'Сейчас: "Наверняка заядлые фанаты серии NFS".\n\n'
+        "1) В Need for Speed Carbon есть секретный салон Mazda, который открывается через "
+        "чит-код.\n"
+        "2) Перезапиши фразу: тайный гараж Mazda на 0:01. [совет:ai-hook]"
+    )
+
+    assert invented_in_answer(answer, VOCABULARY, MORPH) == ["гараж"]

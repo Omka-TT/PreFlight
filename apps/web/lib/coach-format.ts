@@ -66,7 +66,7 @@ export interface MessageMeta {
   actions: unknown[];
   replaced: boolean;
   status?: string;
-  // Ответила облегчённая модель (…-lite): под ответом пометка проверить числа.
+  // Основную модель подменила облегчённая: под ответом пометка проверить числа.
   liteModel: boolean;
 }
 
@@ -86,6 +86,6 @@ export function readMeta(meta: Record<string, unknown> | undefined): MessageMeta
     actions: Array.isArray(value.actions) ? value.actions : [],
     replaced: value.replaced === true,
     status: typeof value.status === "string" ? value.status : undefined,
-    liteModel: typeof value.lite_model === "string" && value.lite_model.length > 0,
+    liteModel: typeof value.lite_substitute === "string" && value.lite_substitute.length > 0,
   };
 }

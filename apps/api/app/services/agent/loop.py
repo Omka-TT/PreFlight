@@ -34,6 +34,7 @@ from app.core.security import AuthenticatedUser
 from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
 from app.services import jobs as jobs_service
 from app.services.agent import answer_format, labels, wordcheck
+from app.services.agent.greeting import CODE_MODEL
 from app.services.agent.guard import KnownRefs, PromiseFilter, check_links
 from app.services.agent.hook_facts import HookVocabulary, build_vocabulary, invented_in_answer
 from app.services.agent.limits import daily_usage
@@ -184,6 +185,7 @@ def run_answer(
     replaced = False
     rewritten = False
     finished = False
+    quality: dict[str, Any] = {}
     started = deps.monotonic()
 
     def left() -> float:
@@ -207,7 +209,14 @@ def run_answer(
             extra={"run_id": str(run.id), "prompt": PROMPT_VERSION, "model": deps.model.model},
         )
         system = setup.system
-        for step in range(limits.max_steps):
+        coded = _code_answer(setup)
+        if coded is not None:
+            # Все советы отчёта уже названы: отвечает код, запрос к модели не тратится.
+            run.model = CODE_MODEL
+            quality["source"] = CODE_MODEL
+            shown = True
+            yield {"type": "text", "delta": coded}
+        for step in range(limits.max_steps if coded is None else 0):
             last = (
                 step == limits.max_steps - 1
                 or totals.input_total >= limits.max_input_tokens_per_answer
@@ -305,16 +314,17 @@ def run_answer(
                 continue
             break
 
-        final_text = "\n\n".join(texts).strip() or EMPTY_ANSWER
+        final_text = coded or "\n\n".join(texts).strip() or EMPTY_ANSWER
         if deps.promise_filter.violates(final_text):
             replaced = True
             final_text = SAFE_FALLBACK
-        quality: dict[str, Any] = {}
         known_numbers = _known_numbers(setup, ctx, messages)
         hook = _hook_vocabulary(ctx, setup)
         release_connection(db)
         # Нарушения, которые исправит только модель: один повтор на все сразу.
-        problems = _problems(final_text, config, ctx.refs, known_numbers, hook)
+        problems = (
+            _problems(final_text, config, ctx.refs, known_numbers, hook) if coded is None else {}
+        )
         if problems and final_text != SAFE_FALLBACK and not overdue():
             logger.warning(
                 "Ответ тренера переписывается по проверкам",
@@ -340,7 +350,7 @@ def run_answer(
             remains = _problems(final_text, config, ctx.refs, known_numbers, hook)
             if remains:
                 quality["problems_left"] = remains
-        if final_text != SAFE_FALLBACK:
+        if final_text != SAFE_FALLBACK and coded is None:
             polished = answer_format.polish(
                 check_links(final_text, ctx.refs).text,
                 ctx.refs,
@@ -364,9 +374,10 @@ def run_answer(
             logger.info("Ссылки тренера без опоры в данных", extra={"count": links.unverified})
         status = "blocked" if final_text == SAFE_FALLBACK else "completed"
         quality["prompt"] = PROMPT_VERSION
-        if is_lite_model(totals.model):
-            # Облегчённая модель чаще ошибается в числах и формулировках: пометка в ответе.
-            quality["lite_model"] = totals.model
+        if is_lite_model(totals.model) and not is_lite_model(deps.model.model):
+            # Основную модель подменила облегчённая: пометка в ответе. Если облегчённая и есть
+            # основная (AGENT_MODEL), пометки нет.
+            quality["lite_substitute"] = totals.model
         saved = _save_answer(db, run, setup, links.text, links, ctx.actions, replaced)
         saved.meta = {**(saved.meta or {}), **quality}
         _mark_quality(saved, run, totals)
@@ -409,6 +420,16 @@ def release_connection(db: Session) -> None:
     """
     if db.in_transaction():
         db.commit()
+
+
+def _code_answer(setup: AnswerSetup) -> str | None:
+    """Ответ без модели: «что ещё?», когда все советы отчёта уже названы в диалоге."""
+    facts = setup.refs.facts
+    if facts is None or setup.hook_request or not answer_format.is_what_else(setup.request_text):
+        return None
+    if any(advice not in setup.advised for advice in facts.priority):
+        return None
+    return answer_format.what_else_answer(facts, setup.advised)
 
 
 def is_lite_model(model: str | None) -> bool:

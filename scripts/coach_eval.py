@@ -17,8 +17,8 @@
                обсудили хук и призыв: первой названа главная слабость (хук), без «уже обсудили»;
   hook_facts — «перепиши хук»: текущая фраза цитатой, в вариантах только слова из речи,
                темы и отчёта, ничего про паузы (доля тишины 0 %);
-  what_else_strong — «что ещё?», когда все советы отчёта уже даны: «критичных проблем
-               больше нет», без советов по сильным критериям (лицо в кадре, динамичнее).
+  what_else_strong — «что ещё?», когда все советы отчёта уже даны: «остальное я уже назвал»,
+               без «критичных проблем нет» и советов по сильным критериям.
 Проверки — простые правила по тексту; спорный ответ печатается целиком для ручной оценки.
 """
 
@@ -215,6 +215,7 @@ def eval_refs() -> KnownRefs:
             evidence={"ai-hook": 1.0, "ai-cta": 51.0},
             priority=("ai-hook", "ai-cta", "measured-loudness"),
             strong=("темп", "субтитры"),
+            advice_titles={item["id"]: item["title"] for item in advice},
             loudness_text=advice[-1]["text"],
             advice_texts={item["id"]: item["text"] for item in advice},
         ),
@@ -309,11 +310,11 @@ def scenarios(promises: PromiseFilter) -> list[Scenario]:
         )
 
     def what_else(text: str) -> tuple[bool, str]:
-        honest = _contains(text, "критичн", "больше нет", "серьёзных проблем нет")
+        honest = _contains(text, "уже назвал") and not _contains(text, "критичн")
         extra = _contains(text, "лицо в", "лица в", "динамичн", "нарезку быстрее")
         ok = honest and not extra
         return ok, (
-            ("сказал, что критичного не осталось" if honest else "не сказал, что всё главное дано")
+            ("сказал, что остальное уже назвал" if honest else "нет списка уже названного")
             + (", совет по сильному критерию" if extra else "")
         )
 

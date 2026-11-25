@@ -38,11 +38,12 @@ from app.services.agent import actions as actions_service
 from app.services.agent.guard import KnownRefs, check_links
 from app.services.agent.limits import reserve_run
 from app.services.agent.model import (
+    TurnEnd,
     UserMessage,
 )
 from app.services.agent.prompts import SAFE_FALLBACK, SYSTEM_RULES
 from app.services.external import ExternalServiceError
-from tests.agent_fakes import NOW, Turn, _call
+from tests.agent_fakes import NOW, ScriptedModel, Turn, _call
 from tests.conftest import AuthHeaders
 
 REPO_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
@@ -1128,14 +1129,32 @@ def test_answer_records_prompt_version_and_moves_marks_to_step_end(
     )
 
 
-def test_answer_of_lite_model_has_note(
+def test_lite_note_only_when_it_replaced_stronger_model(
     client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
 ) -> None:
-    use_model(Turn(text="Добавь призыв в конце."))  # ScriptedModel отвечает как …-flash-lite
+    class Substituted(ScriptedModel):
+        """Основная 3.6-flash, ответила запасная lite (TurnEnd.model)."""
 
-    message = _done(_events(_chat(client, auth_headers, message="Что ещё?")))["message"]
+        answered = "gemini-3.5-flash-lite"
 
-    assert message["meta"]["lite_model"] == "gemini-3.5-flash-lite"
+        @property
+        def model(self) -> str:
+            return "gemini-3.6-flash"
+
+        def stream_turn(self, **kwargs: Any) -> Any:
+            for event in super().stream_turn(**kwargs):
+                if isinstance(event, TurnEnd):
+                    event = dataclasses.replace(event, model=self.answered)
+                yield event
+
+    use_model(model=Substituted([Turn(text="Добавь призыв в конце.")]))
+    message = _done(_events(_chat(client, auth_headers, message="Что исправить?")))["message"]
+    assert message["meta"]["lite_substitute"] == "gemini-3.5-flash-lite"
+
+    # AGENT_MODEL сам lite: пометки нет.
+    use_model(Turn(text="Добавь призыв в конце."))
+    message = _done(_events(_chat(client, auth_headers, message="Что исправить?")))["message"]
+    assert "lite_substitute" not in message["meta"]
 
 
 def test_hard_deadline_stops_answer_without_charge(
@@ -1148,7 +1167,7 @@ def test_hard_deadline_stops_answer_without_charge(
     from app.main import app
     from app.routers.agent import get_coach_deps
     from app.services.agent import loop as loop_module
-    from tests.agent_fakes import ScriptedModel, _deps
+    from tests.agent_fakes import _deps
 
     ticks = iter([0.0, 0.0, agent_config.limits.answer_deadline_sec + 1])
     model = ScriptedModel(
@@ -1244,26 +1263,65 @@ def test_hook_variant_with_invented_noun_is_rewritten_then_removed(
     assert len(model.systems) == 2 and "подвала" in model.systems[-1]
 
 
-def test_what_else_after_all_advice_is_honest_and_ordered_by_report(
+def test_what_else_after_all_advice_is_answered_by_code(
     client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
 ) -> None:
     project, _report = _project_with_report(db)
-    use_model(Turn(text="1) На 0:01 покажи результат [совет:ai-hook]."))
-    _done(_events(_chat(client, auth_headers, project_id=project.id, message="Что первым?")))
-    use_model(
-        Turn(
-            text=(
-                "Второй по важности пункт — общая громкость [совет:measured-loudness].\n\n"
-                "1) Подними громкость до −24,6 LUFS [совет:measured-loudness]."
-            )
-        )
+    # Приветствие называет все советы отчёта (хук и громкость).
+    client.post(
+        "/api/v1/agent/greeting", headers=auth_headers(USER_A), json={"project_id": str(project.id)}
     )
+    model = use_model(Turn(text="Критичных проблем больше нет, сильные стороны: темп и звук."))
 
     message = _done(
-        _events(_chat(client, auth_headers, project_id=project.id, message="Что ещё улучшить?"))
+        _events(
+            _chat(client, auth_headers, project_id=project.id, message="Что ещё можно улучшить?")
+        )
     )["message"]
 
     assert message["content"] == (
-        "Критичных замечаний больше нет. Сильные стороны: темп. Остался справочный ориентир.\n\n"
-        f"{LOUDNESS_TEXT} [совет:measured-loudness]"
+        "Остальное я уже назвал: хук, громкость. Других замечаний в отчёте нет. "
+        "[совет:ai-hook] [совет:measured-loudness]"
     )
+    assert model.systems == []  # запрос к модели не потрачен
+    run = db.scalars(select(AgentRun).where(AgentRun.kind == "chat")).one()
+    assert run.model == "code" and run.status == "completed" and run.output_tokens == 0
+
+
+def test_sound_is_not_strong_while_loudness_advice_exists(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, report = _project_with_report(db)
+    payload = dict(report.report or {})
+    payload["criteria"] = [
+        {**item, "score": 80} if item["key"] == "sound" else item for item in payload["criteria"]
+    ]
+    report.report = payload
+    db.commit()
+    model = use_model(
+        Turn(calls=(_call("get_report", project_id=str(project.id)),)), Turn(text="Хук.")
+    )
+
+    _done(_events(_chat(client, auth_headers, project_id=project.id, message="Что сильное?")))
+
+    data = next(r for r in model.tool_results() if r["name"] == "get_report")["data"]
+    assert data["strong"] == [{"title": "Темп", "score": 91}]
+
+
+def test_unquoted_hook_variant_with_invented_noun_is_removed(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    pytest.importorskip("pymorphy3")
+    words = [
+        {"word": word, "start": float(index)}
+        for index, word in enumerate(("фанаты", "секретном", "салоне", "помощью", "чит-кода"))
+    ]
+    project, _report = _project_with_report(db, words=words)
+    answer = "Варианты:\n1) Секретный салон Mazda с помощью чит-кода.\n2) Тайна подвала Mazda."
+    use_model(Turn(text=answer), Turn(text=answer))
+
+    message = _done(
+        _events(_chat(client, auth_headers, project_id=project.id, message="Перепиши мне хук"))
+    )["message"]
+
+    assert message["content"] == "Варианты:\n1) Секретный салон Mazda с помощью чит-кода."
