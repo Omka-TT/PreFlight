@@ -26,11 +26,7 @@ export function UsageMeter({ userId, collapsed }: { userId: string; collapsed: b
 
   if (query.isPending) {
     return (
-      <div
-        role="status"
-        aria-label={messages.usage.loading}
-        className="rounded-control border-border bg-card border p-3"
-      >
+      <div role="status" aria-label={messages.usage.loading} className="surface p-3">
         <p className="text-muted-foreground text-xs">
           {query.failureCount > 0 ? messages.usage.retrying : messages.usage.loading}
         </p>
@@ -42,7 +38,7 @@ export function UsageMeter({ userId, collapsed }: { userId: string; collapsed: b
 
   if (query.isError) {
     return (
-      <div role="alert" className="rounded-control border-border bg-card border p-3">
+      <div role="alert" className="surface p-3">
         <p className="text-xs">{messages.usage.unavailable}</p>
         <Button
           variant="secondary"
@@ -64,7 +60,7 @@ export function UsageMeter({ userId, collapsed }: { userId: string; collapsed: b
   const percent = usagePercent(usage.minutes_used, usage.minutes_limit);
 
   return (
-    <div className="rounded-control border-border bg-card border p-3">
+    <div className="surface p-3">
       {query.data.limits_disabled ? (
         <p
           role="status"
@@ -88,7 +84,7 @@ export function UsageMeter({ userId, collapsed }: { userId: string; collapsed: b
         <div
           className={cn(
             "h-full rounded-full transition-[width] duration-200",
-            percent >= 90 ? "bg-danger" : "from-accent-from to-accent-to bg-linear-to-r",
+            percent >= 90 ? "bg-danger" : "bg-primary",
           )}
           style={{ width: `${percent}%` }}
         />
@@ -101,7 +97,7 @@ export function UsageMeter({ userId, collapsed }: { userId: string; collapsed: b
       </p>
       <Link
         href="/billing"
-        className="rounded-control from-accent-from to-accent-to text-primary-foreground focus-visible:ring-ring mt-3 flex h-9 items-center justify-center bg-linear-to-r text-sm font-medium transition duration-200 hover:opacity-90 focus-visible:ring-2 focus-visible:outline-none"
+        className="rounded-control bg-primary-soft text-primary hover:bg-primary-soft-hover hover:text-primary-hover focus-visible:ring-ring mt-3 flex h-9 items-center justify-center text-sm font-medium transition duration-150 focus-visible:ring-2 focus-visible:outline-none"
       >
         {messages.usage.upgrade}
       </Link>

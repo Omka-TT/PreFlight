@@ -66,7 +66,7 @@ export function CompareView({ projectId, versions, onAskCoach }: CompareViewProp
   );
 
   return (
-    <section className="rounded-card border-border bg-card space-y-4 border p-5">
+    <section className="surface space-y-4 p-5">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="mr-auto font-semibold">{text.title}</h2>
         {picker(before, setBefore, text.before)}

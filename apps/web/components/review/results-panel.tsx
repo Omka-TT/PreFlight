@@ -88,7 +88,7 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
   );
 
   return (
-    <section className="rounded-card border-border bg-card border p-5">
+    <section className="surface p-5">
       <h2 className="font-semibold">{text.title}</h2>
       <p className="text-muted-foreground mt-1 text-sm">{text.description}</p>
       {results.isError ? (

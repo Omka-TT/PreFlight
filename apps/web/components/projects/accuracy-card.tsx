@@ -25,7 +25,7 @@ export function AccuracyCard() {
   });
 
   return (
-    <section className="rounded-card border-border bg-card border p-5">
+    <section className="surface p-5">
       <h2 className="flex items-center gap-2 font-semibold">
         <Target className="text-primary h-5 w-5" aria-hidden="true" />
         {text.title}

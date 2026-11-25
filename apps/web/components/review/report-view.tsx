@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { downloadMarkers } from "@/lib/api-client";
 import type { CriterionReport, ReportResponse, ReviewReport, Version } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { scrollBehavior } from "@/lib/motion";
 import {
   formatTimecode,
   playbackQueryOptions,
@@ -129,7 +130,7 @@ function ReportContent({
     setHighlighted(adviceId);
     document
       .getElementById(`advice-${adviceId}`)
-      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      ?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
   }
   const report = data.report;
   const markers = timelineMarkers(report.advice, report.main_weakness, data.video_duration_sec);
@@ -138,7 +139,7 @@ function ReportContent({
     const video = videoRef.current;
     if (!video) return;
     video.currentTime = seconds;
-    video.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    video.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
     void video.play().catch(() => undefined);
   }
 
@@ -165,7 +166,7 @@ function ReportContent({
                     })}
                     onClick={() => seek(marker.seconds)}
                     className={cn(
-                      "focus-visible:ring-ring absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 border-white focus-visible:ring-2 focus-visible:outline-none dark:border-black",
+                      "focus-visible:ring-ring absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-card border-2 focus-visible:ring-2 focus-visible:outline-none",
                       marker.kind === "weakness" ? "bg-danger" : "bg-primary",
                     )}
                     style={{ left: `${marker.percent}%` }}
@@ -190,7 +191,7 @@ function ReportContent({
             </section>
           ) : null}
 
-          <section className="rounded-card border-border bg-card border p-5">
+          <section className="surface p-5">
             <h2 className="font-semibold">{text.advice}</h2>
             {report.advice.length === 0 ? (
               <p className="text-muted-foreground mt-2 text-sm">{text.adviceEmpty}</p>
@@ -244,7 +245,7 @@ function ReportContent({
         <h2 className="font-semibold">{text.subscores}</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {report.subscores.map((item) => (
-            <div key={item.key} className="rounded-card border-border bg-card border p-4">
+            <div key={item.key} className="surface p-4">
               <p className="text-muted-foreground text-xs">{item.title}</p>
               <p className="mt-1 text-2xl font-semibold">{item.score}</p>
               <ScoreBar score={item.score} />
@@ -302,7 +303,7 @@ function ReportContent({
 function ScoreCard({ data }: { data: ReportResponse }) {
   const report = data.report;
   return (
-    <section className="rounded-card border-border bg-card border p-5 md:p-6">
+    <section className="surface p-5 md:p-6">
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div>
           <p className="text-muted-foreground text-xs">{text.scoreLabel}</p>
@@ -370,7 +371,7 @@ function Player({
         preload="metadata"
         aria-label={text.videoLabel}
         onError={() => setBroken(true)}
-        className="rounded-card aspect-[9/16] w-full bg-black object-contain"
+        className="rounded-card bg-video aspect-[9/16] w-full object-contain"
       />
       {broken ? <p className="text-danger mt-2 text-xs">{text.videoError}</p> : null}
       {data.source_delete_after ? (
@@ -457,7 +458,7 @@ function CriterionCard({
   onSeek: (seconds: number) => void;
 }) {
   return (
-    <li className="rounded-card border-border bg-card border p-4">
+    <li className="surface p-4">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-semibold">{item.title}</h3>
         <span className="text-lg font-semibold">{item.score}</span>
@@ -522,7 +523,7 @@ function Facts({
   items: ReadonlyArray<{ key: string; title: string; value: string; label: string }>;
 }) {
   return (
-    <section className="rounded-card border-border bg-card border p-5">
+    <section className="surface p-5">
       <h2 className="font-semibold">{title}</h2>
       <dl className="mt-3 space-y-2">
         {items.map((item) => (

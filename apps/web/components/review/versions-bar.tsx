@@ -95,7 +95,7 @@ export function VersionsBar({
   }
 
   return (
-    <section className="rounded-card border-border bg-card flex flex-wrap items-center gap-3 border p-4">
+    <section className="surface flex flex-wrap items-center gap-3 p-4">
       {versions.length > 1 ? (
         <label className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">{text.label}</span>

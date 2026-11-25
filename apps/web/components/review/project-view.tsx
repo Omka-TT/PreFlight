@@ -217,7 +217,7 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
   // Повтор бесплатный (кеш) — сразу; спишутся минуты — сначала окно подтверждения.
   const needsConfirm = recheck !== null && recheck !== undefined && !recheck.free;
   return (
-    <section className="rounded-card border-border bg-card border p-5 md:p-6">
+    <section className="surface p-5 md:p-6">
       {again ? null : (
         <>
           <h2 className="text-lg font-semibold">{text.start.title}</h2>
@@ -286,11 +286,7 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
 function ProcessingPanel({ job }: { job: Job }) {
   const current = job.status === "queued" ? -1 : JOB_STEPS.indexOf(job.step);
   return (
-    <section
-      className="rounded-card border-border bg-card border p-5 md:p-6"
-      aria-live="polite"
-      aria-busy="true"
-    >
+    <section className="surface p-5 md:p-6" aria-live="polite" aria-busy="true">
       <div className="flex items-center gap-2">
         <LoaderCircle className="text-primary h-5 w-5 animate-spin" aria-hidden="true" />
         <h2 className="text-lg font-semibold">{text.processing.title}</h2>
@@ -316,7 +312,7 @@ function ProcessingPanel({ job }: { job: Job }) {
         className="bg-muted mt-4 h-2 overflow-hidden rounded-full"
       >
         <div
-          className="from-accent-from to-accent-to h-full rounded-full bg-linear-to-r transition-[width] duration-500"
+          className="bg-primary h-full rounded-full transition-[width] duration-500"
           style={{ width: `${Math.max(job.progress, 3)}%` }}
         />
       </div>

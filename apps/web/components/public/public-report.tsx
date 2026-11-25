@@ -57,7 +57,7 @@ export function PublicReport({ token }: { token: string }) {
           {formatMessage(text.expires, { date: dateFormatter.format(new Date(data.expires_at)) })}
         </p>
       </header>
-      <section className="rounded-card border-border bg-card border p-5">
+      <section className="surface p-5">
         <p className="text-muted-foreground text-xs">{reportText.scoreLabel}</p>
         <p className="mt-1 flex items-baseline gap-2">
           <span className="text-5xl font-semibold">{body.score}</span>
@@ -75,7 +75,7 @@ export function PublicReport({ token }: { token: string }) {
           <p className="mt-2 text-sm">{body.main_weakness.text}</p>
         </section>
       ) : null}
-      <section className="rounded-card border-border bg-card border p-5">
+      <section className="surface p-5">
         <h2 className="font-semibold">{reportText.advice}</h2>
         {body.advice.length === 0 ? (
           <p className="text-muted-foreground mt-2 text-sm">{reportText.adviceEmpty}</p>
@@ -108,7 +108,7 @@ export function PublicReport({ token }: { token: string }) {
         <h2 className="font-semibold">{reportText.criteria}</h2>
         <ul className="mt-3 grid gap-3 md:grid-cols-2">
           {body.criteria.map((item) => (
-            <li key={item.key} className="rounded-card border-border bg-card border p-4 text-sm">
+            <li key={item.key} className="surface p-4 text-sm">
               <div className="flex items-center justify-between">
                 <span className="font-semibold">{item.title}</span>
                 <span className="text-lg font-semibold">{item.score}</span>

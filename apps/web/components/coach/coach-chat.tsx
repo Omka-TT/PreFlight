@@ -658,7 +658,7 @@ function ActionCardView({ card, projectKey }: { card: ActionCard; projectKey: re
   });
   const status = decide.data?.status ?? card.status;
   return (
-    <div className="rounded-card border-border bg-card border p-3 text-sm">
+    <div className="surface p-3 text-sm">
       <p className="font-medium">
         {card.kind === "log_result" ? text.action.logResultTitle : text.action.recheckTitle}
       </p>

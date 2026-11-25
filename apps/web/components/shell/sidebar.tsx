@@ -22,7 +22,7 @@ export function Sidebar({ userId }: { userId: string }) {
   return (
     <aside
       className={cn(
-        "border-border bg-sidebar sticky top-0 hidden h-screen shrink-0 flex-col border-r p-3 transition-[width] duration-200 md:flex",
+        "bg-sidebar sticky top-0 hidden h-screen shrink-0 flex-col p-3 transition-[width] duration-200 md:flex",
         collapsed ? "w-[72px]" : "w-60",
       )}
     >
@@ -63,7 +63,7 @@ export function Sidebar({ userId }: { userId: string }) {
                 "rounded-control focus-visible:ring-ring flex h-10 items-center gap-3 px-3 text-sm font-medium transition duration-200 focus-visible:ring-2 focus-visible:outline-none",
                 collapsed && "justify-center px-0",
                 active
-                  ? "bg-muted text-foreground"
+                  ? "bg-primary-soft text-primary"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >

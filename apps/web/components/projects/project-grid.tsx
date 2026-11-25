@@ -112,7 +112,7 @@ function ProjectCard({ project }: { project: Project }) {
   });
 
   return (
-    <article className="rounded-card border-border bg-card flex h-full flex-col overflow-hidden border">
+    <article className="surface flex h-full flex-col overflow-hidden">
       <div className="bg-muted text-muted-foreground flex h-28 items-center justify-center">
         <SourceIcon className="h-8 w-8" aria-hidden="true" />
       </div>
