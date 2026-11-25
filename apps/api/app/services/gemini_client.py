@@ -39,7 +39,7 @@ from typing import Any
 
 from app.core.ai_config import AiReviewConfig
 from app.services.ai_review import FrameImage, ModelReply
-from app.services.external import ExternalServiceError
+from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.model_quota import ModelQuota
 from app.services.timings import record_gemini_attempt
 from app.services.timings import step as timed
@@ -391,24 +391,40 @@ class GeminiVideoModel:
     # ---------- Interactions API: повторы и запасные модели ----------
 
     def model_order(self) -> list[str]:
-        """Порядок моделей для следующего запроса.
+        """Модели для следующего запроса, по порядку.
 
         Первой идёт модель, ответившая успешно не дольше sticky_model_sec назад, затем
-        остальные в порядке из .env. Модели, недавно отказавшие (503, 429, таймаут), уходят
-        в конец: их пробуем, только если все остальные тоже не ответили.
+        остальные в порядке из .env. Исчерпавшие суточную квоту и недавно отказавшие (503,
+        429, таймаут) пропускаются: ждать их таймаута незачем. Если пропускаются все, но
+        квота есть, пробуем одну — ту, чей срок пропуска кончается раньше.
         """
         now = self._clock()
-        order = list(self._models)
+        order = [name for name in self._models if not self._exhausted(name)]
         if self._last_success is not None:
             name, moment = self._last_success
             if now - moment <= self.config.sticky_model_sec and name in order:
                 order = [name, *[item for item in order if item != name]]
         ready = [name for name in order if self._unavailable_until.get(name, 0.0) <= now]
-        cooling = sorted(
-            (name for name in order if name not in ready),
-            key=lambda name: self._unavailable_until[name],
+        if ready or not order:
+            return ready
+        return [min(order, key=lambda name: self._unavailable_until[name])]
+
+    def _exhausted(self, model: str) -> bool:
+        return self.quota is not None and self.quota.is_exhausted(model)
+
+    def ensure_available(self) -> None:
+        """До платных шагов: если суточная квота кончилась у всех моделей, проверка не
+        начинается (иначе впустую уходят Groq, загрузка ролика и минута ожидания)."""
+        if all(self._exhausted(name) for name in self._models):
+            raise self._overloaded(None)
+
+    def _overloaded(self, last_error: ExternalServiceError | None) -> ServiceOverloadedError:
+        tried = ", ".join(self._models)
+        return ServiceOverloadedError(
+            SERVICE,
+            f"Все модели Gemini недоступны или перегружены ({tried}). Попробуй позже",
+            details=last_error.details if last_error else None,
         )
-        return ready + cooling
 
     def unavailable_models(self) -> dict[str, float]:
         """Сколько секунд ещё пропускается каждая недавно отказавшая модель."""
@@ -430,13 +446,13 @@ class GeminiVideoModel:
         total_deadline = self._clock() + self.config.total_time_budget_sec
         order = self.model_order()
         last_error: ExternalServiceError | None = None
+        for model in self._models:
+            if self._exhausted(model):
+                # Суточная квота кончилась (отметка из файла переживает перезапуск).
+                record_gemini_attempt(model=model, attempt=0, sec=0.0, result="quota_day")
         for model in order:
             if self._clock() >= total_deadline:
                 break
-            if self.quota is not None and self.quota.is_exhausted(model):
-                # Суточная квота кончилась (отметка из файла переживает перезапуск).
-                record_gemini_attempt(model=model, attempt=0, sec=0.0, result="quota_day")
-                continue
             cooling = self._unavailable_until.get(model, 0.0) > self._clock()
             try:
                 interaction = self._create_with_retries(
@@ -460,13 +476,7 @@ class GeminiVideoModel:
             self._last_success = (model, self._clock())
             return interaction, model
 
-        tried = ", ".join(order)
-        raise ExternalServiceError(
-            SERVICE,
-            f"Все модели Gemini недоступны или перегружены ({tried}). Попробуй позже",
-            retryable=True,
-            details=last_error.details if last_error else None,
-        )
+        raise self._overloaded(last_error)
 
     def _create_with_retries(
         self,
@@ -508,7 +518,12 @@ class GeminiVideoModel:
                     )
                 per_minute = self.quota.minute_count(model)
                 remaining = deadline - self._clock()
-            timeout = min(self.config.request_timeout_sec, remaining)
+            limit = (
+                self.config.cooling_request_timeout_sec
+                if single_attempt
+                else self.config.request_timeout_sec
+            )
+            timeout = min(limit, remaining)
             started = self._clock()
             try:
                 with timed("gemini.generate"):

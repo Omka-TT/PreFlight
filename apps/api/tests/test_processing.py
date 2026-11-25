@@ -3,6 +3,7 @@
 Groq и Gemini подменены, хранилище в памяти, база — SQLite.
 """
 
+import dataclasses
 import datetime as dt
 import uuid
 from collections.abc import Iterator
@@ -13,6 +14,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, event, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.ai_config import load_ai_config
@@ -26,7 +28,7 @@ from app.schemas.review import Transcript as SpeechTranscript
 from app.services import jobs as jobs_service
 from app.services import reports as reports_service
 from app.services.cleanup import run_cleanup
-from app.services.external import ExternalServiceError
+from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.processing import ProcessingDeps
 from app.services.profiles import billed_minutes, current_period
 from app.services.review import ReviewDeps
@@ -872,3 +874,216 @@ def test_dev_switch_lifts_minutes_limit_but_minutes_are_still_counted(
     assert counter.minutes_used > limit
     me = client.get("/api/v1/me", headers=auth_headers(USER_A)).json()
     assert me["limits_disabled"] is True
+
+
+# ---------- Перегрузка Gemini и обрывы связи с базой (25.11.2026) ----------
+
+
+def _overloaded() -> ServiceOverloadedError:
+    # Настоящие details из ответа Google: ключ «message» раньше ронял logging с KeyError.
+    return ServiceOverloadedError(
+        "Gemini",
+        "Все модели Gemini недоступны или перегружены (a, b). Попробуй позже",
+        details={"http_status": 503, "status": "UNAVAILABLE", "message": "The model is overloaded"},
+    )
+
+
+def test_overload_is_expected_outcome_with_retry_and_no_charge(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    model = FakeVideoModel(replies(ai_payload()), unavailable=_overloaded())
+    transcriber = FakeTranscriber([("привет", 0.2, 0.6)])
+    deps = _deps(storage, clock, processing_config, model=model, transcriber=transcriber)
+
+    with caplog.at_level("WARNING"):
+        _worker(session_factory, deps).run_once()
+
+    status = _status(client, auth_headers, project_id)
+    job = _job(status)
+    # С первой попытки, без возврата в очередь и без «Непредвиденного сбоя».
+    assert job["status"] == "failed" and job["attempt"] == 1
+    assert job["reason"] == "overloaded" and job["retryable"] is True
+    assert "Минуты не списаны" in str(job["error"]) and "gemini" not in str(job["error"]).lower()
+    assert status["can_start"] is True
+    assert db.scalars(select(UsageCounter)).all() == []
+    assert "Непредвиденный" not in caplog.text
+    record = next(r for r in caplog.records if r.getMessage() == "Сервис анализа перегружен")
+    assert record.__dict__["http_status"] == 503
+    assert record.__dict__["reason"] == "The model is overloaded"
+    # До Groq и загрузки ролика дело не дошло.
+    assert transcriber.calls == 0 and model.opened == []
+
+
+def test_overload_during_request_is_the_same_outcome(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import review as review_module
+
+    def busy(*_args: object, **_kwargs: object) -> None:
+        raise _overloaded()
+
+    monkeypatch.setattr(review_module, "review_with_ai", busy)
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+
+    job = _job(_status(client, auth_headers, project_id))
+    assert job["status"] == "failed" and job["reason"] == "overloaded"
+
+
+def _db_down() -> OperationalError:
+    return OperationalError("SELECT 1", {}, Exception("failed to resolve host"))
+
+
+def test_lost_connection_while_saving_is_retried_without_second_charge(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import processing as processing_module
+
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    original = processing_module._save_new
+    calls: list[str] = []
+
+    def flaky(*args: Any, **kwargs: Any) -> None:
+        calls.append("save")
+        if len(calls) == 1:
+            raise _db_down()  # обрыв до записи
+        original(*args, **kwargs)
+        if len(calls) == 2:
+            raise _db_down()  # записано, но ответ сервера потерян
+
+    monkeypatch.setattr(processing_module, "_save_new", flaky)
+    model = FakeVideoModel(replies(ai_payload()))
+    pauses: list[float] = []
+    deps = dataclasses.replace(
+        _deps(storage, clock, processing_config, model=model), sleep=pauses.append
+    )
+
+    _worker(session_factory, deps).run_once()
+
+    assert _job(_status(client, auth_headers, project_id))["status"] == "succeeded"
+    assert len(calls) == 2 and len(pauses) == 2
+    # Один отчёт, одно списание, модель вызвана один раз.
+    assert len(db.scalars(select(Report)).all()) == 1
+    counter = db.scalars(select(UsageCounter)).one()
+    video = db.scalars(select(Video)).one()
+    assert counter.minutes_used == billed_minutes(float(video.duration or 0))
+    assert len(model.opened) == 1
+
+
+def test_failed_step_mark_does_not_stop_paid_review(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def down(*_args: object, **_kwargs: object) -> None:
+        raise _db_down()
+
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    monkeypatch.setattr(jobs_service, "mark_step", down)
+
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+
+    assert _job(_status(client, auth_headers, project_id))["status"] == "succeeded"
+
+
+def test_outcome_lost_with_database_is_written_when_it_returns(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import processing as processing_module
+
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    original = processing_module.apply_outcome
+
+    def down(*_args: object, **_kwargs: object) -> None:
+        raise _db_down()
+
+    monkeypatch.setattr(processing_module, "apply_outcome", down)
+    pauses: list[float] = []
+    model = FakeVideoModel(replies(ai_payload()), unavailable=_overloaded())
+    deps = dataclasses.replace(
+        _deps(storage, clock, processing_config, model=model), sleep=pauses.append
+    )
+    worker = _worker(session_factory, deps)
+
+    assert worker.run_once() is True
+    assert _job(_status(client, auth_headers, project_id))["status"] == "running"
+    assert pauses == list(processing_config.worker.persist_retry_delays_sec)
+
+    # База вернулась: итог дописывается сразу, а не через stale_after_sec.
+    monkeypatch.setattr(processing_module, "apply_outcome", original)
+    assert worker.run_once() is False
+    job = _job(_status(client, auth_headers, project_id))
+    assert job["status"] == "failed" and job["reason"] == "overloaded"
+
+
+def test_status_poll_of_active_job_is_one_query_without_report_body(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    engine: Engine,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+    _start(client, auth_headers, project_id)
+    _status(client, auth_headers, project_id)  # выборка замеров для оценки времени — в памяти
+    statements: list[str] = []
+
+    def count(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count)
+    try:
+        status = _status(client, auth_headers, project_id)
+    finally:
+        event.remove(engine, "before_cursor_execute", count)
+
+    assert _job(status)["status"] == "queued" and status["report_id"] is not None
+    assert len(statements) == 1
+    assert "reports.report" not in statements[0]

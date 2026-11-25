@@ -389,7 +389,7 @@ export interface paths {
         };
         /**
          * Get Status
-         * @description Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды.
+         * @description Статус для экрана обработки: фронтенд опрашивает раз в 4 секунды.
          */
         get: operations["get_status_api_v1_projects__project_id__status_get"];
         put?: never;
@@ -807,6 +807,8 @@ export interface components {
             id: string;
             /** Progress */
             progress: number;
+            /** Reason */
+            reason?: "overloaded" | null;
             /** Retryable */
             retryable: boolean;
             /**

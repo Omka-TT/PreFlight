@@ -9,6 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app import __version__
 from app.core.config import get_settings
@@ -46,6 +48,28 @@ def _database_busy_handler(_request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+class NoStoreMiddleware:
+    """Ответы API не кешируются браузером: Cache-Control задаёт сервер.
+
+    Фронтенд не ставит fetch(cache: "no-store"): с ним Chromium не использует кеш
+    предварительных запросов и шлёт OPTIONS перед каждым GET (стенд 25.11.2026: 5 из 5
+    против 1 из 5). Чистый ASGI, чтобы не мешать потоковым ответам тренера.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def with_header(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                if "cache-control" not in headers:
+                    headers["Cache-Control"] = "no-store"
+            await send(message)
+
+        await self._app(scope, receive, with_header if scope["type"] == "http" else send)
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     yield
@@ -75,7 +99,10 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # Предварительный запрос (OPTIONS) браузер повторяет не чаще раза в два часа.
+        max_age=7200,
     )
+    app.add_middleware(NoStoreMiddleware)
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(me.router, prefix=API_PREFIX)
     app.include_router(projects.router, prefix=API_PREFIX)

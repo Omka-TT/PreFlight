@@ -884,6 +884,18 @@
             "title": "Progress",
             "type": "integer"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "const": "overloaded",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
@@ -3579,7 +3591,7 @@
     },
     "/api/v1/projects/{project_id}/status": {
       "get": {
-        "description": "Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды.",
+        "description": "Статус для экрана обработки: фронтенд опрашивает раз в 4 секунды.",
         "operationId": "get_status_api_v1_projects__project_id__status_get",
         "parameters": [
           {

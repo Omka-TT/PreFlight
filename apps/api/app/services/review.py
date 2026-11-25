@@ -263,6 +263,7 @@ def run_review_full(
     step("analyze")
     # Файл проверяется до загрузки в Gemini: неподходящий ролик никуда не отправляется.
     validate_probe(probe, "review", pipeline_config)
+    deps.video_model.ensure_available()
     transcript, analysis, speech, outcome = _analyze_and_review(
         source,
         workdir,

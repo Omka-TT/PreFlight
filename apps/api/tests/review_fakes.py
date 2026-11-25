@@ -70,10 +70,15 @@ class FakeVideoModel:
     schema: dict[str, Any] | None = None
     session: FakeSession | None = None
     frames: list[Any] = field(default_factory=list)
+    unavailable: Exception | None = None
 
     @property
     def model(self) -> str:
         return "fake-model"
+
+    def ensure_available(self) -> None:
+        if self.unavailable is not None:
+            raise self.unavailable
 
     @contextmanager
     def open_video(

@@ -81,6 +81,10 @@ class VideoModel(Protocol):
     @property
     def model(self) -> str: ...
 
+    def ensure_available(self) -> None:
+        """ServiceOverloadedError, если заведомо нечем ответить (квоты исчерпаны)."""
+        ...
+
     def open_video(
         self,
         video_path: Path,

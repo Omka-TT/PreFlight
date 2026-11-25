@@ -39,6 +39,7 @@ class AiReviewConfig(_Strict):
     unavailable_cooldown_sec: float = Field(ge=0)
     quota_cooldown_sec: float = Field(ge=0)
     sticky_model_sec: float = Field(ge=0)
+    cooling_request_timeout_sec: float = Field(gt=0)
     backoff_sec: float = Field(ge=0)
 
 

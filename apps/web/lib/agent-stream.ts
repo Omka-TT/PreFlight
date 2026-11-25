@@ -131,7 +131,6 @@ async function postStream(
         Accept: "application/x-ndjson",
       },
       body: JSON.stringify(body),
-      cache: "no-store",
       signal: options.signal,
     });
     if (!response.ok) {

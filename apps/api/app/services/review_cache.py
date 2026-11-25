@@ -2,30 +2,45 @@
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Report
 from app.services.ai_prompts import RUBRIC_VERSION
 
 
+def _cached_filters(
+    user_id: uuid.UUID, sha: str, language: str | None, scoring_version: str
+) -> tuple[ColumnElement[bool], ...]:
+    return (
+        Report.user_id == user_id,
+        Report.content_sha256 == sha,
+        Report.rubric_version == RUBRIC_VERSION,
+        Report.scoring_version == scoring_version,
+        Report.language.is_(None) if language is None else Report.language == language,
+        Report.report.is_not(None),
+    )
+
+
 def find_cached_report(
     db: Session, user_id: uuid.UUID, sha: str, language: str | None, scoring_version: str
 ) -> Report | None:
-    language_filter = Report.language.is_(None) if language is None else Report.language == language
     return db.scalar(
         select(Report)
-        .where(
-            Report.user_id == user_id,
-            Report.content_sha256 == sha,
-            Report.rubric_version == RUBRIC_VERSION,
-            Report.scoring_version == scoring_version,
-            language_filter,
-            Report.report.is_not(None),
-        )
+        .where(*_cached_filters(user_id, sha, language, scoring_version))
         .order_by(Report.created_at.desc())
         .limit(1)
     )
+
+
+def has_cached_report(
+    db: Session, user_id: uuid.UUID, sha: str, language: str | None, scoring_version: str
+) -> bool:
+    """Есть ли отчёт для этого файла — без загрузки самого отчёта (для статуса)."""
+    statement = (
+        select(Report.id).where(*_cached_filters(user_id, sha, language, scoring_version)).limit(1)
+    )
+    return db.scalar(statement) is not None
 
 
 def project_language(options: dict[str, object] | None) -> str | None:

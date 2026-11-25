@@ -263,3 +263,25 @@ def test_dead_idle_connection_is_replaced(engine: Engine) -> None:
     finally:
         test_engine.dispose()
     assert calls == [1]
+
+
+# ---------- Сбой DNS ----------
+
+
+def test_dns_failure_uses_last_known_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    monkeypatch.setattr(db_session, "_known_addresses", {})
+    pauses: list[float] = []
+
+    def works(host: str, port: int, **_kw: Any) -> list[Any]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", port))]
+
+    def broken(*_args: Any, **_kw: Any) -> list[Any]:
+        raise socket.gaierror(11002, "getaddrinfo failed")
+
+    # Адрес ещё неизвестен: подключение само сообщит об ошибке.
+    assert db_session.resolve_with_memory("db", 5432, lookup=broken, sleep=pauses.append) is None
+    assert db_session.resolve_with_memory("db", 5432, lookup=works, sleep=pauses.append) is None
+    address = db_session.resolve_with_memory("db", 5432, lookup=broken, sleep=pauses.append)
+    assert address == "10.0.0.7"

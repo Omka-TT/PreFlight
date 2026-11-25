@@ -10,7 +10,7 @@ from typing import Any, ClassVar
 import pytest
 
 from app.core.ai_config import AiReviewConfig, load_ai_config
-from app.services.external import ExternalServiceError
+from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.gemini_client import GeminiVideoModel, google_error_details, make_sdk_client
 
 REPO_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
@@ -605,23 +605,39 @@ def test_last_successful_model_goes_first_only_for_a_while(config: AiReviewConfi
     assert model.model_order() == ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
 
 
-def test_cooling_models_are_last_resort_with_single_attempt(config: AiReviewConfig) -> None:
+def test_all_models_cooling_gives_one_short_attempt(config: AiReviewConfig) -> None:
     clock = Clock()
-    calls = FakeInteractions([SdkError(503), interaction()])
+    calls = FakeInteractions([SdkError(503)])
     model = _model(
         config, FakeFiles(states=["ACTIVE"]), calls, fallbacks=("gemini-3.6-flash",), clock=clock
     )
     model._unavailable_until = {"gemini-3.8-flash": 100.0, "gemini-3.6-flash": 50.0}
 
-    (reply,) = _generate(model)
+    with pytest.raises(ServiceOverloadedError):
+        _generate(model)
 
-    # Обе «остывают»: сначала та, что освободится раньше, по одной попытке без пауз.
-    assert [request["model"] for request in calls.requests] == [
-        "gemini-3.6-flash",
-        "gemini-3.8-flash",
-    ]
+    # Только та, чей пропуск кончается раньше, один раз и с коротким таймаутом.
+    assert [request["model"] for request in calls.requests] == ["gemini-3.6-flash"]
+    assert calls.requests[0]["timeout"] == config.cooling_request_timeout_sec
     assert clock.sleeps == []
-    assert reply.model_version == "gemini-3.8-flash"
+
+
+def test_cooling_models_are_skipped_while_another_is_ready(config: AiReviewConfig) -> None:
+    clock = Clock()
+    calls = FakeInteractions([interaction()])
+    model = _model(
+        config,
+        FakeFiles(states=["ACTIVE"]),
+        calls,
+        fallbacks=("gemini-3.6-flash", "gemini-3.5-flash-lite"),
+        clock=clock,
+    )
+    model._unavailable_until = {"gemini-3.8-flash": 100.0, "gemini-3.6-flash": 50.0}
+
+    _generate(model)
+
+    # Обе сильные недавно отказали: ни одного ожидания, сразу третья.
+    assert [request["model"] for request in calls.requests] == ["gemini-3.5-flash-lite"]
 
 
 def test_daily_quota_skips_model_for_longer(config: AiReviewConfig) -> None:
@@ -803,3 +819,19 @@ def test_local_daily_counter_stops_requests_at_rpd(config: AiReviewConfig, tmp_p
 
     # Первый ответ исчерпал rpd=1 у основной: второй запрос сразу к запасной.
     assert [r["model"] for r in calls.requests] == ["gemini-3.6-flash", "gemini-3.8-flash"]
+
+
+def test_review_does_not_start_when_all_daily_quotas_are_used(
+    config: AiReviewConfig, tmp_path: Path
+) -> None:
+    clock = Clock()
+    quota = _quota(tmp_path, clock)
+    model = _quota_model(config, FakeInteractions([]), quota, clock)
+    model.ensure_available()
+
+    quota.mark_daily_exhausted("gemini-3.6-flash")
+    model.ensure_available()  # вторая ещё есть
+    quota.mark_daily_exhausted("gemini-3.8-flash")
+
+    with pytest.raises(ServiceOverloadedError):
+        model.ensure_available()

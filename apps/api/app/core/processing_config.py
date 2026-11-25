@@ -17,6 +17,7 @@ class WorkerConfig(_Strict):
     stale_after_sec: float = Field(gt=0)
     max_attempts: int = Field(ge=1, le=5)
     cleanup_interval_sec: float = Field(gt=0)
+    persist_retry_delays_sec: tuple[float, ...] = Field(max_length=10)
 
 
 class RetentionConfig(_Strict):
