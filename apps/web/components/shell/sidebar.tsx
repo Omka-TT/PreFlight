@@ -60,7 +60,7 @@ export function Sidebar({ userId }: { userId: string }) {
               aria-current={active ? "page" : undefined}
               title={collapsed ? messages.nav[key] : undefined}
               className={cn(
-                "rounded-control focus-visible:ring-ring flex h-10 items-center gap-3 px-3 text-sm font-medium transition duration-200 focus-visible:ring-2 focus-visible:outline-none",
+                "rounded-control focus-visible:ring-ring flex h-10 items-center gap-3 px-3 text-sm font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset",
                 collapsed && "justify-center px-0",
                 active
                   ? "bg-primary-soft text-primary"
