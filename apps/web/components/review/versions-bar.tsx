@@ -25,28 +25,16 @@ type Phase =
   | { kind: "done"; number: number }
   | { kind: "error"; message: string };
 
-interface VersionsBarProps {
-  projectId: string;
-  versions: Version[];
-  selectedVideoId: string | null;
-  canUpload: boolean;
-  onSelect: (videoId: string | null) => void;
+export interface VersionUpload {
+  phase: Phase;
+  busy: boolean;
+  onFile: (event: ChangeEvent<HTMLInputElement>) => Promise<void>;
 }
 
-/** Переключатель версий и загрузка исправленной версии (та же подписанная ссылка, что и на Home). */
-export function VersionsBar({
-  projectId,
-  versions,
-  selectedVideoId,
-  canUpload,
-  onSelect,
-}: VersionsBarProps) {
+/** Загрузка исправленной версии (та же подписанная ссылка, что и на Home). */
+export function useVersionUpload(projectId: string, onUploaded: () => void): VersionUpload {
   const queryClient = useQueryClient();
-  const inputRef = useRef<HTMLInputElement>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
-  const latest = versions.at(-1);
-  const selected = versions.find((item) => item.video_id === selectedVideoId) ?? latest;
-  const busy = phase.kind === "uploading" || phase.kind === "registering";
 
   async function onFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -90,73 +78,101 @@ export function VersionsBar({
     }
     void queryClient.invalidateQueries({ queryKey: [VERSIONS_QUERY_KEY, projectId] });
     void queryClient.invalidateQueries({ queryKey: [PROJECT_STATUS_QUERY_KEY, projectId] });
-    onSelect(null);
+    onUploaded();
     setPhase({ kind: "done", number: created.data.items.at(-1)?.version_number ?? 0 });
   }
 
+  return { phase, busy: phase.kind === "uploading" || phase.kind === "registering", onFile };
+}
+
+export function VersionUploadButton({ upload }: { upload: VersionUpload }) {
+  const inputRef = useRef<HTMLInputElement>(null);
   return (
-    <section className="surface flex flex-wrap items-center gap-3 p-4">
-      {versions.length > 1 ? (
-        <label className="flex items-center gap-2 text-sm">
-          <span className="text-muted-foreground">{text.label}</span>
-          <select
-            value={selected?.video_id ?? ""}
-            onChange={(event) =>
-              onSelect(event.target.value === latest?.video_id ? null : event.target.value)
-            }
-            className="rounded-control border-input bg-background h-9 border px-2 text-sm"
-          >
-            {versions.map((item) => (
-              <option key={item.video_id} value={item.video_id}>
-                {item.score === null
-                  ? formatMessage(text.optionUnchecked, { number: item.version_number })
-                  : formatMessage(text.optionScore, {
-                      number: item.version_number,
-                      score: item.score,
-                    })}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
+    <>
       <input
         ref={inputRef}
         type="file"
         accept="video/mp4,video/quicktime,.mp4,.mov"
         className="sr-only"
         tabIndex={-1}
-        onChange={(event) => void onFile(event)}
+        aria-hidden="true"
+        onChange={(event) => void upload.onFile(event)}
       />
       <Button
         variant="secondary"
         size="sm"
-        disabled={!canUpload || busy}
-        title={canUpload ? undefined : text.busy}
+        title={text.upload}
+        disabled={upload.busy}
         onClick={() => inputRef.current?.click()}
       >
-        {busy ? (
+        {upload.busy ? (
           <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
         ) : (
           <Upload className="h-4 w-4" aria-hidden="true" />
         )}
-        {text.upload}
+        {text.uploadShort}
       </Button>
-      <p role="status" className="text-muted-foreground text-xs">
-        {phase.kind === "uploading"
-          ? formatMessage(text.uploading, { percent: phase.percent })
-          : phase.kind === "registering"
-            ? text.registering
-            : phase.kind === "done"
-              ? formatMessage(text.uploaded, { number: phase.number })
-              : null}
+    </>
+  );
+}
+
+export function VersionUploadStatus({ upload }: { upload: VersionUpload }) {
+  const { phase } = upload;
+  if (phase.kind === "idle") return null;
+  if (phase.kind === "error") {
+    return (
+      <p role="alert" className="text-danger text-sm">
+        {text.uploadError}: {phase.message}
       </p>
-      {phase.kind === "error" ? (
-        <p role="alert" className="text-danger w-full text-xs">
-          {text.uploadError}: {phase.message}
-        </p>
-      ) : null}
+    );
+  }
+  return (
+    <p role="status" className="text-muted-foreground text-sm">
+      {phase.kind === "uploading"
+        ? formatMessage(text.uploading, { percent: phase.percent })
+        : phase.kind === "registering"
+          ? text.registering
+          : formatMessage(text.uploaded, { number: phase.number })}
+    </p>
+  );
+}
+
+interface VersionPickerProps {
+  versions: Version[];
+  selectedVideoId: string | null;
+  onSelect: (videoId: string | null) => void;
+}
+
+/** Выбор версии; одна версия — выбирать нечего. */
+export function VersionPicker({ versions, selectedVideoId, onSelect }: VersionPickerProps) {
+  const latest = versions.at(-1);
+  const selected = versions.find((item) => item.video_id === selectedVideoId) ?? latest;
+  if (versions.length < 2) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <label className="flex items-center gap-2 text-sm">
+        <span className="text-muted-foreground">{text.label}</span>
+        <select
+          value={selected?.video_id ?? ""}
+          onChange={(event) =>
+            onSelect(event.target.value === latest?.video_id ? null : event.target.value)
+          }
+          className="rounded-control border-input bg-background h-9 border px-2 text-sm"
+        >
+          {versions.map((item) => (
+            <option key={item.video_id} value={item.video_id}>
+              {item.score === null
+                ? formatMessage(text.optionUnchecked, { number: item.version_number })
+                : formatMessage(text.optionScore, {
+                    number: item.version_number,
+                    score: item.score,
+                  })}
+            </option>
+          ))}
+        </select>
+      </label>
       {selected && latest && selected.video_id !== latest.video_id ? (
-        <p className="text-warning flex w-full flex-wrap items-center gap-2 text-xs">
+        <p className="text-warning flex flex-wrap items-center gap-2 text-sm">
           {formatMessage(text.viewingOld, {
             number: selected.version_number,
             latest: latest.version_number,
@@ -170,6 +186,6 @@ export function VersionsBar({
           </button>
         </p>
       ) : null}
-    </section>
+    </div>
   );
 }

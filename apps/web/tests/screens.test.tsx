@@ -92,6 +92,28 @@ function render(node: ReactNode, seed: (client: QueryClient) => void = () => und
   return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
 
+function reportResponse(body: ReviewReport): ReportResponse {
+  return {
+    id: REPORT_ID,
+    project_id: PROJECT_ID,
+    video_id: VIDEO_2,
+    version_number: 2,
+    created_at: NOW,
+    video_duration_sec: 54,
+    from_cache: false,
+    source_available: true,
+    source_delete_after: null,
+    report: body,
+  };
+}
+
+/** Что видно без нажатий: всё, кроме содержимого закрытых <details>. */
+function visible(html: string): string {
+  return html.replace(/<details[^>]*>(.*?)<\/details>/gs, (_all, inner: string) =>
+    inner.replace(/(<\/summary>).*/s, "$1"),
+  );
+}
+
 describe("экраны этапа 7 загружаются и рендерятся", () => {
   it("страница проекта", async () => {
     const { ProjectView } = await import("@/components/review/project-view");
@@ -100,18 +122,7 @@ describe("экраны этапа 7 загружаются и рендерятс
 
   it("отчёт с действиями, тренером и результатами", async () => {
     const { ReportView } = await import("@/components/review/report-view");
-    const data: ReportResponse = {
-      id: REPORT_ID,
-      project_id: PROJECT_ID,
-      video_id: VIDEO_2,
-      version_number: 2,
-      created_at: NOW,
-      video_duration_sec: 54,
-      from_cache: false,
-      source_available: true,
-      source_delete_after: null,
-      report,
-    };
+    const data = reportResponse(report);
     const html = render(
       <ReportView projectId={PROJECT_ID} reportId={REPORT_ID} versions={versions} />,
       (client) => client.setQueryData([REPORT_QUERY_KEY, PROJECT_ID, REPORT_ID], data),
@@ -123,6 +134,80 @@ describe("экраны этапа 7 загружаются и рендерятс
     expect(html).toContain("Результат публикации");
     // Без дубля «Не откалибровано: Не откалибровано».
     expect(html).not.toContain("Не откалибровано: Не откалибровано");
+  });
+
+  it("отчёт: подписи на виду, не больше трёх советов, порядок, без повторов", async () => {
+    const { ReportView } = await import("@/components/review/report-view");
+    const item = report.advice[0];
+    if (!item) throw new Error("нет совета");
+    const body: ReviewReport = {
+      ...report,
+      verdict_note: "Вердикт не выше среднего",
+      advice: [
+        {
+          ...item,
+          id: "measured-loudness",
+          criterion: "sound",
+          title: "Громкость",
+          text: "Тихо",
+          evidence_sec: null,
+          source: "измерено",
+        },
+        {
+          ...item,
+          id: "ai-pace",
+          criterion: "pace",
+          title: "Темп",
+          text: "На 0:07 — ускорь",
+          evidence_sec: 7,
+        },
+        {
+          ...item,
+          id: "ai-cta",
+          criterion: "cta",
+          title: "Призыв",
+          text: "На 0:53 — добавь",
+          evidence_sec: 53,
+        },
+        item,
+      ],
+    };
+    const html = render(
+      <ReportView projectId={PROJECT_ID} reportId={REPORT_ID} versions={versions} />,
+      (client) =>
+        client.setQueryData([REPORT_QUERY_KEY, PROJECT_ID, REPORT_ID], reportResponse(body)),
+    );
+    const open = visible(html);
+    expect(open).toContain(body.disclaimer);
+    expect(open).toContain("Не откалибровано: веса экспертные");
+    expect(open).toContain("Хук: 25 из 100.");
+    // Главная слабость первой, громкость — под «Ещё замечания».
+    const ids = [...html.matchAll(/id="advice-([a-z-]+)"/g)].map((match) => match[1]);
+    expect(ids).toEqual(["ai-hook", "ai-pace", "ai-cta", "measured-loudness"]);
+    expect(open.match(/id="advice-/g)).toHaveLength(3);
+    expect(open).toContain("Ещё замечания: 1");
+    // Обоснования, расчёт балла и примечание к вердикту — по нажатию.
+    expect(open).not.toContain("Первые секунды без действия");
+    expect(open).not.toContain("Вердикт не выше среднего");
+    expect(html).toContain("Вердикт не выше среднего");
+    expect(html).toContain("Расчёт балла");
+    // Секунда — кнопка внутри текста: отдельной «Перейти к 0:53» рядом с советом нет.
+    expect(html).not.toContain(">Перейти к");
+    expect(html.match(/Хук: 25 из 100\./g)).toHaveLength(1);
+  });
+
+  it("отчёт без видео: секунды остаются текстом, а не мёртвыми кнопками", async () => {
+    const { ReportView } = await import("@/components/review/report-view");
+    const html = render(
+      <ReportView projectId={PROJECT_ID} reportId={REPORT_ID} versions={versions} />,
+      (client) =>
+        client.setQueryData([REPORT_QUERY_KEY, PROJECT_ID, REPORT_ID], {
+          ...reportResponse(report),
+          source_available: false,
+        }),
+    );
+    expect(html).not.toContain('aria-label="Перейти к');
+    expect(html).toContain("0:01");
   });
 
   it("сравнение версий", async () => {
@@ -207,17 +292,18 @@ describe("экраны этапа 7 загружаются и рендерятс
   });
 
   it("версии и окно ссылки", async () => {
-    const { VersionsBar } = await import("@/components/review/versions-bar");
+    const { VersionPicker, VersionUploadButton } = await import("@/components/review/versions-bar");
     const { ShareDialog } = await import("@/components/review/share-dialog");
     const shares: ShareList = { items: [] };
     expect(
       render(
-        <VersionsBar
-          projectId={PROJECT_ID}
-          versions={versions}
-          selectedVideoId={VIDEO_1}
-          canUpload
-          onSelect={() => undefined}
+        <VersionPicker versions={versions} selectedVideoId={VIDEO_1} onSelect={() => undefined} />,
+      ),
+    ).toContain("Ты смотришь версию 1");
+    expect(
+      render(
+        <VersionUploadButton
+          upload={{ phase: { kind: "idle" }, busy: false, onFile: () => Promise.resolve() }}
         />,
       ),
     ).toContain("Загрузить исправленную версию");
@@ -244,6 +330,7 @@ describe("экраны этапа 7 загружаются и рендерятс
     );
     expect(html).toContain("Обзор");
     expect(html).toContain("Скачать маркеры (CSV)");
-    expect(html).toContain(report.disclaimer);
+    expect(visible(html)).toContain(report.disclaimer);
+    expect(visible(html)).toContain("Не откалибровано: веса экспертные");
   });
 });

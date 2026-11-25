@@ -70,10 +70,18 @@
      ним блок навсегда остаётся отдельным слоем, и диалоги уходят под верхнюю панель. */
   --animate-fade-in: fade-in 200ms ease-out;
   --animate-rise-in: rise-in 220ms ease-out;
+  --animate-ring-fill: ring-fill 250ms ease-out;
 
   @keyframes fade-in {
     from {
       opacity: 0;
+    }
+  }
+
+  /* Круг балла заполняется от нуля: 346 — длина окружности в score-ring.tsx. */
+  @keyframes ring-fill {
+    from {
+      stroke-dashoffset: 346;
     }
   }
 

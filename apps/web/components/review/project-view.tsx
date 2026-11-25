@@ -9,6 +9,7 @@ import {
   Film,
   LoaderCircle,
   PlayCircle,
+  RotateCw,
   SearchX,
   VideoOff,
 } from "lucide-react";
@@ -21,7 +22,13 @@ import { browserReviewDeps } from "@/components/review/deps";
 import { ReportView } from "@/components/review/report-view";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { VERSIONS_QUERY_KEY, VersionsBar } from "@/components/review/versions-bar";
+import {
+  useVersionUpload,
+  VersionPicker,
+  VERSIONS_QUERY_KEY,
+  VersionUploadButton,
+  VersionUploadStatus,
+} from "@/components/review/versions-bar";
 import { getProject, listVersions, startReview } from "@/lib/api-client";
 import type { Job, ProjectStatus, VersionList } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
@@ -89,6 +96,8 @@ function ProjectBody({
   status: UseQueryResult<ProjectStatus>;
 }) {
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  // Загрузка версии живёт здесь: отчёт при смене версии пересоздаётся, а загрузка продолжается.
+  const upload = useVersionUpload(projectId, () => setSelectedVideoId(null));
   const versions = useQuery({
     // Номер версии и отчёт в ключе: список обновляется после загрузки и проверки.
     queryKey: [
@@ -151,21 +160,21 @@ function ProjectBody({
 
   return (
     <div className="space-y-6">
-      {list.length > 0 && (data.report_id || list.length > 1) ? (
-        <VersionsBar
-          projectId={projectId}
-          versions={list}
-          selectedVideoId={selected?.video_id ?? null}
-          canUpload={!isJobActive(data)}
-          onSelect={setSelectedVideoId}
-        />
-      ) : null}
+      <VersionPicker
+        versions={list}
+        selectedVideoId={selected?.video_id ?? null}
+        onSelect={setSelectedVideoId}
+      />
+      <VersionUploadStatus upload={upload} />
       {selected ? null : (
         <>
           {job?.status === "failed" ? <FailedPanel job={job} /> : null}
-          <StartPanel projectId={projectId} status={data} />
+          {data.report_id && job?.status !== "failed" ? null : (
+            <StartPanel projectId={projectId} status={data} />
+          )}
         </>
       )}
+      {!reportId && list.length > 1 ? <VersionUploadButton upload={upload} /> : null}
       {reportId ? (
         <ReportView
           key={reportId}
@@ -173,13 +182,22 @@ function ProjectBody({
           reportId={reportId}
           videoId={selected?.video_id}
           versions={list}
+          actions={
+            <>
+              <VersionUploadButton upload={upload} />
+              {selected || job?.status === "failed" ? null : (
+                <RecheckButton projectId={projectId} status={data} />
+              )}
+            </>
+          }
         />
       ) : null}
     </div>
   );
 }
 
-function StartPanel({ projectId, status }: { projectId: string; status: ProjectStatus }) {
+/** Запуск проверки: повтор бесплатный (кеш) — сразу, спишутся минуты — через подтверждение. */
+function useReviewStart(projectId: string, status: ProjectStatus) {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const start = useMutation({
@@ -200,6 +218,81 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
       void queryClient.invalidateQueries({ queryKey: [PROJECTS_QUERY_KEY] });
     },
   });
+  const again = Boolean(status.report_id) || status.job?.status === "failed";
+  const recheck = again ? status.recheck : null;
+  const needsConfirm = recheck !== null && recheck !== undefined && !recheck.free;
+  const note = recheck?.free
+    ? text.start.recheckFree
+    : status.first_check_free
+      ? messages.versions.firstCheckFree
+      : text.start.minutesNote;
+  const dialog =
+    confirming && recheck ? (
+      <ConfirmDialog
+        title={text.start.confirmTitle}
+        description={
+          recheck.minutes > recheck.minutes_left
+            ? formatMessage(text.start.confirmNotEnough, {
+                minutes: formatMinutes(recheck.minutes),
+                left: formatMinutes(recheck.minutes_left),
+              })
+            : formatMessage(text.start.confirmText, {
+                minutes: formatMinutes(recheck.minutes),
+                left: formatMinutes(recheck.minutes_left),
+              })
+        }
+        confirmLabel={text.start.confirmButton}
+        confirmDisabled={recheck.minutes > recheck.minutes_left}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          start.mutate();
+        }}
+      />
+    ) : null;
+  return {
+    again,
+    note,
+    dialog,
+    pending: start.isPending,
+    error: start.error,
+    run: () => (needsConfirm ? setConfirming(true) : start.mutate()),
+  };
+}
+
+/** «Проверить ещё раз» в строке действий отчёта. */
+function RecheckButton({ projectId, status }: { projectId: string; status: ProjectStatus }) {
+  const start = useReviewStart(projectId, status);
+  if (!status.source_available || !status.can_start) return null;
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="px-2.5"
+        title={start.note}
+        disabled={start.pending}
+        onClick={start.run}
+      >
+        {start.pending ? (
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <RotateCw className="h-4 w-4" aria-hidden="true" />
+        )}
+        {start.pending ? text.start.starting : text.start.againShort}
+      </Button>
+      {start.error ? (
+        <p role="alert" className="text-danger order-last w-full text-xs">
+          {start.error.message}
+        </p>
+      ) : null}
+      {start.dialog}
+    </>
+  );
+}
+
+function StartPanel({ projectId, status }: { projectId: string; status: ProjectStatus }) {
+  const start = useReviewStart(projectId, status);
 
   if (!status.source_available) {
     if (status.report_id) {
@@ -211,11 +304,8 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
     return null;
   }
 
-  const again = Boolean(status.report_id) || status.job?.status === "failed";
+  const again = start.again;
   const overloaded = status.job?.status === "failed" && status.job.reason === "overloaded";
-  const recheck = again ? status.recheck : null;
-  // Повтор бесплатный (кеш) — сразу; спишутся минуты — сначала окно подтверждения.
-  const needsConfirm = recheck !== null && recheck !== undefined && !recheck.free;
   return (
     <section className="surface p-5 md:p-6">
       {again ? null : (
@@ -227,15 +317,15 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
       <div className={cn("flex flex-wrap items-center gap-3", again ? "" : "mt-5")}>
         <Button
           variant={again ? "secondary" : "primary"}
-          disabled={start.isPending}
-          onClick={() => (needsConfirm ? setConfirming(true) : start.mutate())}
+          disabled={start.pending}
+          onClick={start.run}
         >
-          {start.isPending ? (
+          {start.pending ? (
             <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
           ) : (
             <PlayCircle className="h-4 w-4" aria-hidden="true" />
           )}
-          {start.isPending
+          {start.pending
             ? text.start.starting
             : overloaded
               ? text.failed.retry
@@ -243,38 +333,10 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
                 ? text.start.again
                 : text.start.button}
         </Button>
-        <p className="text-muted-foreground max-w-md text-xs">
-          {recheck?.free
-            ? text.start.recheckFree
-            : status.first_check_free
-              ? messages.versions.firstCheckFree
-              : text.start.minutesNote}
-        </p>
+        <p className="text-muted-foreground max-w-md text-xs">{start.note}</p>
       </div>
-      {confirming && recheck ? (
-        <ConfirmDialog
-          title={text.start.confirmTitle}
-          description={
-            recheck.minutes > recheck.minutes_left
-              ? formatMessage(text.start.confirmNotEnough, {
-                  minutes: formatMinutes(recheck.minutes),
-                  left: formatMinutes(recheck.minutes_left),
-                })
-              : formatMessage(text.start.confirmText, {
-                  minutes: formatMinutes(recheck.minutes),
-                  left: formatMinutes(recheck.minutes_left),
-                })
-          }
-          confirmLabel={text.start.confirmButton}
-          confirmDisabled={recheck.minutes > recheck.minutes_left}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setConfirming(false);
-            start.mutate();
-          }}
-        />
-      ) : null}
-      {start.isError ? (
+      {start.dialog}
+      {start.error ? (
         <p role="alert" className="text-danger mt-3 text-sm">
           {start.error.message}
         </p>
