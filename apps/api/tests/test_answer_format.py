@@ -1,69 +1,133 @@
-"""Ответ тренера приводится к правилам кодом: шаги, ссылки на советы, метки, громкость."""
+"""Ответ тренера приводится к отчёту кодом: метки, секунды, числа, громкость, порядок."""
 
-from app.services.agent.answer_format import format_answer, step_violations
+import pytest
+
+from app.services.agent.answer_format import polish, step_violations, unknown_numbers
+from app.services.agent.guard import KnownRefs
+from app.services.agent.report_facts import ReportFacts, SourcedValue, numbers_in
 
 VERBS = ("проверь", "убедись", "послушай")
-# Ответ из проверки владельца 24.11.2026 (gemini-3.5-flash-lite, промпт v6).
-REPORTED = (
-    "Для Инстаграма ролик подходит по формату.\n\n"
-    "Шаги по доработке: 1) Добавь в конце ролика призыв подписаться или написать в "
-    "комментариях [совет:ai-cta] на 0:52 по оценке ИИ. 2) Проверь общую громкость звука "
-    "[совет:measured-loudness], которая по измерению составляет -24.6 LUFS."
+LOUDNESS = (
+    "Общая громкость −23,9 LUFS ниже типичного уровня для соцсетей (ориентир справочный). Если "
+    "голос слышен нормально, смотри на баланс голоса и фона."
 )
+STEP = f"{LOUDNESS} [совет:measured-loudness]"
 
 
-def test_step_starting_with_check_verb_is_found() -> None:
-    assert step_violations(REPORTED, VERBS) == ["проверь"]
-    assert step_violations("1) Добавь призыв.\n2) Подними громкость.", VERBS) == []
-    # Не пункт списка — не шаг.
+@pytest.fixture
+def refs() -> KnownRefs:
+    """Отчёт ролика 15 с из проверки владельца 25.11.2026."""
+    return KnownRefs(
+        advice_ids={"ai-cta", "ai-hook", "measured-loudness"},
+        seconds={0.0, 0.9, 14.1},
+        duration_sec=15.0,
+        sources=[
+            SourcedValue(frozenset({"1080", "1920"}), ("кадр",), (), "измерено", compound=True),
+            SourcedValue(frozenset({"90"}), ("хук",), (), "измерено + по оценке ИИ"),
+        ],
+        numbers={"1080", "1920", "23.9", "90", "100", "14.1"},
+        facts=ReportFacts(
+            evidence={"ai-cta": 14.1, "ai-hook": 0.9},
+            priority=("ai-cta", "ai-hook", "measured-loudness"),
+            strong=("хук", "темп"),
+            loudness_text=LOUDNESS,
+            advice_texts={"ai-cta": "На 0:14 — Добавь призыв.", "ai-hook": "На 0:00 — Покажи."},
+        ),
+    )
+
+
+def test_reported_answer_of_25_november_is_clean(refs: KnownRefs) -> None:
+    raw = (
+        "Оценка единая для всех платформ, но вертикальный формат 1080×1920 подходит для Reels "
+        "[измерено]. У ролика отличный хук и понятная тема [измерено + по оценке ИИ]. Главная "
+        "слабость — отсутствие призыва к действию [по оценке ИИ].\n\n"
+        "1) На 0:14 добавь в конце ролика призыв подписаться [совет:ai-cta] .\n"
+        "2) На аудиодорожке подними общую громкость до −23,9 LUFS [совет:measured-loudness].\n\n"
+        "Спроси про любой пункт — разберём подробнее."
+    )
+
+    assert polish(raw, refs).text == (
+        "Оценка единая для всех платформ, но вертикальный формат 1080×1920 (измерено) подходит "
+        "для Reels. У ролика отличный хук и понятная тема. Главная слабость — отсутствие "
+        "призыва к действию.\n\n"
+        "1) На 0:14 добавь в конце ролика призыв подписаться. [совет:ai-cta]\n"
+        f"2) {STEP}\n\n"
+        "Спроси про любой пункт — разберём подробнее."
+    )
+
+
+def test_step_starting_with_check_verb_is_found_even_in_single_item_list() -> None:
+    assert step_violations("Что сделать: 1) Добавь титр. 2) Проверь звук.", VERBS) == ["проверь"]
+    assert step_violations("1) Послушай фразу.", VERBS) == ["послушай"]
     assert step_violations("Проверь, что всё ясно.", VERBS) == []
 
 
-def test_no_gaps_around_advice_marker_and_label_goes_to_sentence_end() -> None:
-    text = format_answer(REPORTED).text
-
-    # Пустых мест вокруг значка совета больше нет: ссылка в конце шага.
-    assert "  " not in text
-    assert " ," not in text
-    assert "комментариях на 0:52 (по оценке ИИ) [совет:ai-cta]." in text
-    # Метка не висит на тайм-коде и не повторяется внутри фразы.
-    assert "0:52 по оценке ИИ" not in text
-    assert "по измерению" not in text
-    assert text.count("по оценке ИИ") == 1
+def test_loudness_target_is_never_kept(refs: KnownRefs) -> None:
+    for text in ("1) Подними громкость до −14 LUFS.", "Громкость низкая, нужно −14 LUFS."):
+        assert polish(text, refs).text == STEP
 
 
-def test_loudness_step_goes_last_with_reference_note() -> None:
-    text = (
-        "Что сделать:\n"
-        "1) Подними общую громкость до −14 LUFS (измерено) [совет:measured-loudness].\n"
-        "2) На 0:01 покажи машину в движении (по оценке ИИ) [совет:ai-hook]."
+def test_loudness_is_not_touched_without_such_advice(refs: KnownRefs) -> None:
+    refs.facts = ReportFacts(priority=("ai-cta",))
+
+    assert polish("Громкость в порядке.", refs).text == "Громкость в порядке."
+
+
+def test_what_else_names_next_advice_of_report_before_loudness(refs: KnownRefs) -> None:
+    text = "Второй по важности пункт — громкость [совет:measured-loudness]."
+
+    polished = polish(text, refs, question="Что ещё улучшить?", advised=["ai-cta"])
+
+    assert polished.text == f"1) На 0:00 — Покажи. [совет:ai-hook]\n2) {STEP}"
+
+
+def test_steps_follow_report_order(refs: KnownRefs) -> None:
+    text = "1) На 0:00 покажи [совет:ai-hook].\n2) На 0:14 добавь призыв [совет:ai-cta]."
+
+    polished = polish(text, refs)
+
+    assert polished.text == (
+        "1) На 0:14 добавь призыв. [совет:ai-cta]\n2) На 0:00 покажи. [совет:ai-hook]"
     )
+    assert polished.changes["reordered"] == 1
 
-    formatted = format_answer(text)
 
-    assert formatted.loudness_moved is True
-    assert formatted.text == (
-        "Что сделать:\n"
-        "1) На 0:01 покажи машину в движении (по оценке ИИ) [совет:ai-hook].\n"
-        "2) Подними общую громкость до −14 LUFS — ориентир справочный (измерено) "
-        "[совет:measured-loudness]."
+def test_seconds_without_support_are_replaced_or_removed(refs: KnownRefs) -> None:
+    # Секунда не из этого отчёта (0:52 — из другого ролика) заменяется на evidence_sec совета.
+    assert polish("1) На 0:52 добавь призыв [совет:ai-cta].", refs).text == (
+        "1) На 0:14 добавь призыв. [совет:ai-cta]"
     )
+    assert polish("На 0:07 сократи паузу.", refs).text == "Сократи паузу."
+    # Формат кадра и время публикации — не секунды ролика.
+    keep = "Формат 9:16 подходит, публикуй в 18:00."
+    assert polish(keep, refs).text == keep
 
 
-def test_well_formed_answer_is_not_changed() -> None:
-    text = (
-        "Главное — хук: первые секунды без действия (по оценке ИИ).\n\n"
-        "1) На 0:01 покажи машину в движении [совет:ai-hook].\n"
-        "2) На 0:51 добавь призыв подписаться [совет:ai-cta]."
-    )
-
-    formatted = format_answer(text)
-
-    assert formatted.text == text
-    assert (formatted.moved_labels, formatted.moved_advice) == (0, 0)
+def test_unknown_numbers(refs: KnownRefs) -> None:
+    assert unknown_numbers("Подними до −14 LUFS за 37 секунд.", refs.numbers) == ["14", "37"]
+    # Счёт и номера пунктов — не данные отчёта; знак и запятая не важны.
+    ok = "1) Сделай 3 варианта.\n2) Было −23,9 LUFS и 90 из 100, кадр 1080×1920, формат 9:16."
+    assert unknown_numbers(ok, refs.numbers) == []
+    assert unknown_numbers("Хук 7 из 100.", refs.numbers) == ["7"]
 
 
-def test_spaces_are_normalized() -> None:
-    text = format_answer("Сократи  вступление , затем добавь призыв .").text
+def test_numbers_of_tool_data_do_not_include_ids() -> None:
+    data = '{"project_id": "11111111-1111-4111-8111-111111111111", "start": 5.50, "word": "NFS2"}'
 
-    assert text == "Сократи вступление, затем добавь призыв."
+    assert numbers_in(data) == {"5.5"}
+
+
+def test_sentence_with_unknown_number_is_removed(refs: KnownRefs) -> None:
+    polished = polish("Добавь призыв. Зрители уходят на 37%.", refs, known_numbers=refs.numbers)
+
+    assert polished.text == "Добавь призыв."
+    assert polished.removed_numbers == ["37"]
+
+
+def test_well_formed_answer_is_not_changed(refs: KnownRefs) -> None:
+    text = "Главное — призыв.\n\n1) На 0:14 добавь призыв подписаться. [совет:ai-cta]"
+
+    polished = polish(text, refs, known_numbers=refs.numbers)
+
+    assert polished.text == text
+    assert not +polished.changes

@@ -34,11 +34,13 @@ def stream_with_retries(
     sleep: Callable[[float], None] = time.sleep,
     quota: ModelQuota | None = None,
     daily_quota: Callable[[Exception], bool] | None = None,
+    budget_sec: float | None = None,
 ) -> Iterator[ModelEvent]:
     """quota — лимиты бесплатного уровня: модель с исчерпанной суточной квотой
     пропускается, место в минутном лимите ждём не дольше quota.max_wait_sec.
     daily_quota(exc) — признак 429 из-за суточной квоты: модель отмечается до сброса."""
-    deadline = clock() + config.total_time_budget_sec
+    budget = config.total_time_budget_sec
+    deadline = clock() + (budget if budget_sec is None else min(budget, budget_sec))
     delays = config.retry_delays_sec
     last_error: ExternalServiceError | None = None
     for model in models:

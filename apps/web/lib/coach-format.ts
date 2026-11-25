@@ -10,11 +10,19 @@ export type Segment =
 
 const TOKEN = /\[совет:([a-z0-9_-]{1,40})\]|(?<![\d:])(\d{1,2}):([0-5]\d)(?![\d:])/g;
 
+// Ссылка перед знаком препинания («ролика [совет:x].») рисовалась значком и оставляла пустое
+// место перед точкой: значок переносится за знак. Так же выглядят и старые ответы.
+const MARK_BEFORE_PUNCTUATION = /[ \t]*((?:\[совет:[a-z0-9_-]{1,40}\][ \t]*)+)([.,!?;:…]+)/g;
+
 export function segmentMessage(
-  content: string,
+  source: string,
   timecodes: readonly number[] = [],
   adviceIds: readonly string[] = [],
 ): Segment[] {
+  const content = source.replace(
+    MARK_BEFORE_PUNCTUATION,
+    (_match, marks: string, punctuation: string) => `${punctuation} ${marks.trim()}`,
+  );
   const known = new Set(timecodes.map((value) => Math.round(value)));
   const advice = new Set(adviceIds);
   const segments: Segment[] = [];

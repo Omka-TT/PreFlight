@@ -1,86 +1,99 @@
-"""Приведение ответа тренера к правилам кодом, а не надеждой на модель.
+"""Ответ тренера приводится к отчёту и правилам кодом, а не надеждой на модель.
 
-- Шаги (пункты «1)», «2)») не начинаются с глаголов без действия («проверь», «убедись»,
-  «послушай»): нарушение находит step_violations, цикл тренера один раз пишет ответ
-  заново (loop.py).
-- Ссылка на совет [совет:id] переносится в конец своего шага или абзаца: интерфейс рисует
-  её значком, и посреди фразы вокруг значка оставались пустые места («звука ,»).
-- Метка источника («по оценке ИИ», «измерено», «по измерению») убирается из середины
-  фразы и ставится один раз в конце шага или абзаца, в скобках: «… на 0:52 (по оценке ИИ).»
-- Шаг про громкость — последним и с оговоркой «ориентир справочный» (как в отчёте).
-- Двойные пробелы и пробел перед знаком препинания убираются.
+Проверки (по ним цикл тренера один раз пишет ответ заново, loop.py):
+- step_violations — шаг без действия («проверь», «убедись», «послушай»);
+- unknown_numbers — число, которого нет ни в отчёте, ни в данных инструментов, ни в вопросе.
+
+Правка (polish), без модели:
+- метки источника модели убираются, код ставит свои только у чисел отчёта (labels.py);
+- предложения про громкость заменяются одним шагом из отчёта, последним: «Общая громкость
+  −23,9 LUFS ниже типичного уровня … (ориентир справочный)…», без целевых чисел;
+- секунда в шаге со ссылкой на совет — evidence_sec этого совета; секунды без опоры в отчёте
+  и речи убираются;
+- предложения с числами, которых нет в данных, убираются (после неудачного повтора);
+- шаги со ссылками на советы идут в порядке отчёта;
+- ссылка [совет:id] стоит после знака препинания: интерфейс рисует её значком, и перед точкой
+  значок оставлял пустое место («ролика .»).
 """
 
 import re
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable, Sequence
+from dataclasses import dataclass, field
 
-ADVICE_REF = re.compile(r"\[совет:[a-z0-9_-]{1,40}\]")
-# Метка в скобках или «по оценке ИИ» / «по измерению» прямо в тексте.
-_LABEL = re.compile(
-    r"\s*\((по оценке ИИ|измерено приблизительно|измерено)\)"
-    r"|\s*,?\s*\b(по оценке ИИ|по измерению)\b",
+from app.services.agent.guard import TIMECODE, KnownRefs
+from app.services.agent.labels import label_sentence, strip_labels
+from app.services.agent.report_facts import (
+    LOUDNESS_ADVICE,
+    NUMBER,
+    ReportFacts,
+    normal_number,
+)
+
+ADVICE_REF = re.compile(r"\[совет:([a-z0-9_-]{1,40})\]")
+REFERENCE_NOTE = "ориентир справочный"
+NOTHING_CONFIRMED = (
+    "В отчёте нет данных для точного ответа на этот вопрос. Спроси про конкретный совет из отчёта."
+)
+# Пункт списка: «1) ».
+_ITEM = re.compile(r"(?:^|(?<=\s))(\d{1,2})\)\s+")
+_LOUDNESS = re.compile(r"LUFS|громкост", re.IGNORECASE)
+_WHAT_ELSE = re.compile(r"\bещ[её]\b|\bдальше\b|\bостал", re.IGNORECASE)
+# Формат кадра — не тайм-код.
+_ASPECT = re.compile(r"(?<![\d:])(?:9:16|16:9|1:1|4:5|3:4)(?![\d:])")
+_DROP_TIMECODE = re.compile(
+    r"(?:\b(?:на|с|со|до|от|около|после|в|к|ко)\s+)?(?<![\d:])(\d{1,2}):([0-5]\d)(?![\d:])"
+    r"(?:\s*[—–-]\s+)?",
     re.IGNORECASE,
 )
-_CANONICAL = {
-    "по оценке ии": "по оценке ИИ",
-    "измерено приблизительно": "измерено приблизительно",
-    "измерено": "измерено",
-    "по измерению": "измерено",
-}
-# Пункт списка: «1) » в начале строки или после пробела/двоеточия.
-_ITEM = re.compile(r"(?:^|(?<=\s))(\d{1,2})\)\s+", re.MULTILINE)
-_END_PUNCT = re.compile(r"[.!?…]+$")
-_LOUDNESS = re.compile(r"LUFS|громкост", re.IGNORECASE)
-REFERENCE_NOTE = "ориентир справочный"
+# Числа до десяти без единицы — счёт («2 варианта», «первые 3 секунды»), а не данные отчёта.
+_UNIT_AFTER = re.compile(
+    r"\s*(?:LUFS|LU\b|dB|дБ|%|балл|из\s+\d|слов|просмотр|склеек|склейк)", re.IGNORECASE
+)
+_SMALL = 10
 
 
 @dataclass
-class Formatted:
+class _Node:
+    """Строка ответа: абзац, пункт списка или пустая строка."""
+
     text: str
-    moved_labels: int = 0
-    moved_advice: int = 0
-    loudness_moved: bool = False
+    item: bool = False
+    markers: list[str] = field(default_factory=list)
 
 
-def _items(block: str) -> tuple[str, list[str], list[str], str] | None:
-    """Пункты списка в блоке: (текст до списка, пункты без хвостовых пробелов, разделители,
-    текст после списка). Последний пункт кончается концом своей строки: следующая строка
-    («Спроси про любой пункт…») — уже не пункт."""
-    marks = list(_ITEM.finditer(block))
-    if len(marks) < 2:
-        return None
-    prefix = block[: marks[0].start()]
-    items: list[str] = []
-    separators: list[str] = []
-    suffix = ""
-    for index, mark in enumerate(marks):
-        if index + 1 < len(marks):
-            end = marks[index + 1].start()
-        else:
-            newline = block.find("\n", mark.end())
-            end = newline if newline != -1 else len(block)
-            suffix = block[end:]
-        raw = block[mark.start() : end]
-        stripped = raw.rstrip()
-        items.append(stripped)
-        separators.append(raw[len(stripped) :])
-    return prefix, items, separators, suffix
+@dataclass
+class Polished:
+    text: str
+    # Что исправлено: labels_removed, labels_added, labels_mixed, loudness, seconds, timecodes,
+    # numbers, reordered.
+    changes: Counter[str] = field(default_factory=Counter)
+    removed_numbers: list[str] = field(default_factory=list)
+
+
+def _parse(text: str) -> list[_Node]:
+    nodes: list[_Node] = []
+    for line in text.split("\n"):
+        marks = list(_ITEM.finditer(line))
+        if not line.strip() or not marks or (len(marks) < 2 and marks[0].start() > 0):
+            nodes.append(_Node(line.strip()))
+            continue
+        if line[: marks[0].start()].strip():
+            nodes.append(_Node(line[: marks[0].start()].strip()))
+        for index, mark in enumerate(marks):
+            end = marks[index + 1].start() if index + 1 < len(marks) else len(line)
+            nodes.append(_Node(line[mark.end() : end].strip(), item=True))
+    return nodes
+
+
+def _sentences(text: str) -> list[str]:
+    return [part for part in re.split(r"(?<=[.!?…])\s+", text) if part]
 
 
 def step_starts(text: str) -> list[str]:
     """Первые слова пунктов списка, в нижнем регистре."""
-    starts: list[str] = []
-    for block in re.split(r"\n\s*\n", text):
-        parsed = _items(block)
-        if parsed is None:
-            continue
-        for item in parsed[1]:
-            body = _ITEM.sub("", item, count=1)
-            word = re.match(r"[А-ЯЁа-яё]+", body)
-            if word:
-                starts.append(word.group(0).lower())
-    return starts
+    starts = (re.match(r"[А-ЯЁа-яё]+", node.text) for node in _parse(text) if node.item)
+    return [match.group(0).lower() for match in starts if match]
 
 
 def step_violations(text: str, verbs: Iterable[str]) -> list[str]:
@@ -88,80 +101,230 @@ def step_violations(text: str, verbs: Iterable[str]) -> list[str]:
     return [word for word in step_starts(text) if word in forbidden]
 
 
+def unknown_numbers(text: str, known: Collection[str]) -> list[str]:
+    """Числа текста, которых нет в известных данных (по порядку, без повторов)."""
+    cleaned = TIMECODE.sub(" ", _ASPECT.sub(" ", ADVICE_REF.sub(" ", text)))
+    cleaned = re.sub(r"(?m)(?:^|(?<=\s))\d{1,2}\)\s", " ", cleaned)
+    found: list[str] = []
+    for match in NUMBER.finditer(cleaned):
+        value = normal_number(match.group(0))
+        if value in known or value in found:
+            continue
+        if (
+            float(value) <= _SMALL
+            and float(value).is_integer()
+            and not _UNIT_AFTER.match(cleaned[match.end() :])
+        ):
+            continue
+        found.append(value)
+    return found
+
+
+def without_loudness(text: str) -> str:
+    """Текст без предложений про громкость (их заменяет шаг из отчёта)."""
+    lines = (
+        " ".join(s for s in _sentences(line) if not _LOUDNESS.search(s))
+        for line in text.split("\n")
+    )
+    return "\n".join(lines)
+
+
 def _tidy(text: str) -> str:
     text = re.sub(r"[ \t]{2,}", " ", text)
-    text = re.sub(r"(?<=[^\s\d])[ \t]+([.,!?;:])(?=\s|$)", r"\1", text)
+    text = re.sub(r"[ \t]+([.,!?;:…])(?=\s|$)", r"\1", text)
     text = re.sub(r"\(\s+", "(", text)
-    return re.sub(r"\s+\)", ")", text)
+    return re.sub(r"\s+\)", ")", text).strip()
 
 
-def _unit(text: str, result: Formatted, *, loudness_note: bool = False) -> str:
-    """Одна единица (пункт или абзац): метка и ссылки на советы — в конец."""
-    markers = ADVICE_REF.findall(text)
-    labels: list[str] = []
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
 
-    def take_label(match: re.Match[str]) -> str:
-        found = (match.group(1) or match.group(2) or "").lower()
-        canonical = _CANONICAL.get(found, found)
-        if canonical not in labels:
-            labels.append(canonical)
+
+def _clock(seconds: float) -> str:
+    total = round(seconds)
+    return f"{total // 60}:{total % 60:02d}"
+
+
+def _fix_seconds(node: _Node, refs: KnownRefs, facts: ReportFacts, changes: Counter[str]) -> None:
+    """Секунда шага с одним советом — из отчёта; прочие секунды без опоры убираются."""
+    evidence = [facts.evidence[item] for item in node.markers if item in facts.evidence]
+    own = evidence[0] if len(node.markers) == 1 and evidence else None
+    duration = refs.duration_sec
+
+    def seconds_of(match: re.Match[str]) -> float:
+        return float(int(match.group(1)) * 60 + int(match.group(2)))
+
+    def is_clock_time(match: re.Match[str]) -> bool:
+        # «публикуй в 18:00» в коротком ролике — время суток, а не секунда.
+        return int(match.group(1)) >= 7 and duration is not None and duration < 420
+
+    codes = [m for m in TIMECODE.finditer(_ASPECT.sub("", node.text)) if not is_clock_time(m)]
+    if own is not None and codes and all(abs(seconds_of(m) - own) > 1.0 for m in codes):
+        wrong = codes[0].group(0)
+        node.text = node.text.replace(wrong, _clock(own), 1)
+        changes["seconds"] += 1
+
+    def keep_or_drop(match: re.Match[str]) -> str:
+        if (
+            _ASPECT.search(match.group(0))
+            or is_clock_time(match)
+            or refs.knows_second(seconds_of(match))
+        ):
+            return match.group(0)
+        changes["timecodes"] += 1
         return ""
 
-    body = ADVICE_REF.sub("", text)
-    body = _LABEL.sub(take_label, body)
-    body = _tidy(body).rstrip()
-    ending = _END_PUNCT.search(body)
-    punct = ending.group(0) if ending else ""
-    core = body[: len(body) - len(punct)].rstrip(" ,;:—-")
-    if loudness_note and REFERENCE_NOTE not in core.lower():
-        core += f" — {REFERENCE_NOTE}"
-    if labels:
-        original_last = re.search(r"\((?:[^()]*)\)\s*" + re.escape(punct) + r"\s*$", text)
-        if not (len(labels) == 1 and original_last and not markers):
-            result.moved_labels += 1
-        core += f" ({'; '.join(labels)})"
-    if markers:
-        stripped_end = text.rstrip().rstrip(".!?…")
-        if not stripped_end.endswith(markers[-1]):
-            result.moved_advice += 1
-        core += " " + " ".join(dict.fromkeys(markers))
-    if not markers and not labels and not (loudness_note and core != body):
-        return text.rstrip()
-    return core + (punct or ".")
+    cleaned = _DROP_TIMECODE.sub(keep_or_drop, node.text)
+    if cleaned != node.text:
+        node.text = _capital(_tidy(cleaned).lstrip(" ,—–-"))
 
 
-def format_answer(text: str) -> Formatted:
-    result = Formatted(text="")
-    blocks = re.split(r"(\n\s*\n)", text)
-    out: list[str] = []
-    for position, block in enumerate(blocks):
-        if position % 2 == 1:
-            out.append(block)
-            continue
-        parsed = _items(block)
-        if parsed is None:
-            out.append(_unit(block, result) if block.strip() else block)
-            continue
-        prefix, items, separators, suffix = parsed
-        first = _ITEM.match(items[0].lstrip())
-        first_number = int(first.group(1)) if first else 1
-        loud = [index for index, item in enumerate(items) if _LOUDNESS.search(item)]
-        if len(loud) == 1 and loud[0] != len(items) - 1:
-            items.append(items.pop(loud[0]))
-            result.loudness_moved = True
-        rendered: list[str] = []
-        for offset, item in enumerate(items):
-            body = _ITEM.sub("", item.lstrip(), count=1)
-            is_loud = bool(_LOUDNESS.search(body)) and len(loud) == 1
-            formatted = _unit(body, result, loudness_note=is_loud)
-            rendered.append(f"{first_number + offset}) {formatted}")
-        joined = prefix
-        for offset, item in enumerate(rendered):
-            joined += item + (separators[offset] if offset < len(rendered) - 1 else "")
-        tail = ""
-        if suffix.strip():
-            lead = suffix[: len(suffix) - len(suffix.lstrip())]
-            tail = lead + _unit(suffix.strip(), result)
-        out.append(joined + separators[-1] + tail)
-    result.text = _tidy("".join(out)).strip()
+def _order_items(nodes: list[_Node], facts: ReportFacts, changes: Counter[str]) -> None:
+    rank = {advice: index for index, advice in enumerate(facts.priority)}
+    places = [index for index, node in enumerate(nodes) if node.item]
+    ranked = [p for p in places if any(m in rank for m in nodes[p].markers)]
+    if len(ranked) < 2:
+        return
+    ordered = sorted(
+        (nodes[p] for p in ranked), key=lambda n: min(rank[m] for m in n.markers if m in rank)
+    )
+    if ordered != [nodes[p] for p in ranked]:
+        changes["reordered"] += 1
+        for place, node in zip(ranked, ordered, strict=True):
+            nodes[place] = node
+
+
+def _without_loudness(nodes: list[_Node], changes: Counter[str]) -> bool:
+    """Убирает всё про громкость; True — тренер о ней писал."""
+    mentioned = False
+    for node in nodes:
+        if LOUDNESS_ADVICE in node.markers:
+            mentioned = True
+            if node.item and node.markers == [LOUDNESS_ADVICE]:
+                # Пункт целиком про громкость (в том числе повтор текста отчёта).
+                changes["loudness"] += 1
+                node.text, node.markers = "", []
+                continue
+            node.markers = [m for m in node.markers if m != LOUDNESS_ADVICE]
+        sentences = _sentences(node.text)
+        kept = [s for s in sentences if not _LOUDNESS.search(s)]
+        if len(kept) != len(sentences):
+            mentioned = True
+            changes["loudness"] += len(sentences) - len(kept)
+            node.text = " ".join(kept)
+    return mentioned
+
+
+def polish(
+    text: str,
+    refs: KnownRefs,
+    *,
+    question: str = "",
+    advised: Sequence[str] = (),
+    known_numbers: Collection[str] | None = None,
+    drop_item: Callable[[str], bool] | None = None,
+) -> Polished:
+    """Правка готового ответа. known_numbers — убрать предложения с прочими числами;
+    drop_item — убрать пункты, не прошедшие проверку (варианты хука)."""
+    result = Polished(text="")
+    changes = result.changes
+    stripped, changes["labels_removed"] = strip_labels(text)
+    nodes = _parse(stripped)
+    facts = refs.facts
+    for node in nodes:
+        node.markers = list(dict.fromkeys(ADVICE_REF.findall(node.text)))
+        node.text = _tidy(ADVICE_REF.sub("", node.text))
+
+    loudness = False
+    if facts is not None:
+        if facts.loudness_text is not None:
+            loudness = _without_loudness(nodes, changes)
+        for node in nodes:
+            _fix_seconds(node, refs, facts, changes)
+    if known_numbers is not None:
+        for node in nodes:
+            kept = []
+            for sentence in _sentences(node.text):
+                extra = unknown_numbers(sentence, known_numbers)
+                if extra:
+                    changes["numbers"] += 1
+                    result.removed_numbers += extra
+                else:
+                    kept.append(sentence)
+            node.text = " ".join(kept)
+    if drop_item is not None:
+        for node in nodes:
+            if node.text and drop_item(node.text):
+                changes["hook_variants"] += 1
+                node.text = ""
+                node.markers = []
+    had_text = {id(node) for node in nodes if node.text}
+    nodes = [n for n in nodes if id(n) in had_text or (not n.item and not n.markers)]
+    if facts is not None:
+        _order_items(nodes, facts, changes)
+    for node in nodes:
+        parts = []
+        for sentence in _sentences(node.text):
+            labelled = label_sentence(sentence, refs.sources)
+            changes["labels_mixed"] += labelled.mixed
+            changes["labels_added"] += labelled.label is not None
+            parts.append(labelled.text)
+        node.text = " ".join(parts)
+
+    if loudness and facts is not None and facts.loudness_text is not None:
+        _add_loudness(nodes, facts, question, advised)
+    result.text = _render(nodes) or NOTHING_CONFIRMED
     return result
+
+
+def _add_loudness(
+    nodes: list[_Node], facts: ReportFacts, question: str, advised: Sequence[str]
+) -> None:
+    """Шаг про громкость из отчёта — последним пунктом (или отдельным абзацем)."""
+    assert facts.loudness_text is not None
+    step = _Node(facts.loudness_text, markers=[LOUDNESS_ADVICE])
+    if not any(node.text for node in nodes):
+        rest = [a for a in facts.priority if a != LOUDNESS_ADVICE and a not in advised]
+        nodes.clear()
+        if not rest and _WHAT_ELSE.search(question):
+            strong = f" Сильные стороны: {', '.join(facts.strong)}." if facts.strong else ""
+            nodes.append(
+                _Node(f"Критичных замечаний больше нет.{strong} Остался справочный ориентир.")
+            )
+            nodes.append(_Node(""))
+        elif rest and _WHAT_ELSE.search(question):
+            # Следующий по порядку отчёта, а громкость — после него.
+            nodes.append(_Node(facts.advice_texts[rest[0]], item=True, markers=[rest[0]]))
+            step.item = True
+        nodes.append(step)
+        return
+    last = max((index for index, node in enumerate(nodes) if node.item), default=None)
+    if last is None:
+        nodes += [_Node(""), step]
+    else:
+        step.item = True
+        nodes.insert(last + 1, step)
+
+
+def _render(nodes: list[_Node]) -> str:
+    lines: list[str] = []
+    number = 0
+    for node in nodes:
+        if not node.item:
+            if node.text:
+                number = 0
+            lines.append(_with_markers(node))
+            continue
+        number += 1
+        lines.append(f"{number}) {_with_markers(node)}")
+    text = "\n".join(lines)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _with_markers(node: _Node) -> str:
+    text = _tidy(node.text)
+    if not node.markers:
+        return text
+    if text and text[-1] not in ".!?…:":
+        text += "."
+    return f"{text} {' '.join(f'[совет:{marker}]' for marker in node.markers)}"

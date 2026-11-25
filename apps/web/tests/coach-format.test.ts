@@ -13,9 +13,9 @@ describe("разметка ответа тренера", () => {
     expect(segments).toEqual([
       { kind: "text", text: "На " },
       { kind: "timecode", text: "0:01", seconds: 1 },
-      { kind: "text", text: " покажи результат " },
+      { kind: "text", text: " покажи результат, " },
       { kind: "advice", adviceId: "ai-hook" },
-      { kind: "text", text: ", а на 0:40 и  — нет. Формат 9:16." },
+      { kind: "text", text: " а на 0:40 и  — нет. Формат 9:16." },
     ]);
   });
 
@@ -36,5 +36,13 @@ describe("разметка ответа тренера", () => {
   it("отмечает ответ облегчённой модели", () => {
     expect(readMeta({ lite_model: "gemini-3.5-flash-lite" }).liteModel).toBe(true);
     expect(readMeta({ lite_model: 1 }).liteModel).toBe(false);
+  });
+
+  it("значок совета стоит после знака препинания и в старых ответах", () => {
+    const segments = segmentMessage("Добавь призыв в конце ролика [совет:ai-cta].", [], ["ai-cta"]);
+    expect(segments).toEqual([
+      { kind: "text", text: "Добавь призыв в конце ролика. " },
+      { kind: "advice", adviceId: "ai-cta" },
+    ]);
   });
 });

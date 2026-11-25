@@ -28,8 +28,14 @@ from app.schemas.review import ReviewReport
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services.agent.guard import KnownRefs, clean_data, clean_text
-from app.services.agent.labels import REPORT_LABELS, index_report
+from app.services.agent.hook_facts import HOOK_SPEECH_SEC
 from app.services.agent.model import ToolCall, ToolResult, ToolSpec
+from app.services.agent.report_facts import (
+    REPORT_LABELS,
+    build_facts,
+    report_numbers,
+    sourced_values,
+)
 from app.services.reports import parse_report
 
 logger = logging.getLogger(__name__)
@@ -233,6 +239,11 @@ def report_refs(parsed: ReviewReport, duration: float | None) -> KnownRefs:
     weakness = parsed.main_weakness
     if weakness is not None and weakness.evidence_sec is not None:
         refs.seconds.add(weakness.evidence_sec)
+    refs.sources = sourced_values(parsed)
+    refs.numbers = report_numbers(parsed)
+    refs.facts = build_facts(
+        parsed, report_priorities(parsed), get_scoring_config().advice.max_score
+    )
     return refs
 
 
@@ -322,7 +333,6 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
                 "title": m.title,
                 "value": m.value,
                 "source": REPORT_LABELS[m.label],
-                "report_label": m.label,
             }
             for m in parsed.measured
         ],
@@ -333,7 +343,6 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
             {"title": c.title, "score": c.score} for c in parsed.criteria if c.score >= threshold
         ],
     }
-    refs.sources = index_report(data)
     ctx.refs.merge(refs)
     return data
 
@@ -373,6 +382,25 @@ def get_transcript_excerpt(ctx: ToolContext, args: TranscriptArgs) -> dict[str, 
             for word in selected
         ],
     }
+
+
+def hook_source(ctx: ToolContext, project_id: uuid.UUID) -> tuple[list[str], str] | None:
+    """Слова речи первых 30 с и тема отчёта — чем ограничены варианты хука."""
+    video = jobs_service.current_video(ctx.db, ctx.user.id, project_id)
+    report = jobs_service.latest_report(ctx.db, ctx.user.id, video.id) if video else None
+    if video is None or report is None or report.report is None:
+        return None
+    words = ctx.db.get(Transcript, video.id)
+    speech = [
+        str(word.get("word", ""))
+        for word in (words.words or [] if words and words.user_id == ctx.user.id else [])
+        if isinstance(word, dict)
+        and isinstance(word.get("start"), int | float)
+        and float(word["start"]) < HOOK_SPEECH_SEC
+    ]
+    parsed = parse_report(report)
+    topic = next((item.value for item in parsed.observations if item.key == "topic"), "")
+    return speech, topic
 
 
 def get_user_history(ctx: ToolContext, args: HistoryArgs) -> dict[str, Any]:

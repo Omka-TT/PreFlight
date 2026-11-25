@@ -24,6 +24,7 @@ from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services.agent.greeting import CODE_MODEL, greeting_text
 from app.services.agent.guard import KnownRefs, check_links, clean_text
+from app.services.agent.hook_facts import is_hook_request
 from app.services.agent.limits import conversation_tokens, daily_usage, reserve_run
 from app.services.agent.loop import AnswerSetup, CoachDeps
 from app.services.agent.model import AssistantMessage, Message, UserMessage
@@ -200,6 +201,10 @@ def prepare_chat(
         request_text=for_model,
         user_message_id=message.id,
         refs=context.refs,
+        advised=already_advised(
+            db, user.id, request.project_id, deps.config.limits.history_messages
+        ),
+        hook_request=request.quick_action == "rewrite_hook" or is_hook_request(text),
     )
 
 
@@ -258,7 +263,7 @@ def prepare_greeting(
     if greeting_was_written(db, user.id, context.report):
         raise ServiceError(409, "Первое сообщение по этому отчёту уже было. Задай вопрос тренеру")
     parsed = parse_report(context.report)
-    text = greeting_text(parsed, get_scoring_config().advice.max_score)
+    text = greeting_text(parsed, get_scoring_config().advice.max_score, context.refs)
     links = check_links(text, context.refs)
     moment = deps.now()
     run = AgentRun(

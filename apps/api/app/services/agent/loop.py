@@ -35,6 +35,7 @@ from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
 from app.services import jobs as jobs_service
 from app.services.agent import answer_format, labels, wordcheck
 from app.services.agent.guard import KnownRefs, PromiseFilter, check_links
+from app.services.agent.hook_facts import HookVocabulary, build_vocabulary, invented_in_answer
 from app.services.agent.limits import daily_usage
 from app.services.agent.model import (
     CoachModel,
@@ -47,11 +48,18 @@ from app.services.agent.model import (
 )
 from app.services.agent.prompts import (
     CORRECTION_PROMISE,
-    CORRECTION_STEPS,
     PROMPT_VERSION,
     SAFE_FALLBACK,
+    correction_text,
 )
-from app.services.agent.tools import TOOL_LABELS, TOOL_SPECS, ToolContext, run_tool
+from app.services.agent.report_facts import numbers_in
+from app.services.agent.tools import (
+    TOOL_LABELS,
+    TOOL_SPECS,
+    ToolContext,
+    hook_source,
+    run_tool,
+)
 from app.services.external import ExternalServiceError
 
 logger = logging.getLogger(__name__)
@@ -90,6 +98,9 @@ class AnswerSetup:
     user_message_id: uuid.UUID | None = None
     greeting_message_id: uuid.UUID | None = None
     refs: KnownRefs = field(default_factory=KnownRefs)
+    # Советы, на которые тренер уже ссылался в диалоге, и вопрос про хук ли это.
+    advised: list[str] = field(default_factory=list)
+    hook_request: bool = False
 
 
 @dataclass
@@ -175,8 +186,11 @@ def run_answer(
     finished = False
     started = deps.monotonic()
 
+    def left() -> float:
+        return limits.answer_deadline_sec - (deps.monotonic() - started)
+
     def overdue() -> bool:
-        return deps.monotonic() - started >= limits.answer_deadline_sec
+        return left() <= 0
 
     def deadline_error() -> ExternalServiceError:
         logger.warning(
@@ -215,6 +229,7 @@ def run_answer(
                     history=messages,
                     tools=() if last else TOOL_SPECS,
                     max_output_tokens=limits.max_output_tokens,
+                    budget_sec=left(),
                 ):
                     if overdue():
                         raise deadline_error()
@@ -244,7 +259,7 @@ def run_answer(
                 log_provider_error("Обрыв ответа тренера, пишем заново", exc, run.id, step + 1)
                 yield {"type": "rewriting"}
                 release_connection(db)
-                text = _rewrite(deps, system, messages, totals)
+                text = _rewrite(deps, system, messages, totals, left())
                 if deps.promise_filter.violates("\n\n".join([*texts, text])):
                     replaced = True
                     text = _regenerate(deps, system, messages, totals)
@@ -295,44 +310,66 @@ def run_answer(
             replaced = True
             final_text = SAFE_FALLBACK
         quality: dict[str, Any] = {}
-        bad_steps = answer_format.step_violations(final_text, config.forbidden_step_verbs)
-        if bad_steps and final_text != SAFE_FALLBACK and not overdue():
-            # Шаг без действия («проверь…»): один раз пишем ответ заново с поправкой.
+        known_numbers = _known_numbers(setup, ctx, messages)
+        hook = _hook_vocabulary(ctx, setup)
+        release_connection(db)
+        # Нарушения, которые исправит только модель: один повтор на все сразу.
+        problems = _problems(final_text, config, ctx.refs, known_numbers, hook)
+        if problems and final_text != SAFE_FALLBACK and not overdue():
+            logger.warning(
+                "Ответ тренера переписывается по проверкам",
+                extra={
+                    "run_id": str(run.id),
+                    "model": totals.model,
+                    **{f"{name}_count": len(found) for name, found in problems.items()},
+                },
+            )
+            quality["problems"] = problems
             yield {"type": "rewriting"}
-            release_connection(db)
             try:
-                fixed = _rewrite(deps, system + "\n" + CORRECTION_STEPS, messages, totals)
+                fixed = _rewrite(
+                    deps, system + "\n" + correction_text(problems), messages, totals, left()
+                )
             except ExternalServiceError as exc:
-                log_provider_error("Не удалось переписать шаги ответа", exc, run.id, 0)
+                log_provider_error("Не удалось переписать ответ", exc, run.id, 0)
                 fixed = ""
             if fixed and not deps.promise_filter.violates(fixed):
                 final_text = fixed
-                quality["step_rewrite"] = True
-            left = answer_format.step_violations(final_text, config.forbidden_step_verbs)
-            if left:
-                quality["step_violations"] = left
-        formatted = answer_format.format_answer(check_links(final_text, ctx.refs).text)
-        links = check_links(formatted.text, ctx.refs)
+                quality["rewritten"] = True
+                yield {"type": "replace", "text": final_text}
+            remains = _problems(final_text, config, ctx.refs, known_numbers, hook)
+            if remains:
+                quality["problems_left"] = remains
+        if final_text != SAFE_FALLBACK:
+            polished = answer_format.polish(
+                check_links(final_text, ctx.refs).text,
+                ctx.refs,
+                question=setup.request_text,
+                advised=setup.advised,
+                known_numbers=known_numbers,
+                drop_item=hook.rejects if hook is not None else None,
+            )
+            final_text = polished.text
+            fixes = {name: count for name, count in polished.changes.items() if count}
+            if polished.removed_numbers:
+                quality["removed_numbers"] = polished.removed_numbers
+            if fixes:
+                quality["fixes"] = fixes
+                logger.info(
+                    "Ответ тренера приведён к отчёту",
+                    extra={"run_id": str(run.id), "model": totals.model, "fixes": fixes},
+                )
+        links = check_links(final_text, ctx.refs)
         if links.unverified:
             logger.info("Ссылки тренера без опоры в данных", extra={"count": links.unverified})
         status = "blocked" if final_text == SAFE_FALLBACK else "completed"
-        checked = labels.fix_source_labels(labels.tidy_punctuation(links.text), ctx.refs.sources)
-        links.text = checked.text
-        if quality.get("step_rewrite"):
-            yield {"type": "replace", "text": links.text}
-        if formatted.moved_labels or formatted.moved_advice or formatted.loudness_moved:
-            quality["format"] = {
-                "labels": formatted.moved_labels,
-                "advice": formatted.moved_advice,
-                "loudness_last": formatted.loudness_moved,
-            }
         quality["prompt"] = PROMPT_VERSION
         if is_lite_model(totals.model):
             # Облегчённая модель чаще ошибается в числах и формулировках: пометка в ответе.
             quality["lite_model"] = totals.model
         saved = _save_answer(db, run, setup, links.text, links, ctx.actions, replaced)
         saved.meta = {**(saved.meta or {}), **quality}
-        _mark_quality(saved, run, totals, checked)
+        _mark_quality(saved, run, totals)
         _finish_run(run, totals, status, None, deps.now())
         db.commit()
         finished = True
@@ -380,9 +417,76 @@ def is_lite_model(model: str | None) -> bool:
     return name.endswith("-lite") or "-lite-" in name or "haiku" in name
 
 
-def _mark_quality(
-    saved: ChatMessage, run: AgentRun, totals: _Totals, checked: labels.LabelCheck
-) -> None:
+def _known_numbers(
+    setup: AnswerSetup, ctx: ToolContext, messages: list[Message]
+) -> set[str] | None:
+    """Числа, которые тренер может называть: отчёт, данные инструментов, слова автора.
+
+    None — ответ не про один отчёт (общий чат): числа не проверяются.
+    """
+    if ctx.refs.facts is None:
+        return None
+    known = set(ctx.refs.numbers) | numbers_in(setup.request_text)
+    for message in messages:
+        if isinstance(message, UserMessage):
+            known |= numbers_in(message.text)
+        elif isinstance(message, ToolResultsMessage):
+            for result in message.results:
+                known |= numbers_in(result.content)
+    return known
+
+
+@dataclass(frozen=True)
+class _Hook:
+    vocabulary: HookVocabulary
+    morph: Any
+
+    def invented(self, text: str) -> list[str]:
+        return invented_in_answer(text, self.vocabulary, self.morph)
+
+    def rejects(self, text: str) -> bool:
+        return bool(self.invented(text))
+
+
+def _hook_vocabulary(ctx: ToolContext, setup: AnswerSetup) -> _Hook | None:
+    """Словарь для проверки вариантов хука; None — вопрос не про хук или нет данных."""
+    if not setup.hook_request or setup.project_id is None:
+        return None
+    morph = wordcheck.analyzer()
+    source = hook_source(ctx, setup.project_id)
+    if morph is None or source is None or not source[0]:
+        return None
+    return _Hook(build_vocabulary(source[0], source[1], morph), morph)
+
+
+def _problems(
+    text: str,
+    config: AgentConfig,
+    refs: KnownRefs,
+    known_numbers: set[str] | None,
+    hook: _Hook | None,
+) -> dict[str, list[str]]:
+    found = {
+        "steps": answer_format.step_violations(text, config.forbidden_step_verbs),
+        # Предложения про громкость всё равно заменит шаг из отчёта: их числа не проверяем.
+        "numbers": (
+            answer_format.unknown_numbers(
+                answer_format.without_loudness(text) if _has_loudness(refs) else text,
+                known_numbers,
+            )
+            if known_numbers is not None
+            else []
+        ),
+        "hook_nouns": hook.invented(text) if hook is not None else [],
+    }
+    return {name: values for name, values in found.items() if values}
+
+
+def _has_loudness(refs: KnownRefs) -> bool:
+    return refs.facts is not None and refs.facts.loudness_text is not None
+
+
+def _mark_quality(saved: ChatMessage, run: AgentRun, totals: _Totals) -> None:
     """Проверки текста без перегенерации: отметки в meta сообщения, в лог — только числа."""
     marks: dict[str, Any] = {}
     strange = wordcheck.unknown_words(saved.content)
@@ -391,9 +495,7 @@ def _mark_quality(
     grammar = labels.verb_mismatches(saved.content, wordcheck.analyzer())
     if grammar:
         marks["grammar"] = grammar
-    if checked.fixed:
-        marks["label_fixes"] = checked.fixed
-    if not marks and not checked.mixed:
+    if not marks:
         return
     saved.meta = {**(saved.meta or {}), **marks}
     logger.warning(
@@ -403,8 +505,6 @@ def _mark_quality(
             "model": totals.model,
             "unknown_words": len(strange),
             "grammar": len(grammar),
-            "label_fixes": checked.fixed,
-            "label_mixed": checked.mixed,
         },
     )
 
@@ -429,7 +529,13 @@ def log_provider_error(
     )
 
 
-def _rewrite(deps: CoachDeps, system: str, messages: list[Message], totals: _Totals) -> str:
+def _rewrite(
+    deps: CoachDeps,
+    system: str,
+    messages: list[Message],
+    totals: _Totals,
+    budget_sec: float,
+) -> str:
     """Ответ заново после обрыва: без инструментов, текст собирается целиком, а не
     потоком (на экране пока остаётся прежний текст). Ошибка — ExternalServiceError."""
     end: TurnEnd | None = None
@@ -438,6 +544,7 @@ def _rewrite(deps: CoachDeps, system: str, messages: list[Message], totals: _Tot
         history=messages,
         tools=(),
         max_output_tokens=deps.config.limits.max_output_tokens,
+        budget_sec=budget_sec,
     ):
         if isinstance(event, TurnEnd):
             end = event

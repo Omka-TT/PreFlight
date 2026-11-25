@@ -100,6 +100,10 @@ class CoachModel(Protocol):
         history: Sequence[Message],
         tools: Sequence[ToolSpec],
         max_output_tokens: int,
+        budget_sec: float | None = None,
     ) -> Iterator[ModelEvent]:
-        """Поток дельт текста и ровно один TurnEnd в конце. Ошибки — ExternalServiceError."""
+        """Поток дельт текста и ровно один TurnEnd в конце. Ошибки — ExternalServiceError.
+
+        budget_sec — сколько осталось до жёсткого срока ответа: повторы, ожидание квоты и
+        таймаут запроса в него укладываются."""
         ...

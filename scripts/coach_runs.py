@@ -87,6 +87,18 @@ def main() -> int:
                     stats["unknown"] += 1
                     flags.append(f"не из словаря: {', '.join(map(str, strange))}")
                 meta = message.meta or {}
+                # v8: что нашли проверки и что исправил код (слова и числа — в meta сообщения).
+                if meta.get("problems"):
+                    found = ", ".join(f"{k} {v}" for k, v in meta["problems"].items())
+                    flags.append(f"переписан: {found}" if meta.get("rewritten") else found)
+                if meta.get("problems_left"):
+                    flags.append(f"осталось: {meta['problems_left']}")
+                if meta.get("removed_numbers"):
+                    flags.append(f"убраны числа: {', '.join(meta['removed_numbers'])}")
+                if meta.get("fixes"):
+                    flags.append(
+                        "правки: " + ", ".join(f"{k} {v}" for k, v in meta["fixes"].items())
+                    )
                 if meta.get("step_rewrite"):
                     flags.append("шаги переписаны")
                 if meta.get("step_violations"):

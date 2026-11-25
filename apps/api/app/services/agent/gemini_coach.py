@@ -362,6 +362,7 @@ class GeminiCoachModel:
         history: Sequence[Message],
         tools: Sequence[ToolSpec],
         max_output_tokens: int,
+        budget_sec: float | None = None,
     ) -> Iterator[ModelEvent]:
         def open_stream(model: str, timeout: float) -> Iterator[ModelEvent]:
             request = build_request(
@@ -395,6 +396,7 @@ class GeminiCoachModel:
             retry_after=server_retry_after,
             config=self._config.requests,
             sleep=self._sleep or time.sleep,
+            budget_sec=budget_sec,
             quota=self.quota,
             daily_quota=is_daily_quota,
         )

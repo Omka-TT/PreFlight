@@ -9,14 +9,15 @@
 from typing import Any
 
 from app.schemas.review import ReviewReport
-from app.services.agent.answer_format import format_answer
+from app.services.agent.answer_format import polish
+from app.services.agent.guard import KnownRefs
 from app.services.agent.tools import report_priorities
 
 PLAN_ITEMS = 3
 CODE_MODEL = "code"
 
 
-def greeting_text(parsed: ReviewReport, threshold: int) -> str:
+def greeting_text(parsed: ReviewReport, threshold: int, refs: KnownRefs) -> str:
     priorities: list[dict[str, Any]] = report_priorities(parsed)[:PLAN_ITEMS]
     weakness = parsed.main_weakness
     if weakness is not None:
@@ -32,7 +33,6 @@ def greeting_text(parsed: ReviewReport, threshold: int) -> str:
         )
     lines = [head]
     for number, item in enumerate(priorities, start=1):
-        text = str(item["text"]).rstrip(". ")
-        lines.append(f"{number}) {text} [совет:{item['advice_id']}].")
+        lines.append(f"{number}) {item['text']} [совет:{item['advice_id']}]")
     lines.append("Спроси про любой пункт — разберём подробнее.")
-    return format_answer("\n".join(lines)).text
+    return polish("\n".join(lines), refs).text

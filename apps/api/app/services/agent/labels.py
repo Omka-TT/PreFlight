@@ -1,108 +1,89 @@
-"""Метки источника в ответе тренера сверяются с отчётом кодом, а не доверяются модели.
+"""Метки источника в ответе тренера ставит код по отчёту, а не модель.
 
-В отчёте у каждого числа своя метка: «измерено» (посчитал код), «оценка» (код, но
-приблизительно: склейки и длина плана) и «по оценке ИИ». Тренер пишет метку один раз
-в конце абзаца (промпт, правило 3). Здесь для каждого абзаца берутся числа, которые есть
-в отчёте; если все они из одного источника, а метка в абзаце другая, метка заменяется
-правильной. Абзац с числами из разных источников не трогается (число случаев — в лог).
+До 25.11.2026 код правил метки, которые написала модель, и портил текст: модель писала их в
+квадратных скобках («[измерено + по оценке ИИ]»), код вырезал слова внутри и оставлял «[]» и
+«[измерено +]»; потом метка абзаца менялась по любому числу абзаца («1080×1920» превращало
+«призыв … (по оценке ИИ)» в «(измерено)»).
 
-Там же дешёвая чистка опечаток: пробел перед знаком препинания убирается, а пары глаголов
-«перезапиши или дополнить» (повелительное наклонение с инфинитивом) отмечаются в meta
-ответа без перегенерации — проверка по словарю pymorphy3, если он установлен.
+Теперь все метки модели убираются целиком, а код добавляет свою только к предложению с числом
+отчёта, когда число однозначно узнаётся (рядом название или единица измерения), и только из
+поля источника этого числа. Если в предложении числа из разных источников — метки нет (лучше
+без метки, чем с неверной); такие случаи считаются.
+
+Там же — согласование глаголов («перезапиши или дополнить») по словарю pymorphy3.
 """
 
 import re
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
-MEASURED = "измерено"
-ESTIMATED = "измерено приблизительно"
-AI = "по оценке ИИ"
-# Метки отчёта → как их пишет тренер.
-REPORT_LABELS = {"измерено": MEASURED, "оценка": ESTIMATED, "по оценке ИИ": AI}
+from app.services.agent.report_facts import NUMBER, SourcedValue, normal_number, numbers_in
 
-_LABEL = re.compile(r"измерено приблизительно|по оценке ИИ|измерено", re.IGNORECASE)
+_WORDS = r"(?:измерено(?:\s+приблизительно)?|по\s+оценке\s+ИИ|по\s+измерени(?:ю|ям)|оценка)"
+# Метка модели в любых скобках: [измерено], (по оценке ИИ), [измерено + по оценке ИИ].
+_BRACKETED = re.compile(
+    rf"[ \t]*[\[(]\s*{_WORDS}(?:\s*[+;,/и&]\s*{_WORDS})*\s*[+;,/]?\s*[\])]", re.IGNORECASE
+)
+# Без скобок, но как метка: в конце фразы или сразу после тайм-кода.
+_BARE = re.compile(
+    r"[ \t]*,?[ \t]*\b(?:по\s+оценке\s+ИИ|по\s+измерени(?:ю|ям))\b(?=\s*(?:[.,;!?)]|$))|"
+    r"(?<=[а-яё\d])[ \t]+по\s+измерени(?:ю|ям)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+# Остатки: «[]», «[+]», «()».
+_EMPTY = re.compile(r"[ \t]*(?:\[[\s+;,]*\]|\([\s+;,]*\))")
 _TIMECODE = re.compile(r"(?<![\d:])\d{1,2}:[0-5]\d(?![\d:])")
-_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-_SPACE_BEFORE_PUNCT = re.compile(r"(?<=[^\s\d])[ \t]+([.,!?;:])(?=\s|$)")
+_UNIT = re.compile(r"\s*(?:LUFS|LU\b|dBTP|слов/мин|%|с\b|сек\w*|из\s+\d+|балл\w*)")
 _VERB_PAIR = re.compile(r"\b([а-яё]{4,})\s+(или|и)\s+([а-яё]{4,})\b", re.IGNORECASE)
 
 
-def _number(value: str) -> str:
-    return value.replace(",", ".")
+def strip_labels(text: str) -> tuple[str, int]:
+    """Текст без меток модели и число убранных."""
+    removed = 0
+    for pattern in (_BRACKETED, _BARE, _EMPTY):
+        text, count = pattern.subn("", text)
+        removed += count
+    return text, removed
 
 
 @dataclass
-class SourceIndex:
-    """Числа отчёта и их метки (одно число может встречаться в нескольких местах)."""
-
-    labels: dict[str, set[str]] = field(default_factory=dict)
-
-    def add(self, text: str, label: str) -> None:
-        canonical = REPORT_LABELS.get(label)
-        if canonical is None:
-            return
-        for match in _NUMBER.finditer(text):
-            self.labels.setdefault(_number(match.group(0)), set()).add(canonical)
-
-    def merge(self, other: "SourceIndex") -> None:
-        for number, labels in other.labels.items():
-            self.labels.setdefault(number, set()).update(labels)
-
-
-def index_report(report: dict[str, Any]) -> SourceIndex:
-    """Индекс по ответу get_report: измерения, наблюдения и баллы критериев."""
-    index = SourceIndex()
-    for item in report.get("measured") or []:
-        index.add(str(item.get("value", "")), str(item.get("report_label", item.get("source"))))
-    for item in report.get("observations") or []:
-        index.add(str(item.get("value", "")), AI)
-    for item in report.get("criteria") or []:
-        # «измерено + по оценке ИИ» — смешанный источник: такой балл не сверяем.
-        index.add(str(item.get("score", "")), str(item.get("source", "")))
-    return index
-
-
-@dataclass
-class LabelCheck:
+class Labelled:
     text: str
-    fixed: int = 0
-    mixed: int = 0
+    label: str | None = None
+    mixed: bool = False
 
 
-def fix_source_labels(text: str, index: SourceIndex) -> LabelCheck:
-    if not index.labels:
-        return LabelCheck(text)
-    result = LabelCheck(text="")
-    paragraphs = re.split(r"(\n+)", text)
-    for position, paragraph in enumerate(paragraphs):
-        if position % 2 == 1 or not _LABEL.search(paragraph):
-            result.text += paragraph
+def label_sentence(sentence: str, values: Sequence[SourcedValue]) -> Labelled:
+    """Метка к предложению с числом отчёта — или без метки, если число не узнано."""
+    numbers = numbers_in(_TIMECODE.sub(" ", sentence))
+    if not numbers:
+        return Labelled(sentence)
+    lower = sentence.lower()
+    labels: set[str] = set()
+    matched: set[str] = set()
+    for value in values:
+        if not value.numbers <= numbers:
             continue
-        numbers = _NUMBER.findall(_TIMECODE.sub(" ", _LABEL.sub(" ", paragraph)))
-        sources: set[str] = set()
-        for number in numbers:
-            sources |= index.labels.get(_number(number), set())
-        if len(sources) > 1:
-            result.mixed += 1
-        if len(sources) != 1:
-            result.text += paragraph
-            continue
-        (right,) = sources
-
-        def replace(match: re.Match[str], right: str = right) -> str:
-            if match.group(0).lower() == right.lower():
-                return match.group(0)
-            result.fixed += 1
-            return right
-
-        result.text += _LABEL.sub(replace, paragraph)
-    return result
+        named = any(stem in lower for stem in value.stems)
+        unit = any(re.search(rf"{re.escape(u)}(?!\w)", sentence) for u in value.units)
+        if named or unit or value.compound:
+            labels.add(value.label)
+            matched |= value.numbers
+    if len(labels) != 1:
+        return Labelled(sentence, mixed=len(labels) > 1)
+    (label,) = labels
+    return Labelled(_attach(sentence, matched, label), label)
 
 
-def tidy_punctuation(text: str) -> str:
-    """«пример .» → «пример.»; тайм-коды и числа не трогаются."""
-    return _SPACE_BEFORE_PUNCT.sub(r"\1", text)
+def _attach(sentence: str, numbers: set[str], label: str) -> str:
+    """Метка сразу у числа: «1080×1920 (измерено)», «(90 из 100, по оценке ИИ)»."""
+    last = [m for m in NUMBER.finditer(sentence) if normal_number(m.group(0)) in numbers][-1]
+    unit = _UNIT.match(sentence, last.end())
+    end = unit.end() if unit else last.end()
+    if sentence[end : end + 1] == ")":
+        return f"{sentence[:end]}, {label}{sentence[end:]}"
+    return f"{sentence[:end]} ({label}){sentence[end:]}"
 
 
 def verb_mismatches(text: str, morph: Any) -> list[str]:
