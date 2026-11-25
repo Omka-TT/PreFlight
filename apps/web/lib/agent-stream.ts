@@ -28,6 +28,8 @@ export interface UsageToday {
   used_today: number;
   limit_today: number;
   left_today: number;
+  // Лимит выключен переключателем разработки LIMITS_DISABLED.
+  unlimited?: boolean;
 }
 
 export type AgentEvent =
@@ -129,7 +131,6 @@ async function postStream(
         Accept: "application/x-ndjson",
       },
       body: JSON.stringify(body),
-      cache: "no-store",
       signal: options.signal,
     });
     if (!response.ok) {

@@ -8,6 +8,8 @@ from pydantic import BaseModel
 
 from app.schemas.review import ReviewReport
 
+# Известная причина ошибки: у неё свой заголовок и кнопка «Повторить».
+JobFailReason = Literal["overloaded"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 # Шаги для экрана обработки. Порядок совпадает с ходом работы воркера.
 JobStep = Literal[
@@ -30,6 +32,7 @@ class JobOut(BaseModel):
     # Оценка оставшегося времени по замерам прошлых проверок, секунды. 0 — «почти готово»,
     # None — задача не активна.
     eta_sec: int | None = None
+    reason: JobFailReason | None = None
 
 
 class RecheckEstimate(BaseModel):

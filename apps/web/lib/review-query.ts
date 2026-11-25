@@ -14,8 +14,12 @@ export const PROJECT_STATUS_QUERY_KEY = "project-status";
 export const REPORT_QUERY_KEY = "report";
 export const PLAYBACK_QUERY_KEY = "playback";
 
-/** Экран обработки опрашивает статус раз в 2 секунды, пока задача в очереди или в работе. */
-export const STATUS_POLL_INTERVAL_MS = 2_000;
+/**
+ * Экран обработки опрашивает статус, пока задача в очереди или в работе: раз в 4 секунды, а в
+ * фоновой вкладке раз в 15 (две открытые вкладки иначе опрашивают вдвое чаще).
+ */
+export const STATUS_POLL_INTERVAL_MS = 4_000;
+export const STATUS_POLL_HIDDEN_MS = 15_000;
 
 /** Шаги в порядке выполнения: по ним строится список на экране обработки. */
 export const JOB_STEPS: readonly JobStep[] = [
@@ -42,8 +46,12 @@ export function isJobActive(status: ProjectStatus | undefined): boolean {
 }
 
 /** Интервал опроса для TanStack Query: false — опрос остановлен. */
-export function statusPollInterval(status: ProjectStatus | undefined): number | false {
-  return isJobActive(status) ? STATUS_POLL_INTERVAL_MS : false;
+export function statusPollInterval(
+  status: ProjectStatus | undefined,
+  hidden = typeof document !== "undefined" && document.visibilityState === "hidden",
+): number | false {
+  if (!isJobActive(status)) return false;
+  return hidden ? STATUS_POLL_HIDDEN_MS : STATUS_POLL_INTERVAL_MS;
 }
 
 async function load<T>(

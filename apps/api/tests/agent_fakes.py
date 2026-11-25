@@ -65,6 +65,7 @@ class ScriptedModel:
         history: Sequence[Message],
         tools: Sequence[ToolSpec],
         max_output_tokens: int,
+        budget_sec: float | None = None,
     ) -> Iterator[ModelEvent]:
         self.systems.append(system)
         self.histories.append(list(history))

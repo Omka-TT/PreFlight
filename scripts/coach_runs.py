@@ -15,6 +15,7 @@ stop_reason в agent_runs не хранится. До этой ветки он �
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from app.db.session import dispose_engines, get_session_factory  # noqa: E402
 from app.services.agent.loop import INTERRUPTED_NOTE  # noqa: E402
 
 SENTENCE_END = tuple('.!?…»)"')
+ADVICE_TAIL = re.compile(r"(?:\s*\[совет:[^\]]+\])+$")
 
 
 def main() -> int:
@@ -74,7 +76,8 @@ def main() -> int:
             if message is not None:
                 text = message.content.rstrip()
                 interrupted = text.endswith(INTERRUPTED_NOTE.strip())
-                clean_end = text.endswith(SENTENCE_END)
+                # Ссылки [совет:id] в конце ответа — после точки (с v8), это не обрыв.
+                clean_end = ADVICE_TAIL.sub("", text).endswith(SENTENCE_END)
                 stats["interrupted"] += 1 if interrupted else 0
                 stats["no_end"] += 0 if clean_end or interrupted else 1
                 flags = []
@@ -86,7 +89,32 @@ def main() -> int:
                 if strange:
                     stats["unknown"] += 1
                     flags.append(f"не из словаря: {', '.join(map(str, strange))}")
-                answer = f"{len(text)} симв." + (f" ({', '.join(flags)})" if flags else "")
+                meta = message.meta or {}
+                # v8: что нашли проверки и что исправил код (слова и числа — в meta сообщения).
+                if meta.get("problems"):
+                    found = ", ".join(f"{k} {v}" for k, v in meta["problems"].items())
+                    flags.append(f"переписан: {found}" if meta.get("rewritten") else found)
+                if meta.get("problems_left"):
+                    flags.append(f"осталось: {meta['problems_left']}")
+                if meta.get("removed_numbers"):
+                    flags.append(f"убраны числа: {', '.join(meta['removed_numbers'])}")
+                if meta.get("fixes"):
+                    flags.append(
+                        "правки: " + ", ".join(f"{k} {v}" for k, v in meta["fixes"].items())
+                    )
+                if meta.get("step_rewrite"):
+                    flags.append("шаги переписаны")
+                if meta.get("step_violations"):
+                    flags.append(f"шаг без действия: {', '.join(meta['step_violations'])}")
+                if meta.get("label_fixes"):
+                    flags.append(f"меток исправлено: {meta['label_fixes']}")
+                # Версия промпта пишется с 24.11.2026 (v7); у старых ответов её нет.
+                prompt = str(
+                    meta.get("prompt", "кодом" if meta.get("source") == "code" else "до v7")
+                )
+                answer = f"{prompt}, {len(text)} симв." + (
+                    f" ({', '.join(flags)})" if flags else ""
+                )
             print(
                 f"{run.created_at:%d.%m %H:%M} {run.kind:<9}{run.status:<10}"
                 f"{(run.error or '-')[:13]:<14}{run.model[:23]:<24}{run.steps:>6}"

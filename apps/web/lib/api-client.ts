@@ -68,11 +68,12 @@ export async function apiRequest<T>(
   }
 
   try {
+    // Без cache: "no-store": с ним Chromium шлёт OPTIONS перед каждым запросом. Ответы и так
+    // не кешируются: сервер отдаёт Cache-Control: no-store.
     const response = await fetch(buildUrl(path, options.query), {
       method: options.method ?? "GET",
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      cache: "no-store",
       signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
     if (!response.ok) {
@@ -189,7 +190,6 @@ export async function downloadMarkers(
   try {
     const response = await fetch(buildUrl(path, { video_id: videoId }), {
       headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
     if (!response.ok) {

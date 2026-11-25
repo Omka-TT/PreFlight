@@ -118,10 +118,8 @@ def greeting(
     except Exception:
         session.close()
         raise
-    if isinstance(prepared, ChatMessage):
-        events = iter([_ready_event(session, user, deps, prepared)])
-        return _stream(events, session)
-    return _stream(run_answer(session, user, deps, prepared), session)
+    # Приветствие пишет код по отчёту (без модели): сразу готовое сообщение.
+    return _stream(iter([_ready_event(session, user, deps, prepared)]), session)
 
 
 def _ready_event(
@@ -134,7 +132,12 @@ def _ready_event(
     return {
         "type": "done",
         "message": message_out(message),
-        "usage": {"used_today": usage.used, "limit_today": usage.limit, "left_today": usage.left},
+        "usage": {
+            "used_today": usage.used,
+            "limit_today": usage.limit,
+            "left_today": usage.left,
+            "unlimited": usage.unlimited,
+        },
     }
 
 

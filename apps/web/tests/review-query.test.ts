@@ -58,10 +58,11 @@ function deps(fetchStatus: ReviewQueryDeps["fetchStatus"]): ReviewQueryDeps {
 }
 
 describe("опрос статуса проверки", () => {
-  it("опрашивает раз в 2 секунды, пока задача в очереди или в работе", () => {
-    expect(STATUS_POLL_INTERVAL_MS).toBe(2000);
-    expect(statusPollInterval(status(job({ status: "queued", step: "queued" })))).toBe(2000);
-    expect(statusPollInterval(status(job()))).toBe(2000);
+  it("опрашивает раз в 4 секунды (в фоне реже), пока задача в очереди или в работе", () => {
+    expect(STATUS_POLL_INTERVAL_MS).toBe(4000);
+    expect(statusPollInterval(status(job()), true)).toBe(15000);
+    expect(statusPollInterval(status(job({ status: "queued", step: "queued" })), false)).toBe(4000);
+    expect(statusPollInterval(status(job()), false)).toBe(4000);
   });
 
   it("останавливает опрос, когда задача завершена или её нет", () => {

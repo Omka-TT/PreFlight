@@ -195,7 +195,7 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
       return result.data;
     },
     onSuccess: (next) => {
-      // Сразу показываем экран обработки; дальше опрос раз в 2 секунды.
+      // Сразу показываем экран обработки; дальше опрос статуса.
       queryClient.setQueryData([PROJECT_STATUS_QUERY_KEY, projectId], next);
       void queryClient.invalidateQueries({ queryKey: [PROJECTS_QUERY_KEY] });
     },
@@ -212,6 +212,7 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
   }
 
   const again = Boolean(status.report_id) || status.job?.status === "failed";
+  const overloaded = status.job?.status === "failed" && status.job.reason === "overloaded";
   const recheck = again ? status.recheck : null;
   // Повтор бесплатный (кеш) — сразу; спишутся минуты — сначала окно подтверждения.
   const needsConfirm = recheck !== null && recheck !== undefined && !recheck.free;
@@ -234,7 +235,13 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
           ) : (
             <PlayCircle className="h-4 w-4" aria-hidden="true" />
           )}
-          {start.isPending ? text.start.starting : again ? text.start.again : text.start.button}
+          {start.isPending
+            ? text.start.starting
+            : overloaded
+              ? text.failed.retry
+              : again
+                ? text.start.again
+                : text.start.button}
         </Button>
         <p className="text-muted-foreground max-w-md text-xs">
           {recheck?.free
@@ -375,7 +382,9 @@ function FailedPanel({ job }: { job: Job }) {
     >
       <CircleAlert className="text-danger mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
       <div>
-        <h2 className="font-semibold">{text.failed.title}</h2>
+        <h2 className="font-semibold">
+          {job.reason === "overloaded" ? text.failed.overloaded : text.failed.title}
+        </h2>
         <p className="mt-1 text-sm">{job.error}</p>
         {job.retryable ? null : (
           <p className="text-muted-foreground mt-1 text-sm">

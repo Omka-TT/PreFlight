@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ServiceError
+from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
 from app.db.models import AgentRun, ChatMessage, Project, Report, UserNote, Video
 from app.schemas.agent import (
@@ -21,12 +22,13 @@ from app.schemas.agent import (
 )
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
-from app.services.agent.guard import KnownRefs, clean_text
+from app.services.agent.greeting import CODE_MODEL, greeting_text
+from app.services.agent.guard import KnownRefs, check_links, clean_text
+from app.services.agent.hook_facts import is_hook_request
 from app.services.agent.limits import conversation_tokens, daily_usage, reserve_run
 from app.services.agent.loop import AnswerSetup, CoachDeps
 from app.services.agent.model import AssistantMessage, Message, UserMessage
 from app.services.agent.prompts import (
-    GREETING_REQUEST,
     QUICK_ACTION_TITLES,
     QUICK_ACTIONS,
     build_system_prompt,
@@ -199,6 +201,10 @@ def prepare_chat(
         request_text=for_model,
         user_message_id=message.id,
         refs=context.refs,
+        advised=already_advised(
+            db, user.id, request.project_id, deps.config.limits.history_messages
+        ),
+        hook_request=request.quick_action == "rewrite_hook" or is_hook_request(text),
     )
 
 
@@ -240,12 +246,13 @@ def report_project_id(db: Session, report: Report) -> uuid.UUID | None:
 
 def prepare_greeting(
     db: Session, user: AuthenticatedUser, deps: CoachDeps, project_id: uuid.UUID
-) -> AnswerSetup | ChatMessage:
-    """Первое сообщение с планом. Уже есть (или пишется) — возвращается без вызова модели.
+) -> ChatMessage:
+    """Первое сообщение с планом — кодом по отчёту, без вызова модели (greeting.py).
 
-    Заготовка сообщения вставляется ДО вызова модели: уникальный индекс
-    uq_chat_messages_greeting_report не даст второму параллельному запросу вставить свою,
-    и он вернёт первую, не тратя запрос к модели.
+    Уже есть — возвращается как есть. Параллельный второй запрос упирается в уникальный
+    индекс uq_chat_messages_greeting_report и получает первое сообщение. Запуск в
+    agent_runs (модель «code», без токенов, не в лимите) отмечает, что приветствие по
+    отчёту было: после «Новый диалог» оно повторно не пишется (решение этапа 6).
     """
     context = _project_context(db, user, project_id)
     if context.report is None or context.report.report is None:
@@ -255,17 +262,43 @@ def prepare_greeting(
         return existing
     if greeting_was_written(db, user.id, context.report):
         raise ServiceError(409, "Первое сообщение по этому отчёту уже было. Задай вопрос тренеру")
-    placeholder = ChatMessage(
+    parsed = parse_report(context.report)
+    text = greeting_text(parsed, get_scoring_config().advice.max_score, context.refs)
+    links = check_links(text, context.refs)
+    moment = deps.now()
+    run = AgentRun(
+        user_id=user.id,
+        project_id=project_id,
+        provider=deps.model.provider,
+        kind="greeting",
+        model=CODE_MODEL,
+        status="completed",
+        counted=False,
+        tool_calls=[],
+        created_at=moment,
+        finished_at=moment,
+    )
+    db.add(run)
+    db.flush()
+    message = ChatMessage(
         user_id=user.id,
         project_id=project_id,
         report_id=context.report.id,
+        agent_run_id=run.id,
         role="assistant",
-        content="",
-        meta={"kind": GREETING, "status": PENDING},
+        content=links.text,
+        meta={
+            "kind": GREETING,
+            "status": "ready",
+            "advice_ids": links.advice_ids,
+            "timecodes": links.timecodes,
+            "actions": [],
+            "source": CODE_MODEL,
+        },
         # Реальное время с микросекундами: порядок сообщений в истории однозначен.
         created_at=jobs_service.utc_now(),
     )
-    db.add(placeholder)
+    db.add(message)
     try:
         db.commit()
     except IntegrityError:
@@ -273,35 +306,9 @@ def prepare_greeting(
         raced = _greeting_of(db, user.id, context.report.id)
         if raced is None:
             raise
-        logger.info("Приветствие уже создаётся параллельным запросом")
+        logger.info("Приветствие уже создано параллельным запросом")
         return raced
-    try:
-        run = reserve_run(
-            db,
-            user,
-            plans=deps.plans,
-            config=deps.config,
-            provider=deps.model.provider,
-            model=deps.model.model,
-            project_id=project_id,
-            kind="greeting",
-            now=deps.now,
-        )
-        db.commit()
-    except ServiceError:
-        db.delete(db.get(ChatMessage, placeholder.id))
-        db.commit()
-        raise
-    return AnswerSetup(
-        run_id=run.id,
-        project_id=project_id,
-        report_id=context.report.id,
-        system=_system(db, user, context, deps),
-        history=load_history(db, user.id, project_id, deps.config.limits.history_messages),
-        request_text=GREETING_REQUEST,
-        greeting_message_id=placeholder.id,
-        refs=context.refs,
-    )
+    return message
 
 
 def _message_out(row: ChatMessage) -> ChatMessageOut:
@@ -346,6 +353,7 @@ def conversation(
             used_today=usage.used,
             limit_today=usage.limit,
             left_today=usage.left,
+            unlimited=usage.unlimited,
             conversation_tokens=conversation_tokens(db, user.id, project_id),
             conversation_limit=deps.config.limits.max_tokens_per_conversation,
         ),

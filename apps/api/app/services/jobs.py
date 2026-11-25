@@ -23,6 +23,7 @@ from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
 from app.db.models import ACTIVE_JOB_STATUSES, Job, Project, Report, Video
 from app.schemas.processing import (
+    JobFailReason,
     JobOut,
     JobStatus,
     JobStep,
@@ -38,7 +39,7 @@ from app.services.profiles import (
     get_minutes_used,
     minutes_limit,
 )
-from app.services.review_cache import find_cached_report, project_language
+from app.services.review_cache import has_cached_report, project_language
 
 logger = logging.getLogger(__name__)
 
@@ -271,12 +272,14 @@ def fail_job(
     message: str,
     *,
     retryable: bool,
+    reason: JobFailReason | None = None,
     now: Clock = utc_now,
 ) -> None:
+    """reason — известная причина для экрана («сервис анализа перегружен»)."""
     job.status = "failed"
     job.error = message
     job.finished_at = now()
-    job.payload = {**(job.payload or {}), "retryable": retryable}
+    job.payload = {**(job.payload or {}), "retryable": retryable, "reason": reason}
     project = db.get(Project, job.project_id)
     if project is not None and project.deleted_at is None:
         project.status = PROJECT_FAILED
@@ -340,6 +343,7 @@ def job_out(job: Job, *, eta_sec: int | None = None) -> JobOut:
     payload = job.payload or {}
     return JobOut(
         eta_sec=eta_sec,
+        reason="overloaded" if payload.get("reason") == "overloaded" else None,
         id=job.id,
         status=_known_status(job.status),
         step=_known_step(job.step),
@@ -365,13 +369,13 @@ def recheck_estimate(
     if video.content_sha256 is None or video.duration is None:
         return None
     scoring_version = get_scoring_config().version
-    cached = find_cached_report(
+    free = has_cached_report(
         db, user_id, video.content_sha256, project_language(project.options), scoring_version
     )
     limit = minutes_limit(db, user_id, None, plans)
     used = get_minutes_used(db, user_id, current_period(now().date()))
     return RecheckEstimate(
-        free=cached is not None,
+        free=free,
         minutes=float(billed_minutes(float(video.duration))),
         minutes_left=float(max(Decimal(limit) - used, Decimal(0))),
         minutes_limit=limit,
@@ -403,12 +407,52 @@ def project_status(
     *,
     now: Clock = utc_now,
 ) -> ProjectStatusOut:
-    project = projects_service.get_project(db, user_id, project_id)
-    if project is None:
+    """Экран проекта. Пока задача в очереди или в работе — одно обращение к базе.
+
+    Проект, последняя версия, её последняя задача и id отчёта читаются одним запросом и без
+    самого отчёта (JSON отчёта статусу не нужен). Сведения о повторной проверке нужны только
+    вне обработки.
+    """
+    latest_video = (
+        select(Video.id)
+        .where(
+            Video.project_id == Project.id,
+            Video.user_id == user_id,
+            Video.deleted_at.is_(None),
+        )
+        .order_by(Video.version_number.desc(), Video.created_at.desc())
+        .limit(1)
+        .correlate(Project)
+        .scalar_subquery()
+    )
+    last_job = (
+        select(Job.id)
+        .where(Job.video_id == Video.id, Job.user_id == user_id)
+        .order_by(Job.created_at.desc())
+        .limit(1)
+        .correlate(Video)
+        .scalar_subquery()
+    )
+    last_report = (
+        select(Report.id)
+        .where(Report.video_id == Video.id, Report.user_id == user_id)
+        .order_by(Report.created_at.desc())
+        .limit(1)
+        .correlate(Video)
+        .scalar_subquery()
+    )
+    row = db.execute(
+        select(Project, Video, Job, last_report)
+        .outerjoin(Video, Video.id == latest_video)
+        .outerjoin(Job, Job.id == last_job)
+        .where(Project.id == project_id, Project.user_id == user_id, Project.deleted_at.is_(None))
+    ).one_or_none()
+    if row is None:
         raise ServiceError(404, "Проект не найден")
-    video = current_video(db, user_id, project.id)
-    job = latest_job(db, user_id, video.id) if video is not None else None
-    report = latest_report(db, user_id, video.id) if video is not None else None
+    project: Project = row[0]
+    video: Video | None = row[1]
+    job: Job | None = row[2]
+    report_id: uuid.UUID | None = row[3]
     source_available = video is not None and video.storage_path is not None
     job_is_active = job is not None and job.status in ACTIVE_JOB_STATUSES
     # Ошибка в самом файле (формат, длина, ориентация) повторится: нужен другой файл.
@@ -417,7 +461,7 @@ def project_status(
         project_id=project.id,
         project_status=project.status,
         job=job_out(job, eta_sec=_eta(db, job, video, now)) if job is not None else None,
-        report_id=report.id if report is not None else None,
+        report_id=report_id,
         can_start=(
             project.mode == "review" and source_available and not job_is_active and not blocked
         ),
@@ -425,21 +469,21 @@ def project_status(
         source_delete_after=_aware(video.source_delete_after) if video is not None else None,
         recheck=(
             recheck_estimate(db, user_id, project, video, plans or get_plans(), now=now)
-            if video is not None and report is not None
+            if video is not None and report_id is not None and not job_is_active
             else None
         ),
         first_check_free=(
             video is not None
-            and report is None
+            and report_id is None
+            and not job_is_active
             and video.declared_sha256 is not None
-            and find_cached_report(
+            and has_cached_report(
                 db,
                 user_id,
                 video.declared_sha256,
                 project_language(project.options),
                 get_scoring_config().version,
             )
-            is not None
         ),
         version_number=video.version_number if video is not None else None,
     )

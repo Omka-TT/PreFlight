@@ -20,6 +20,18 @@ class ExternalServiceError(Exception):
         # содержимого запроса; в лог не пишется, показывается только в ручных скриптах.
         self.details = details or {}
 
+    def log_fields(self) -> dict[str, str | int | None]:
+        """Поля для лога. Имена не совпадают с полями LogRecord: ключ «message» в extra
+        роняет logging с KeyError (так 25.11.2026 перегрузка Gemini превратилась в
+        «Непредвиденный сбой задачи»)."""
+        return {
+            "service": self.service,
+            "http_status": self.details.get("http_status"),
+            "provider_status": self.details.get("status"),
+            "reason": self.details.get("message"),
+            "retryable": self.retryable,
+        }
+
     def describe(self) -> str:
         """Сообщение с подробностями ответа сервиса, если они есть."""
         parts = [self.message]
@@ -32,3 +44,17 @@ class ExternalServiceError(Exception):
         if text:
             parts.append(f"ответ сервиса: {text}")
         return ". ".join(parts)
+
+
+class ServiceOverloadedError(ExternalServiceError):
+    """Все модели сервиса перегружены, исчерпаны или пропускаются. Ожидаемый исход:
+    задача сразу завершается понятной ошибкой, автоматически не повторяется."""
+
+    def __init__(
+        self,
+        service: str,
+        message: str,
+        *,
+        details: dict[str, str | int | None] | None = None,
+    ) -> None:
+        super().__init__(service, message, retryable=True, details=details)

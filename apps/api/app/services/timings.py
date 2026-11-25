@@ -37,6 +37,8 @@ class _Attempt:
     # "ok" или код ошибки: HTTP-статус, "timeout", "error".
     result: str
     google_status: str | None = None
+    # Сколько запросов к этой модели ушло за последнюю минуту (с этим).
+    minute_requests: int | None = None
 
 
 @dataclass
@@ -79,6 +81,7 @@ class Timings:
         sec: float,
         result: str,
         google_status: str | None = None,
+        minute_requests: int | None = None,
     ) -> None:
         with self._lock:
             self._attempts.append(
@@ -88,6 +91,7 @@ class Timings:
                     sec=round(sec, 3),
                     result=result,
                     google_status=google_status,
+                    minute_requests=minute_requests,
                 )
             )
 
@@ -113,6 +117,11 @@ class Timings:
                         "sec": item.sec,
                         "result": item.result,
                         **({"google_status": item.google_status} if item.google_status else {}),
+                        **(
+                            {"minute_requests": item.minute_requests}
+                            if item.minute_requests is not None
+                            else {}
+                        ),
                     }
                     for item in self._attempts
                 ],
@@ -147,12 +156,23 @@ def step(name: str) -> Iterator[None]:
 
 
 def record_gemini_attempt(
-    *, model: str, attempt: int, sec: float, result: str, google_status: str | None = None
+    *,
+    model: str,
+    attempt: int,
+    sec: float,
+    result: str,
+    google_status: str | None = None,
+    minute_requests: int | None = None,
 ) -> None:
     timings = _current.get()
     if timings is not None:
         timings.add_attempt(
-            model=model, attempt=attempt, sec=sec, result=result, google_status=google_status
+            model=model,
+            attempt=attempt,
+            sec=sec,
+            result=result,
+            google_status=google_status,
+            minute_requests=minute_requests,
         )
 
 
@@ -198,8 +218,10 @@ def format_timings(data: dict[str, Any], *, video_sec: float | None = None) -> s
         for item in attempts:
             status = item.get("google_status")
             suffix = f" ({status})" if status else ""
+            per_minute = item.get("minute_requests")
+            minute = f", за минуту {per_minute}" if per_minute is not None else ""
             lines.append(
                 f"  {item.get('model')} #{item.get('attempt')}: {item.get('result')}{suffix}, "
-                f"{float(item.get('sec', 0.0)):.1f} с"
+                f"{float(item.get('sec', 0.0)):.1f} с{minute}"
             )
     return "\n".join(lines)

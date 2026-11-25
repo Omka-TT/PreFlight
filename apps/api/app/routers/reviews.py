@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from app.core.plans import get_plans
 from app.core.processing_config import get_processing_config
 from app.core.security import CurrentUser
-from app.db.session import DbSession
+from app.db.session import DbSession, read_without_transaction
 from app.routers.uploads import StorageDep
 from app.schemas.processing import PlaybackOut, ProjectStatusOut, ReportOut
 from app.schemas.versions import CreateVersionRequest, VersionListOut
@@ -35,7 +35,8 @@ def start_review(
 def get_status(
     project_id: uuid.UUID, user: CurrentUser, db: DbSession, clock: ClockDep
 ) -> ProjectStatusOut:
-    """Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды."""
+    """Статус для экрана обработки: фронтенд опрашивает раз в 4 секунды."""
+    read_without_transaction(db)
     return jobs_service.project_status(db, user.id, project_id, now=clock)
 
 

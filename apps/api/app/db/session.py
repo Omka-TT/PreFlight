@@ -7,6 +7,9 @@ Supabase Session pooler (15 на Free) должен вмещать все про
 воркер и скрипты — в finally, в том числе при Ctrl+C.
 """
 
+import logging
+import random
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -18,6 +21,8 @@ from sqlalchemy.exc import DisconnectionError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import Settings, get_settings
+
+logger = logging.getLogger(__name__)
 
 DbRole = Literal["api", "worker", "script"]
 
@@ -42,7 +47,10 @@ def engine_options(settings: Settings, role: DbRole) -> dict[str, Any]:
         "pool_timeout": settings.db_pool_timeout_sec,
         "pool_recycle": settings.db_pool_recycle_sec,
         # Видно в pg_stat_activity.application_name: какой процесс держит соединения.
-        "connect_args": {"connect_timeout": 10, "application_name": f"preflight-{role}"},
+        "connect_args": {
+            "connect_timeout": settings.db_connect_timeout_sec,
+            "application_name": f"preflight-{role}",
+        },
     }
 
 
@@ -60,8 +68,55 @@ def get_engine(role: DbRole = "api") -> Engine:
                 settings.sqlalchemy_database_url, **engine_options(settings, role)
             )
             install_lazy_ping(engine, settings.db_ping_idle_sec)
+            install_dns_memory(engine)
             _engines[role] = engine
         return engine
+
+
+# Последние адреса серверов базы, которые удалось узнать (на процесс).
+_known_addresses: dict[str, list[str]] = {}
+DNS_ATTEMPTS = 3
+
+
+def resolve_with_memory(
+    host: str,
+    port: int,
+    *,
+    lookup: Callable[..., list[Any]] = socket.getaddrinfo,
+    sleep: Callable[[float], None] = time.sleep,
+) -> str | None:
+    """None — имя разрешается, подключаться обычным путём. Иначе — запомненный адрес.
+
+    25.11.2026 DNS роутера временами не отвечал (getaddrinfo, 11002), и воркер терял базу:
+    «База недоступна», «Не удалось отметить задачу». Адреса пулера меняются редко, поэтому
+    при сбое DNS подключаемся к последнему известному.
+    """
+    for attempt in range(DNS_ATTEMPTS):
+        try:
+            found = lookup(host, port, type=socket.SOCK_STREAM)
+        except OSError:
+            if attempt + 1 < DNS_ATTEMPTS:
+                sleep(0.5)
+            continue
+        _known_addresses[host] = [str(item[4][0]) for item in found]
+        return None
+    known = _known_addresses.get(host)
+    if not known:
+        return None  # подключение само сообщит об ошибке DNS
+    logger.warning("DNS не отвечает, подключаемся к последнему известному адресу базы")
+    return random.choice(known)
+
+
+def install_dns_memory(engine: Engine) -> None:
+    @event.listens_for(engine, "do_connect")
+    def _connect(_dialect: Any, _record: Any, _cargs: Any, cparams: dict[str, Any]) -> None:
+        host = cparams.get("host")
+        if not isinstance(host, str) or "hostaddr" in cparams:
+            return
+        address = resolve_with_memory(host, int(cparams.get("port") or 5432))
+        if address is not None:
+            # host остаётся для TLS, hostaddr отменяет запрос к DNS.
+            cparams["hostaddr"] = address
 
 
 def install_lazy_ping(
@@ -110,6 +165,16 @@ def dispose_engines() -> None:
         _factories.clear()
     for engine in engines:
         engine.dispose()
+
+
+def read_without_transaction(db: Session) -> None:
+    """Частое чтение без BEGIN и ROLLBACK: каждое — ещё одно обращение к далёкой базе.
+
+    Только для PostgreSQL и до первого запроса в сессии; записи так делать нельзя.
+    """
+    bind = db.get_bind()
+    if bind.dialect.name == "postgresql" and not db.in_transaction():
+        db.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
 
 
 def get_db() -> Iterator[Session]:

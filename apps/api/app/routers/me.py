@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from app.core.config import limits_disabled
 from app.core.plans import PLAN_NAMES, PlanName, get_plans
 from app.core.security import CurrentUser
 from app.db.session import DbSession
@@ -38,4 +39,5 @@ def read_me(user: CurrentUser, db: DbSession) -> MeResponse:
             clipping_max_file_mb=plans.upload.max_file_mb("clipping"),
             allowed_content_types=list(plans.upload.allowed_content_types),
         ),
+        limits_disabled=limits_disabled(),
     )

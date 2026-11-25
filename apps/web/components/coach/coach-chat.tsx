@@ -267,7 +267,7 @@ export function CoachChat({
   }
 
   const usage = conversation.data?.usage;
-  const outOfMessages = usage !== undefined && usage.left_today <= 0;
+  const outOfMessages = usage !== undefined && !usage.unlimited && usage.left_today <= 0;
   const longDialog =
     usage !== undefined && usage.conversation_tokens / usage.conversation_limit >= 0.8;
 
@@ -446,9 +446,11 @@ function ChatFooter({
       <p>{text.note}</p>
       {usage ? (
         <p>
-          {usage.left_today > 0
-            ? formatMessage(text.left, { left: usage.left_today, limit: usage.limit_today })
-            : text.limitReached}
+          {usage.unlimited
+            ? formatMessage(text.limitsOff, { used: usage.used_today })
+            : usage.left_today > 0
+              ? formatMessage(text.left, { left: usage.left_today, limit: usage.limit_today })
+              : text.limitReached}
         </p>
       ) : null}
       {longDialog ? (
@@ -522,6 +524,9 @@ function MessageBubble({
         />
       </div>
       {meta.replaced ? <p className="text-muted-foreground text-xs">{text.replaced}</p> : null}
+      {meta.liteModel ? (
+        <p className="text-muted-foreground text-[11px] leading-snug">{text.liteModel}</p>
+      ) : null}
       {cards.map((card) => (
         <ActionCardView key={card.id} card={card} projectKey={projectKey} />
       ))}

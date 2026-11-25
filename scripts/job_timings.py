@@ -5,6 +5,9 @@
     python ../../scripts/job_timings.py --last 3     # три последние
     python ../../scripts/job_timings.py --fallback 50  # доля запасной модели по 50 отчётам
 
+В конце — суточные квоты Gemini по моделям (файл tmp/model_quota.json): сколько ответов
+ушло и какая модель исчерпана до сброса.
+
 Только чтение. Печатает имена шагов, секунды, модели и коды ответов Gemini — без
 содержимого видео, речи и ответов модели. Смотрит задачи всех пользователей базы
 разработки: числа времени, без данных людей.
@@ -89,7 +92,25 @@ def main() -> int:
             counts[name] = counts.get(name, 0) + 1
         for name, count in sorted(counts.items(), key=lambda item: -item[1]):
             print(f"  {name}: {count}")
+    _print_quota()
     return 0
+
+
+def _print_quota() -> None:
+    """Суточные квоты Gemini по моделям из файла состояния (tmp/model_quota.json)."""
+    import datetime as dt
+
+    from app.core.ai_config import load_ai_config
+    from app.services.model_quota import ModelQuota
+
+    config = load_ai_config(REPO_ROOT / "config").quotas
+    quota = ModelQuota(config, REPO_ROOT / config.state_file)
+    reset = dt.datetime.fromtimestamp(quota.next_reset()).astimezone()
+    print(f"\nКвоты Gemini за сутки {quota.day_key()} (сброс {reset:%d.%m %H:%M} по местному):")
+    for model, limits in config.models.items():
+        state = quota.state(model)
+        note = " — исчерпана до сброса" if state.exhausted_until is not None else ""
+        print(f"  {model}: успешных ответов {state.requests_today} из {limits.rpd}{note}")
 
 
 if __name__ == "__main__":

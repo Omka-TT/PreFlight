@@ -21,13 +21,22 @@ from sqlalchemy.orm import Session
 
 from app.core.agent_config import AgentConfig
 from app.core.plans import PlansConfig
+from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
 from app.db.models import USER_NOTE_KEYS, AgentAction, Project, Report, Transcript, UserNote, Video
 from app.schemas.review import ReviewReport
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services.agent.guard import KnownRefs, clean_data, clean_text
+from app.services.agent.hook_facts import HOOK_SPEECH_SEC
 from app.services.agent.model import ToolCall, ToolResult, ToolSpec
+from app.services.agent.report_facts import (
+    REPORT_LABELS,
+    build_facts,
+    report_numbers,
+    sourced_values,
+    strong_criteria,
+)
 from app.services.reports import parse_report
 
 logger = logging.getLogger(__name__)
@@ -231,7 +240,38 @@ def report_refs(parsed: ReviewReport, duration: float | None) -> KnownRefs:
     weakness = parsed.main_weakness
     if weakness is not None and weakness.evidence_sec is not None:
         refs.seconds.add(weakness.evidence_sec)
+    refs.sources = sourced_values(parsed)
+    refs.numbers = report_numbers(parsed)
+    refs.facts = build_facts(
+        parsed, report_priorities(parsed), get_scoring_config().advice.max_score
+    )
     return refs
+
+
+def report_priorities(parsed: ReviewReport) -> list[dict[str, Any]]:
+    """Порядок исправлений: совет по главной слабости первым, дальше порядок отчёта
+    (по силе влияния на балл). Советы в отчёте есть только у критериев ниже порога
+    advice.max_score и у измеренной громкости."""
+    weakness = parsed.main_weakness
+
+    def rank(item: Any) -> int:
+        if weakness is not None and item.criterion == weakness.criterion:
+            return 0
+        # Измеренная громкость — последней («ориентир справочный»).
+        return 2 if item.source == "измерено" else 1
+
+    ordered = sorted(parsed.advice, key=rank)
+    return [
+        {
+            "rank": rank,
+            "advice_id": item.id,
+            "title": item.title,
+            "text": item.text,
+            "evidence_sec": item.evidence_sec,
+            "main_weakness": weakness is not None and item.criterion == weakness.criterion,
+        }
+        for rank, item in enumerate(ordered, start=1)
+    ]
 
 
 def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
@@ -239,9 +279,10 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
     video, report = _report_of(ctx, project)
     parsed = parse_report(report)
     duration = float(video.duration) if video.duration is not None else None
-    ctx.refs.merge(report_refs(parsed, duration))
+    refs = report_refs(parsed, duration)
+    threshold = get_scoring_config().advice.max_score
     weakness = parsed.main_weakness
-    return {
+    data = {
         "project_id": str(project.id),
         "title": project.title,
         "report_id": str(report.id),
@@ -268,7 +309,7 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
                 "key": c.key,
                 "title": c.title,
                 "score": c.score,
-                "source": c.source,
+                "source": REPORT_LABELS.get(c.source, c.source),
                 "reason": c.reason,
                 "evidence_sec": c.evidence_sec,
                 "labels": c.labels,
@@ -289,9 +330,22 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
             {"title": o.title, "value": o.value, "source": o.label} for o in parsed.observations
         ],
         "measured": [
-            {"title": m.title, "value": m.value, "source": m.label} for m in parsed.measured
+            {
+                "title": m.title,
+                "value": m.value,
+                "source": REPORT_LABELS[m.label],
+            }
+            for m in parsed.measured
+        ],
+        # Посчитано кодом: что исправлять и в каком порядке, и что уже сильное.
+        "priorities": report_priorities(parsed),
+        "advice_threshold": threshold,
+        "strong": [
+            {"title": c.title, "score": c.score} for c in strong_criteria(parsed, threshold)
         ],
     }
+    ctx.refs.merge(refs)
+    return data
 
 
 def get_transcript_excerpt(ctx: ToolContext, args: TranscriptArgs) -> dict[str, Any]:
@@ -329,6 +383,25 @@ def get_transcript_excerpt(ctx: ToolContext, args: TranscriptArgs) -> dict[str, 
             for word in selected
         ],
     }
+
+
+def hook_source(ctx: ToolContext, project_id: uuid.UUID) -> tuple[list[str], str] | None:
+    """Слова речи первых 30 с и тема отчёта — чем ограничены варианты хука."""
+    video = jobs_service.current_video(ctx.db, ctx.user.id, project_id)
+    report = jobs_service.latest_report(ctx.db, ctx.user.id, video.id) if video else None
+    if video is None or report is None or report.report is None:
+        return None
+    words = ctx.db.get(Transcript, video.id)
+    speech = [
+        str(word.get("word", ""))
+        for word in (words.words or [] if words and words.user_id == ctx.user.id else [])
+        if isinstance(word, dict)
+        and isinstance(word.get("start"), int | float)
+        and float(word["start"]) < HOOK_SPEECH_SEC
+    ]
+    parsed = parse_report(report)
+    topic = next((item.value for item in parsed.observations if item.key == "topic"), "")
+    return speech, topic
 
 
 def get_user_history(ctx: ToolContext, args: HistoryArgs) -> dict[str, Any]:

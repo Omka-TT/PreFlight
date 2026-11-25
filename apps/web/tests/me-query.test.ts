@@ -18,6 +18,7 @@ const ME: Me = {
     clipping_max_file_mb: 50,
     allowed_content_types: ["video/mp4", "video/quicktime"],
   },
+  limits_disabled: false,
 };
 
 const ok: ApiResult<Me> = { ok: true, data: ME };

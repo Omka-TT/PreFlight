@@ -329,6 +329,11 @@
             "title": "Limit Today",
             "type": "integer"
           },
+          "unlimited": {
+            "default": false,
+            "title": "Unlimited",
+            "type": "boolean"
+          },
           "used_today": {
             "title": "Used Today",
             "type": "integer"
@@ -879,6 +884,18 @@
             "title": "Progress",
             "type": "integer"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "const": "overloaded",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
@@ -995,6 +1012,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "limits_disabled": {
+            "default": false,
+            "title": "Limits Disabled",
+            "type": "boolean"
           },
           "onboarding_completed": {
             "title": "Onboarding Completed",
@@ -3569,7 +3591,7 @@
     },
     "/api/v1/projects/{project_id}/status": {
       "get": {
-        "description": "Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды.",
+        "description": "Статус для экрана обработки: фронтенд опрашивает раз в 4 секунды.",
         "operationId": "get_status_api_v1_projects__project_id__status_get",
         "parameters": [
           {

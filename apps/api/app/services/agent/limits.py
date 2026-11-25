@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.agent_config import AgentConfig, AgentProvider
+from app.core.config import limits_disabled
 from app.core.errors import ServiceError
 from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
@@ -28,6 +29,8 @@ RunKind = Literal["chat", "greeting"]
 class DailyUsage:
     used: int
     limit: int
+    # Переключатель разработки LIMITS_DISABLED: лимит не действует, счётчик идёт.
+    unlimited: bool = False
 
     @property
     def left(self) -> int:
@@ -54,7 +57,9 @@ def daily_usage(
             AgentRun.created_at >= day_start(now),
         )
     )
-    return DailyUsage(used=int(used or 0), limit=daily_limit(db, user, plans))
+    return DailyUsage(
+        used=int(used or 0), limit=daily_limit(db, user, plans), unlimited=limits_disabled()
+    )
 
 
 def conversation_tokens(db: Session, user_id: uuid.UUID, project_id: uuid.UUID | None) -> int:
@@ -104,7 +109,7 @@ def reserve_run(
     counted = kind == "chat"
     if counted:
         usage = daily_usage(db, user, plans, moment)
-        if usage.used >= usage.limit:
+        if usage.used >= usage.limit and not usage.unlimited:
             db.rollback()
             raise ServiceError(
                 429,

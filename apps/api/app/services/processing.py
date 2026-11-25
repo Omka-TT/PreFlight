@@ -9,6 +9,7 @@ import datetime as dt
 import hashlib
 import logging
 import tempfile
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -17,9 +18,12 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from sqlalchemy import exists, select, update
+from sqlalchemy.exc import DisconnectionError, InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
 
 from app.core.ai_config import AiConfig
+from app.core.config import limits_disabled
 from app.core.pipeline_config import PipelineConfig
 from app.core.plans import PlansConfig
 from app.core.processing_config import ProcessingConfig
@@ -34,11 +38,11 @@ from app.db.models import (
     UsageEvent,
     Video,
 )
-from app.schemas.processing import JobStep
+from app.schemas.processing import JobFailReason, JobStep
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
 from app.services.ai_prompts import RUBRIC_VERSION
-from app.services.external import ExternalServiceError
+from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.ffmpeg_tools import PipelineError
 from app.services.profiles import (
     billed_minutes,
@@ -67,6 +71,14 @@ SERVICE_DOWN_MESSAGE = (
 PIPELINE_FAILED_MESSAGE = (
     "Не удалось обработать видео. Проверь, что файл открывается, или загрузи другой"
 )
+OVERLOADED_MESSAGE = (
+    "Сервис анализа сейчас перегружен. Минуты не списаны. Нажми «Повторить» через несколько минут"
+)
+DATABASE_DOWN_MESSAGE = (
+    "Пропала связь с базой во время проверки. Минуты не списаны. Нажми «Проверить» ещё раз"
+)
+# Обрыв связи с базой: повторяем запись, а не считаем сбоем кода.
+DB_DOWN_ERRORS = (OperationalError, InterfaceError, DisconnectionError, PoolTimeoutError)
 INTERNAL_ERROR_MESSAGE = "Что-то пошло не так при проверке. Нажми «Проверить» ещё раз"
 
 
@@ -81,6 +93,7 @@ class ProcessingDeps:
     scoring_config: ScoringConfig
     processing_config: ProcessingConfig
     now: Callable[[], dt.datetime] = jobs_service.utc_now
+    sleep: Callable[[float], None] = time.sleep
 
 
 class _Retry(Exception):
@@ -102,45 +115,139 @@ def _source_suffix(video: Video) -> str:
     return ".mov" if video.content_type == "video/quicktime" else ".mp4"
 
 
+@dataclass(frozen=True)
+class JobOutcome:
+    """Итог попытки, который нужно записать в базу: ошибка или возврат в очередь."""
+
+    job_id: uuid.UUID
+    attempt: int
+    # None — вернуть в очередь.
+    message: str | None = None
+    retryable: bool = True
+    reason: JobFailReason | None = None
+
+
+class OutcomeNotSaved(Exception):
+    """База недоступна дольше всех повторов: итог запишет воркер, когда она вернётся."""
+
+    def __init__(self, outcome: JobOutcome) -> None:
+        super().__init__("Итог задачи не записан")
+        self.outcome = outcome
+
+
+def apply_outcome(db: Session, outcome: JobOutcome, *, now: Callable[[], dt.datetime]) -> None:
+    """Записывает итог, если задача всё ещё «в работе» в той же попытке."""
+    job = db.get(Job, outcome.job_id, populate_existing=True)
+    if job is None or job.status != "running" or job.attempt != outcome.attempt:
+        db.rollback()
+        return
+    if outcome.message is None:
+        jobs_service.requeue(db, job, now=now)
+    else:
+        jobs_service.fail_job(
+            db,
+            job,
+            outcome.message,
+            retryable=outcome.retryable,
+            reason=outcome.reason,
+            now=now,
+        )
+
+
+def _persist_outcome(db: Session, outcome: JobOutcome, deps: ProcessingDeps) -> None:
+    for delay in (0.0, *deps.processing_config.worker.persist_retry_delays_sec):
+        if delay:
+            deps.sleep(delay)
+        try:
+            db.rollback()
+            apply_outcome(db, outcome, now=deps.now)
+            return
+        except DB_DOWN_ERRORS as exc:
+            logger.warning(
+                "База недоступна, итог задачи пока не записан",
+                extra={"job_id": str(outcome.job_id), "error": type(exc).__name__},
+            )
+    raise OutcomeNotSaved(outcome)
+
+
 def process_job(db: Session, job: Job, deps: ProcessingDeps) -> None:
     """Выполняет взятую задачу до конца: успех, ошибка или возврат в очередь.
 
     KeyboardInterrupt (остановка воркера) возвращает задачу в очередь и пробрасывается.
     Время шагов этой попытки сохраняется в job.payload["timings"] при любом исходе.
+    Если итог не удалось записать (база недоступна), — OutcomeNotSaved: воркер допишет.
     """
+    # id и номер попытки — сразу: после rollback объект перечитывается из базы.
+    job_id, attempt = job.id, job.attempt
+    can_retry = attempt < deps.processing_config.worker.max_attempts
+
+    def failed(
+        message: str, *, retryable: bool = True, reason: JobFailReason | None = None
+    ) -> JobOutcome:
+        return JobOutcome(job_id, attempt, message, retryable, reason)
+
+    def again_or_failed(message: str) -> JobOutcome:
+        if can_retry:
+            logger.warning(
+                "Сбой сервиса, задача вернётся в очередь",
+                extra={"job_id": str(job_id), "attempt": attempt},
+            )
+            return JobOutcome(job_id, attempt)
+        return failed(message)
+
     timings = Timings()
-    timings.meta["attempt"] = job.attempt
+    timings.meta["attempt"] = attempt
+    outcome: JobOutcome | None = None
     try:
         with measuring(timings):
             _process(db, job, deps)
     except KeyboardInterrupt:
-        db.rollback()
-        jobs_service.requeue(db, job, now=deps.now)
-        logger.warning("Воркер остановлен, задача возвращена в очередь")
+        try:
+            db.rollback()
+            apply_outcome(db, JobOutcome(job_id, attempt), now=deps.now)
+        except DB_DOWN_ERRORS as exc:
+            # Вернёт recover_stale при следующем запуске.
+            logger.warning(
+                "Воркер остановлен, задачу вернуть не удалось", extra={"error": type(exc).__name__}
+            )
+        else:
+            logger.warning("Воркер остановлен, задача возвращена в очередь")
         raise
     except VideoValidationError as exc:
-        db.rollback()
         # Нехватка минут проходит с новым месяцем; ошибка в самом файле — нет.
-        retryable = exc.code == MINUTES_EXCEEDED
-        jobs_service.fail_job(db, job, exc.message, retryable=retryable, now=deps.now)
-        logger.info("Видео не прошло проверку", extra={"job_id": str(job.id), "code": exc.code})
+        outcome = failed(exc.message, retryable=exc.code == MINUTES_EXCEEDED)
+        logger.info("Видео не прошло проверку", extra={"job_id": str(job_id), "code": exc.code})
     except StorageObjectMissing:
-        db.rollback()
-        jobs_service.fail_job(db, job, MISSING_SOURCE_MESSAGE, retryable=False, now=deps.now)
-    except _Retry as exc:
-        db.rollback()
-        _retry_or_fail(db, job, deps, str(exc))
-    except PipelineError as exc:
-        db.rollback()
-        logger.error(
-            "Сбой видео-пайплайна", extra={"job_id": str(job.id), "error": type(exc).__name__}
+        outcome = failed(MISSING_SOURCE_MESSAGE, retryable=False)
+    except ServiceOverloadedError as exc:
+        # Ожидаемый исход: все модели заняты или исчерпаны. Автоповтор не нужен (он снова
+        # потратит минуты ожидания и квоту), минуты не списаны, у пользователя «Повторить».
+        outcome = failed(OVERLOADED_MESSAGE, reason="overloaded")
+        logger.warning(
+            "Сервис анализа перегружен", extra={"job_id": str(job_id), **exc.log_fields()}
         )
-        jobs_service.fail_job(db, job, PIPELINE_FAILED_MESSAGE, retryable=True, now=deps.now)
+    except ExternalServiceError as exc:
+        logger.warning("Внешний сервис отказал", extra={"job_id": str(job_id), **exc.log_fields()})
+        outcome = again_or_failed(SERVICE_DOWN_MESSAGE) if exc.retryable else failed(exc.message)
+    except _Retry as exc:
+        outcome = again_or_failed(str(exc))
+    except PipelineError as exc:
+        logger.error(
+            "Сбой видео-пайплайна", extra={"job_id": str(job_id), "error": type(exc).__name__}
+        )
+        outcome = failed(PIPELINE_FAILED_MESSAGE)
+    except DB_DOWN_ERRORS as exc:
+        logger.error(
+            "База недоступна во время проверки",
+            extra={"job_id": str(job_id), "error": type(exc).__name__},
+        )
+        outcome = again_or_failed(DATABASE_DOWN_MESSAGE)
     except Exception:
-        db.rollback()
         # Трассировка без содержимого видео и речи: в исключениях их нет.
-        logger.exception("Непредвиденный сбой задачи", extra={"job_id": str(job.id)})
-        jobs_service.fail_job(db, job, INTERNAL_ERROR_MESSAGE, retryable=True, now=deps.now)
+        logger.exception("Непредвиденный сбой задачи", extra={"job_id": str(job_id)})
+        outcome = failed(INTERNAL_ERROR_MESSAGE)
+    if outcome is not None:
+        _persist_outcome(db, outcome, deps)
     _save_timings(db, job, timings)
 
 
@@ -152,18 +259,7 @@ def _save_timings(db: Session, job: Job, timings: Timings) -> None:
         jobs_service.save_payload_value(db, job.id, "timings", timings.as_dict())
     except Exception:
         db.rollback()
-        logger.warning("Не удалось сохранить замер времени", extra={"job_id": str(job.id)})
-
-
-def _retry_or_fail(db: Session, job: Job, deps: ProcessingDeps, message: str) -> None:
-    if job.attempt < deps.processing_config.worker.max_attempts:
-        logger.warning(
-            "Сбой сервиса, задача вернётся в очередь",
-            extra={"job_id": str(job.id), "attempt": job.attempt},
-        )
-        jobs_service.requeue(db, job, now=deps.now)
-    else:
-        jobs_service.fail_job(db, job, message, retryable=True, now=deps.now)
+        logger.warning("Не удалось сохранить замер времени")
 
 
 def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
@@ -232,26 +328,16 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
         db.commit()
         marked: list[JobStep] = ["probe"]
 
-        try:
-            run = run_review_full(
-                source,
-                workdir / "analysis",
-                deps=deps.review_deps,
-                pipeline_config=deps.pipeline_config,
-                ai_config=deps.ai_config,
-                scoring_config=deps.scoring_config,
-                language=language,
-                on_step=lambda step: _mark(db, job, step, deps, marked),
-            )
-        except ExternalServiceError as exc:
-            logger.warning(
-                "Внешний сервис отказал",
-                extra={"job_id": str(job.id), "service": exc.service, **(exc.details or {})},
-            )
-            if exc.retryable:
-                raise _Retry(SERVICE_DOWN_MESSAGE) from exc
-            jobs_service.fail_job(db, job, exc.message, retryable=True, now=deps.now)
-            return
+        run = run_review_full(
+            source,
+            workdir / "analysis",
+            deps=deps.review_deps,
+            pipeline_config=deps.pipeline_config,
+            ai_config=deps.ai_config,
+            scoring_config=deps.scoring_config,
+            language=language,
+            on_step=lambda step: _mark(db, job, step, deps, marked),
+        )
         timings = current_timings()
         if timings is not None:
             timings.meta["gemini_model"] = run.report.model_versions.get("gemini_model")
@@ -259,7 +345,44 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
                 "gemini_primary_model"
             )
         with timed("save"):
+            _save_with_retries(db, job, video, project, run, sha, language, deps)
+
+
+def _save_with_retries(
+    db: Session,
+    job: Job,
+    video: Video,
+    project: Project,
+    run: ReviewRun,
+    sha: str,
+    language: str | None,
+    deps: ProcessingDeps,
+) -> None:
+    """Сохранение отчёта с повторами при обрыве связи: проверка уже оплачена.
+
+    Обрыв мог случиться после COMMIT на сервере, поэтому перед повтором состояние задачи
+    перечитывается: «succeeded» — отчёт уже сохранён, второй раз не пишем и не списываем.
+    """
+    job_id, attempt = job.id, job.attempt
+    delays = deps.processing_config.worker.persist_retry_delays_sec
+    for number in range(len(delays) + 1):
+        try:
+            if number:
+                fresh = db.get(Job, job_id, populate_existing=True)
+                if fresh is None or fresh.status != "running" or fresh.attempt != attempt:
+                    db.rollback()
+                    return
             _save_new(db, job, video, project, run, sha, language, deps)
+            return
+        except DB_DOWN_ERRORS as exc:
+            db.rollback()
+            if number == len(delays):
+                raise
+            logger.warning(
+                "База недоступна, сохранение отчёта повторится",
+                extra={"job_id": str(job_id), "error": type(exc).__name__},
+            )
+            deps.sleep(delays[number])
 
 
 def _mark(
@@ -270,11 +393,21 @@ def _mark(
     if step == "report" or (marked and marked[-1] == step):
         return
     marked.append(step)
-    jobs_service.mark_step(db, job.id, step, now=deps.now)
+    try:
+        jobs_service.mark_step(db, job.id, step, now=deps.now)
+    except DB_DOWN_ERRORS as exc:
+        # Шаг — только для экрана: обрыв связи не прерывает оплаченную проверку.
+        db.rollback()
+        logger.warning("Шаг проверки не отмечен", extra={"error": type(exc).__name__})
 
 
 def _check_minutes_left(db: Session, job: Job, duration_sec: float, deps: ProcessingDeps) -> None:
-    """Ролик не должен уводить счётчик за лимит тарифа. Проверка до платных вызовов."""
+    """Ролик не должен уводить счётчик за лимит тарифа. Проверка до платных вызовов.
+
+    Переключатель разработки LIMITS_DISABLED снимает проверку; минуты всё равно списываются.
+    """
+    if limits_disabled():
+        return
     limit = Decimal(minutes_limit(db, job.user_id, None, deps.plans))
     used = get_minutes_used(db, job.user_id, current_period(deps.now().date()))
     needed = billed_minutes(duration_sec)

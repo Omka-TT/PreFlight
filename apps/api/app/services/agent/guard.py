@@ -5,6 +5,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.services.agent.report_facts import ReportFacts, SourcedValue
+
 # Управляющие символы (кроме перевода строки и табуляции) и «невидимые» символы
 # направления текста: ими прячут инструкции в названиях и речи.
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f​-‏‪-‮⁦-⁩]")
@@ -44,10 +46,23 @@ class KnownRefs:
     advice_ids: set[str] = field(default_factory=set)
     seconds: set[float] = field(default_factory=set)
     duration_sec: float | None = None
+    # Числа отчёта с источниками (labels.py) и все числа, которые можно называть.
+    sources: list[SourcedValue] = field(default_factory=list)
+    numbers: set[str] = field(default_factory=set)
+    # Факты одного отчёта; если в ответе прочитаны два разных отчёта, не применяются.
+    facts: ReportFacts | None = None
+    several_reports: bool = False
 
     def merge(self, other: "KnownRefs") -> None:
         self.advice_ids |= other.advice_ids
         self.seconds |= other.seconds
+        self.sources += [value for value in other.sources if value not in self.sources]
+        self.numbers |= other.numbers
+        if other.facts is not None and not self.several_reports:
+            if self.facts is None or self.facts == other.facts:
+                self.facts = other.facts
+            else:
+                self.facts, self.several_reports = None, True
         if other.duration_sec is not None:
             self.duration_sec = max(self.duration_sec or 0.0, other.duration_sec)
 

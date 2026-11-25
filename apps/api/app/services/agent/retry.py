@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator, Sequence
 from app.core.agent_config import RequestsConfig
 from app.services.agent.model import ModelEvent, TextDelta
 from app.services.external import ExternalServiceError
+from app.services.model_quota import ModelQuota
 
 logger = logging.getLogger(__name__)
 
@@ -31,14 +32,29 @@ def stream_with_retries(
     config: RequestsConfig,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    quota: ModelQuota | None = None,
+    daily_quota: Callable[[Exception], bool] | None = None,
+    budget_sec: float | None = None,
 ) -> Iterator[ModelEvent]:
-    deadline = clock() + config.total_time_budget_sec
+    """quota — лимиты бесплатного уровня: модель с исчерпанной суточной квотой
+    пропускается, место в минутном лимите ждём не дольше quota.max_wait_sec.
+    daily_quota(exc) — признак 429 из-за суточной квоты: модель отмечается до сброса."""
+    budget = config.total_time_budget_sec
+    deadline = clock() + (budget if budget_sec is None else min(budget, budget_sec))
     delays = config.retry_delays_sec
     last_error: ExternalServiceError | None = None
     for model in models:
+        if quota is not None and quota.is_exhausted(model):
+            logger.info("Модель тренера пропущена: суточная квота", extra={"model": model})
+            continue
         for attempt in range(len(delays) + 1):
             remaining = deadline - clock()
             if remaining <= 0:
+                break
+            if quota is not None and not quota.acquire(
+                model, min(quota.max_wait_sec, max(remaining - 1.0, 0.0))
+            ):
+                # Минутный лимит занят дольше допустимого ожидания: следующая модель.
                 break
             emitted = False
             try:
@@ -46,6 +62,8 @@ def stream_with_retries(
                     if isinstance(event, TextDelta) and event.text:
                         emitted = True
                     yield event
+                if quota is not None:
+                    quota.record_success(model)
                 return
             except ExternalServiceError as service_error:
                 if emitted or not service_error.retryable:
@@ -67,6 +85,10 @@ def stream_with_retries(
                         "emitted": emitted,
                     },
                 )
+                if quota is not None and daily_quota is not None and daily_quota(exc):
+                    quota.mark_daily_exhausted(model)
+                    last_error = mapped
+                    break
                 if emitted or not mapped.retryable:
                     raise mapped from exc
                 last_error = mapped
