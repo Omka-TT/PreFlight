@@ -51,7 +51,7 @@ export function Sidebar({ userId }: { userId: string }) {
       </div>
 
       <nav aria-label={messages.nav.main} className="mt-4 flex flex-1 flex-col gap-1">
-        {NAV_ITEMS.map(({ key, href, icon: Icon }) => {
+        {NAV_ITEMS.map(({ key, href, icon: Icon, soon }) => {
           const active = isActivePath(pathname, href);
           return (
             <Link
@@ -69,6 +69,16 @@ export function Sidebar({ userId }: { userId: string }) {
             >
               <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span className={cn(collapsed && "sr-only")}>{messages.nav[key]}</span>
+              {soon ? (
+                <span
+                  className={cn(
+                    "bg-muted text-muted-foreground ml-auto rounded-full px-2 py-0.5 text-[11px] font-medium",
+                    collapsed && "sr-only",
+                  )}
+                >
+                  {messages.nav.soon}
+                </span>
+              ) : null}
             </Link>
           );
         })}

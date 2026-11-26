@@ -321,6 +321,66 @@ describe("экраны этапа 7 загружаются и рендерятс
     ).toContain("Ссылка на отчёт");
   });
 
+  it("карточки проектов: обложка, балл, подложка без обложки, меню «…»", async () => {
+    const { ProjectCard } = await import("@/components/projects/project-card");
+    const base = {
+      mode: "review" as const,
+      source_type: "upload" as const,
+      source_url: null,
+      status: "ready",
+      duration: 54,
+      created_at: NOW,
+    };
+    const withCover = render(
+      <ProjectCard
+        project={{
+          ...base,
+          id: PROJECT_ID,
+          title: "Mazda",
+          score: 81,
+          verdict: "medium",
+          checked_at: NOW,
+          cover_url: "https://storage.test/covers/a.jpg?token=x",
+        }}
+      />,
+    );
+    expect(withCover).toContain('src="https://storage.test/covers/a.jpg?token=x"');
+    expect(withCover).toContain("Оценка 81 из 100");
+    expect(withCover).toContain("Открыть отчёт");
+    expect(withCover).toContain("Действия с проектом «Mazda»");
+    // Удаление — только через меню, кнопки «Удалить» на карточке нет.
+    expect(withCover).not.toContain(">Удалить<");
+
+    const plain = render(
+      <ProjectCard
+        project={{ ...base, id: VIDEO_1, title: "Новый", status: "uploaded", cover_url: null }}
+      />,
+    );
+    expect(plain).not.toContain("<img");
+    expect(plain).toContain("Загружен, ждёт проверки");
+    expect(plain).toContain("Открыть проект");
+  });
+
+  it("раздел «Скоро»: что будет и «Хочу, сообщите», без имитации работы", async () => {
+    const { ComingSoon, INTEREST_QUERY_KEY } = await import("@/components/coming-soon");
+    const { CalendarDays } = await import("lucide-react");
+    const page = (features: ("calendar" | "brand")[]) =>
+      render(
+        <ComingSoon
+          feature="calendar"
+          title="Календарь"
+          icon={CalendarDays}
+          description="Раздел ещё не работает."
+          points={["Календарь публикаций"]}
+        />,
+        (client) => client.setQueryData([INTEREST_QUERY_KEY], { features }),
+      );
+    expect(page([])).toContain("Хочу, сообщите");
+    expect(page([])).toContain("Скоро");
+    expect(page(["calendar"])).toContain("Записали");
+    expect(page(["calendar"])).not.toContain("Хочу, сообщите");
+  });
+
   it("публичная страница отчёта", async () => {
     const { PublicReport } = await import("@/components/public/public-report");
     const data: PublicReportData = {

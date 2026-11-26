@@ -95,3 +95,27 @@ describe("появление страницы", () => {
     for (const line of lines) expect(line).not.toMatch(/\b(both|forwards|backwards)\b/);
   });
 });
+
+describe("подпись на обложке проекта", () => {
+  // Название и дата — белым по затемнению (from-video/90 via-video/70); под ним может быть
+  // любой кадр. Худший случай — белый кадр там, где затемнение слабее всего (70 %).
+  it("белый текст читается на затемнении поверх белого кадра", () => {
+    const card = readFileSync(join(ROOT, "components/projects/project-card.tsx"), "utf8");
+    const weakest = Math.min(
+      ...[...card.matchAll(/(?:from|via)-video\/(\d+)/g)].map((match) => Number(match[1]) / 100),
+    );
+    expect(weakest).toBeGreaterThanOrEqual(0.7);
+    const video = token("video");
+    const blended =
+      "#" +
+      [1, 3, 5]
+        .map((at) => {
+          const channel = parseInt(video.slice(at, at + 2), 16);
+          return Math.round(channel * weakest + 255 * (1 - weakest))
+            .toString(16)
+            .padStart(2, "0");
+        })
+        .join("");
+    expect(contrast(token("primary-foreground"), blended)).toBeGreaterThanOrEqual(4.5);
+  });
+});
