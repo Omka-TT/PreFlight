@@ -1,10 +1,11 @@
 import { Search } from "lucide-react";
 
 import { UserMenu } from "@/components/shell/user-menu";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Input } from "@/components/ui/input";
 import { getMessages } from "@/lib/i18n";
 
-/** Верхняя панель: поиск по проектам и профиль. */
+/** Верхняя панель: поиск по проектам, тема и профиль. */
 export function Topbar({ email }: { email: string | null }) {
   const messages = getMessages();
 
@@ -24,6 +25,7 @@ export function Topbar({ email }: { email: string | null }) {
         />
       </form>
       <div className="ml-auto flex items-center gap-1">
+        <ThemeToggle />
         <UserMenu email={email} />
       </div>
     </header>

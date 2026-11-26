@@ -4,14 +4,15 @@ import { ThemeProvider as NextThemesProvider } from "next-themes";
 import type { ReactNode } from "react";
 
 /**
- * Тема одна — светлая (решение владельца 25.11.2026); сохранённый раньше выбор «тёмная» не
- * действует. next-themes оставлен, чтобы вернуть тёмную тему без новой зависимости.
+ * Светлая по умолчанию, тёмная — переключателем в верхней панели (решение владельца
+ * 26.11.2026). Выбор хранится в браузере; next-themes ставит класс до первой отрисовки,
+ * поэтому страница не мигает.
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   return (
     <NextThemesProvider
       attribute="class"
-      forcedTheme="light"
+      defaultTheme="light"
       enableSystem={false}
       disableTransitionOnChange
     >

@@ -24,7 +24,8 @@ const FORBIDDEN: readonly (readonly [string, RegExp])[] = [
     "палитра Tailwind вместо токена",
     /\b(?:bg|text|border|ring|from|to|fill|stroke)-(?:white|black|(?:gray|slate|zinc|red|orange|amber|yellow|green|emerald|blue|indigo|violet|purple|pink)-\d{2,3})\b/,
   ],
-  ["тёмная тема", /\bdark:/],
+  // Тёмная тема — только токенами в .dark, без вариантов dark: в компонентах.
+  ["вариант dark: в компоненте", /\bdark:/],
 ];
 
 describe("цвета через токены", () => {
@@ -38,8 +39,13 @@ describe("цвета через токены", () => {
     });
   }
 
-  it("тёмной темы и градиента в стилях нет", () => {
-    expect(CSS).not.toMatch(/\.dark\b|accent-from|accent-to/);
+  it("фиолетового градиента в стилях нет", () => {
+    expect(CSS).not.toMatch(/accent-from|accent-to/);
+  });
+
+  it("у тёмной темы тот же набор цветовых токенов, что у светлой", () => {
+    const names = (block: string) => [...block.matchAll(/--([\w-]+):/g)].map((m) => m[1]).sort();
+    expect(names(themeBlock("dark"))).toEqual(names(themeBlock("light")));
   });
 
   it("при «меньше движения» анимации не повторяются", () => {
@@ -48,9 +54,18 @@ describe("цвета через токены", () => {
   });
 });
 
-function token(name: string): string {
-  const match = new RegExp(`--${name}:\\s*(#[0-9a-f]{6});`).exec(CSS);
-  if (!match?.[1]) throw new Error(`Нет токена --${name}`);
+type Theme = "light" | "dark";
+const THEMES: readonly Theme[] = ["light", "dark"];
+
+function themeBlock(theme: Theme): string {
+  const start = CSS.indexOf(theme === "light" ? ":root {" : ".dark {");
+  if (start < 0) throw new Error(`Нет блока темы ${theme}`);
+  return CSS.slice(start, CSS.indexOf("\n}", start));
+}
+
+function token(name: string, theme: Theme = "light"): string {
+  const match = new RegExp(`--${name}:\\s*(#[0-9a-f]{6});`).exec(themeBlock(theme));
+  if (!match?.[1]) throw new Error(`Нет токена --${name} (${theme})`);
   return match[1];
 }
 
@@ -69,7 +84,7 @@ function contrast(a: string, b: string): number {
 
 describe("контраст текста", () => {
   const pairs: readonly (readonly [string, string])[] = [
-    ...["background", "sidebar", "muted"].flatMap((surface) =>
+    ...["background", "card", "sidebar", "muted"].flatMap((surface) =>
       ["foreground", "muted-foreground", "warning", "danger"].map(
         (text) => [text, surface] as const,
       ),
@@ -81,10 +96,12 @@ describe("контраст текста", () => {
     ["primary-foreground", "primary"],
     ["primary-foreground", "primary-hover"],
   ];
-  for (const [text, surface] of pairs) {
-    it(`${text} на ${surface}`, () => {
-      expect(contrast(token(text), token(surface))).toBeGreaterThanOrEqual(4.5);
-    });
+  for (const theme of THEMES) {
+    for (const [text, surface] of pairs) {
+      it(`${theme}: ${text} на ${surface}`, () => {
+        expect(contrast(token(text, theme), token(surface, theme))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
   }
 });
 
@@ -105,17 +122,19 @@ describe("подпись на обложке проекта", () => {
       ...[...card.matchAll(/(?:from|via)-video\/(\d+)/g)].map((match) => Number(match[1]) / 100),
     );
     expect(weakest).toBeGreaterThanOrEqual(0.7);
-    const video = token("video");
-    const blended =
-      "#" +
-      [1, 3, 5]
-        .map((at) => {
-          const channel = parseInt(video.slice(at, at + 2), 16);
-          return Math.round(channel * weakest + 255 * (1 - weakest))
-            .toString(16)
-            .padStart(2, "0");
-        })
-        .join("");
-    expect(contrast(token("primary-foreground"), blended)).toBeGreaterThanOrEqual(4.5);
+    for (const theme of THEMES) {
+      const video = token("video", theme);
+      const blended =
+        "#" +
+        [1, 3, 5]
+          .map((at) => {
+            const channel = parseInt(video.slice(at, at + 2), 16);
+            return Math.round(channel * weakest + 255 * (1 - weakest))
+              .toString(16)
+              .padStart(2, "0");
+          })
+          .join("");
+      expect(contrast(token("on-video", theme), blended)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

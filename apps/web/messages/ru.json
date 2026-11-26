@@ -29,6 +29,7 @@
   },
   "topbar": {
     "searchPlaceholder": "Поиск по проектам",
+    "toggleTheme": "Светлая или тёмная тема",
     "searchLabel": "Поиск по проектам",
     "signOut": "Выйти",
     "signOutError": "Не удалось выйти. Попробуй ещё раз."

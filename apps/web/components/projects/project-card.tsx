@@ -81,7 +81,7 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
         <h3
           className={cn(
             "line-clamp-2 text-sm leading-snug font-semibold",
-            withImage ? "text-primary-foreground" : "text-foreground",
+            withImage ? "text-on-video" : "text-foreground",
           )}
         >
           {/* Растянутая ссылка: нажатие по всей карточке открывает проект. */}
@@ -93,12 +93,7 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
             {title}
           </Link>
         </h3>
-        <p
-          className={cn(
-            "mt-1 text-xs",
-            withImage ? "text-primary-foreground" : "text-muted-foreground",
-          )}
-        >
+        <p className={cn("mt-1 text-xs", withImage ? "text-on-video" : "text-muted-foreground")}>
           {project.mode === "clipping" ? `${text.modes.clipping} · ` : ""}
           {date}
         </p>
