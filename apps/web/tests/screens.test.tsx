@@ -180,8 +180,9 @@ describe("экраны этапа 7 загружаются и рендерятс
     const open = visible(html);
     expect(open).toContain(body.disclaimer);
     expect(open).toContain("Не откалибровано: веса экспертные");
-    // Фраза наверху собрана кодом, текст ИИ «Хук: 25 из 100. …» не дублируется.
-    expect(open).toContain("Главная слабость: Хук (25 из 100)");
+    // Главная слабость — только значком у своего совета, текст ИИ «Хук: 25 из 100. …» не дублируется.
+    expect(open).not.toContain("Главная слабость: Хук");
+    expect(open).toContain("ограничено слабым критерием");
     // Главная слабость первой, громкость — под «Ещё замечания».
     const ids = [...html.matchAll(/id="advice-([a-z-]+)"/g)].map((match) => match[1]);
     expect(ids).toEqual(["ai-hook", "ai-pace", "ai-cta", "measured-loudness"]);

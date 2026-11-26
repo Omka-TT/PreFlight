@@ -1,4 +1,4 @@
-import { EqualApproximately, Ruler, Sparkles, type LucideIcon } from "lucide-react";
+import { EqualApproximately, RulerDimensionLine, Sparkles, type LucideIcon } from "lucide-react";
 
 import { getMessages } from "@/lib/i18n";
 import { sourceKind, type SourceKind } from "@/lib/report";
@@ -7,10 +7,10 @@ import { cn } from "@/lib/utils";
 const text = getMessages().review.report.sources;
 
 const ICONS: Record<SourceKind, readonly LucideIcon[]> = {
-  measured: [Ruler],
+  measured: [RulerDimensionLine],
   estimate: [EqualApproximately],
   ai: [Sparkles],
-  mixed: [Ruler, Sparkles],
+  mixed: [RulerDimensionLine, Sparkles],
 };
 
 /**

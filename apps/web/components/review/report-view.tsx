@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, CircleHelp } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import type { CoachChatHandle, CoachRequest } from "@/components/coach/coach-chat";
@@ -23,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { ReportResponse, Version } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { scrollBehavior } from "@/lib/motion";
+import { isMainWeakness } from "@/lib/report";
 import { reportQueryOptions } from "@/lib/review-query";
 import { cn } from "@/lib/utils";
 
@@ -201,6 +202,26 @@ function ReportContent({
   );
 }
 
+/** «Ограничено слабым критерием» и по нажатию — готовое пояснение бэкенда. */
+function VerdictLimit({ note }: { note: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-0.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`${text.verdictLimited}. ${text.verdictLimitedMore}`}
+        onClick={() => setOpen((value) => !value)}
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex cursor-pointer items-center gap-1 rounded text-sm focus-visible:ring-2 focus-visible:outline-none"
+      >
+        {text.verdictLimited}
+        <CircleHelp className="h-4 w-4" aria-hidden="true" />
+      </button>
+      {open ? <p className="animate-rise-in mt-1 text-sm">{note}</p> : null}
+    </div>
+  );
+}
+
 function ScoreCard({ data }: { data: ReportResponse }) {
   const report = data.report;
   return (
@@ -208,11 +229,16 @@ function ScoreCard({ data }: { data: ReportResponse }) {
       <div className="sm:row-span-2">
         <ScoreRing score={report.score} verdict={report.verdict} />
       </div>
-      <p className={cn("text-xl font-semibold sm:self-end", VERDICT_TEXT[report.verdict])}>
-        {report.verdict_title}
-      </p>
+      <div className="sm:self-end">
+        <p className={cn("text-xl font-semibold", VERDICT_TEXT[report.verdict])}>
+          {report.verdict_title}
+        </p>
+        {report.verdict_note ? <VerdictLimit note={report.verdict_note} /> : null}
+      </div>
       <div className="max-sm:col-span-2 sm:self-start">
-        {report.main_weakness ? (
+        {/* Главная слабость отмечена у своего совета; строкой — только если такого совета нет. */}
+        {report.main_weakness &&
+        !report.advice.some((item) => isMainWeakness(item, report.main_weakness)) ? (
           <p className="leading-relaxed">
             {formatMessage(text.mainWeaknessLine, {
               criterion: report.main_weakness.criterion_title,

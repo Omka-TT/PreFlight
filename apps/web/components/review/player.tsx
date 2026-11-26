@@ -88,15 +88,33 @@ function Timeline({ data, onSeek }: { data: ReportResponse; onSeek: Seek }) {
             <button
               key={marker.id}
               type="button"
-              title={`${formatTimecode(marker.seconds)} · ${marker.label}`}
-              aria-label={formatMessage(text.seekTo, { time: formatTimecode(marker.seconds) })}
+              aria-label={`${formatMessage(text.seekTo, { time: formatTimecode(marker.seconds) })}: ${marker.label}`}
               onClick={() => onSeek?.(marker.seconds)}
-              className={cn(
-                "border-card focus-visible:ring-ring absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full border-2 focus-visible:ring-2 focus-visible:outline-none",
-                marker.kind === "weakness" ? "bg-danger" : "bg-primary",
-              )}
+              className="group/marker focus-visible:ring-ring absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-none"
               style={{ left: `${marker.percent}%` }}
-            />
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "border-card block h-4 w-4 rounded-full border-2 transition-transform duration-150 group-hover/marker:scale-125",
+                  marker.kind === "weakness" ? "bg-danger" : "bg-primary",
+                )}
+              />
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "bg-foreground text-background shadow-raised pointer-events-none invisible absolute bottom-full mb-1 rounded-md px-2 py-1 text-xs whitespace-nowrap opacity-0 transition-opacity duration-150 group-hover/marker:visible group-hover/marker:opacity-100 group-focus/marker:visible group-focus/marker:opacity-100",
+                  // У краёв подсказка не уходит за ролик.
+                  marker.percent < 25
+                    ? "left-0"
+                    : marker.percent > 75
+                      ? "right-0"
+                      : "left-1/2 -translate-x-1/2",
+                )}
+              >
+                {formatTimecode(marker.seconds)} · {marker.label}
+              </span>
+            </button>
           ))}
         </div>
       </div>
