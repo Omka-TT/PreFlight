@@ -3,10 +3,10 @@
 import { ChevronDown, MessageCircle } from "lucide-react";
 
 import { TimedText, type Seek } from "@/components/review/time-button";
-import { SourceIcon } from "@/components/ui/source-icon";
+import { SourceIcon, SourceLegend } from "@/components/ui/source-icon";
 import type { AdviceItem, ReviewReport } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
-import { isMainWeakness, orderedAdvice, VISIBLE_ADVICE } from "@/lib/report";
+import { isMainWeakness, orderedAdvice, sourceKind, VISIBLE_ADVICE } from "@/lib/report";
 import { cn } from "@/lib/utils";
 
 const text = getMessages().review.report;
@@ -33,6 +33,8 @@ export function AdviceList({ report, highlighted, onSeek, onCoach }: AdviceListP
     />
   );
   const rest = items.slice(VISIBLE_ADVICE);
+  const present = new Set(items.map((item) => sourceKind(item.source)));
+  const kinds = (["measured", "ai", "mixed"] as const).filter((kind) => present.has(kind));
 
   return (
     <section className="surface p-5 md:p-6">
@@ -55,6 +57,11 @@ export function AdviceList({ report, highlighted, onSeek, onCoach }: AdviceListP
             {rest.map((item, index) => row(item, VISIBLE_ADVICE + index))}
           </ol>
         </details>
+      ) : null}
+      {kinds.length > 0 ? (
+        <div className="mt-4">
+          <SourceLegend kinds={kinds} />
+        </div>
       ) : null}
     </section>
   );

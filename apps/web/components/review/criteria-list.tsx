@@ -32,7 +32,7 @@ export function CriteriaList({
         {criteria.map((item) => (
           <li key={item.key} className="flex items-start gap-1">
             <details className="group min-w-0 flex-1">
-              <summary className="rounded-control focus-visible:ring-ring hover:bg-muted -ml-2 flex min-h-11 cursor-pointer list-none items-center gap-3 px-2 transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none">
+              <summary className="rounded-control focus-visible:ring-ring hover:bg-muted -ml-2 flex min-h-11 cursor-pointer list-none items-center gap-3 px-2 transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset">
                 <span className="min-w-0 flex-1 text-sm font-medium sm:w-40 sm:flex-none">
                   {item.title}
                 </span>

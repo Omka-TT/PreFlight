@@ -24,7 +24,10 @@ function TimeButton({ seconds, onSeek }: { seconds: number; onSeek: Seek }) {
   );
 }
 
-/** Текст, в котором секунда — кнопка; если её в тексте нет, кнопка стоит после текста. */
+/**
+ * Текст, в котором секунда — кнопка; если её в тексте нет, она стоит после текста в скобках
+ * (без видео — просто «(0:07)», а не висящее «0:07»).
+ */
 export function TimedText({
   text: source,
   seconds,
@@ -45,7 +48,7 @@ export function TimedText({
     </>
   ) : (
     <>
-      {source} {button}
+      {source} ({button})
     </>
   );
 }

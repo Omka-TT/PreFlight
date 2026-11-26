@@ -131,7 +131,7 @@ describe("экраны этапа 7 загружаются и рендерятс
     expect(html).toContain(report.disclaimer);
     expect(html).toContain("Поделиться отчётом");
     expect(html).toContain("Сравнить версии");
-    expect(html).toContain("Результат публикации");
+    expect(html).toContain("Записать результат публикации");
     // Без дубля «Не откалибровано: Не откалибровано».
     expect(html).not.toContain("Не откалибровано: Не откалибровано");
   });
@@ -180,7 +180,8 @@ describe("экраны этапа 7 загружаются и рендерятс
     const open = visible(html);
     expect(open).toContain(body.disclaimer);
     expect(open).toContain("Не откалибровано: веса экспертные");
-    expect(open).toContain("Хук: 25 из 100.");
+    // Фраза наверху собрана кодом, текст ИИ «Хук: 25 из 100. …» не дублируется.
+    expect(open).toContain("Главная слабость: Хук (25 из 100)");
     // Главная слабость первой, громкость — под «Ещё замечания».
     const ids = [...html.matchAll(/id="advice-([a-z-]+)"/g)].map((match) => match[1]);
     expect(ids).toEqual(["ai-hook", "ai-pace", "ai-cta", "measured-loudness"]);
@@ -193,7 +194,10 @@ describe("экраны этапа 7 загружаются и рендерятс
     expect(html).toContain("Расчёт балла");
     // Секунда — кнопка внутри текста: отдельной «Перейти к 0:53» рядом с советом нет.
     expect(html).not.toContain(">Перейти к");
-    expect(html.match(/Хук: 25 из 100\./g)).toHaveLength(1);
+    expect(html).not.toContain("Хук: 25 из 100.");
+    // Результат публикации свёрнут.
+    expect(open).toContain("Записать результат публикации");
+    expect(open).not.toContain("Просмотры за 48 часов");
   });
 
   it("отчёт без видео: секунды остаются текстом, а не мёртвыми кнопками", async () => {
@@ -207,7 +211,8 @@ describe("экраны этапа 7 загружаются и рендерятс
         }),
     );
     expect(html).not.toContain('aria-label="Перейти к');
-    expect(html).toContain("0:01");
+    // Секунда, которой нет в тексте, — в скобках, а не висящим «0:01».
+    expect(html).toContain("Первые секунды без действия (<span");
   });
 
   it("сравнение версий", async () => {
@@ -270,7 +275,7 @@ describe("экраны этапа 7 загружаются и рендерятс
     const html = render(<ResultsPanel projectId={PROJECT_ID} videoId={VIDEO_2} />, (client) =>
       client.setQueryData([RESULTS_QUERY_KEY, PROJECT_ID], data),
     );
-    expect(html).toContain("Результат публикации");
+    expect(html).toContain("Записать результат публикации");
     expect(html).toContain("TikTok");
   });
 

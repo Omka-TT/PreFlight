@@ -21,7 +21,7 @@ import type { Seek } from "@/components/review/time-button";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ReportResponse, Version } from "@/lib/api-types";
-import { getMessages } from "@/lib/i18n";
+import { formatMessage, getMessages } from "@/lib/i18n";
 import { scrollBehavior } from "@/lib/motion";
 import { reportQueryOptions } from "@/lib/review-query";
 import { cn } from "@/lib/utils";
@@ -213,7 +213,12 @@ function ScoreCard({ data }: { data: ReportResponse }) {
       </p>
       <div className="max-sm:col-span-2 sm:self-start">
         {report.main_weakness ? (
-          <p className="leading-relaxed">{report.main_weakness.text}</p>
+          <p className="leading-relaxed">
+            {formatMessage(text.mainWeaknessLine, {
+              criterion: report.main_weakness.criterion_title,
+              score: report.main_weakness.score,
+            })}
+          </p>
         ) : null}
         {/* Подпись обязательна рядом с каждой оценкой (CLAUDE.md, раздел честности). */}
         <p className="text-muted-foreground mt-3 text-xs">{report.disclaimer}</p>

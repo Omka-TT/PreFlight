@@ -50,6 +50,18 @@ export function splitTimecode(
   };
 }
 
+/**
+ * Значение измерения или наблюдения из отчёта для показа: десятичная запятая, настоящий минус,
+ * без служебных номеров кадров («внизу (кадры 1, 2)» → «внизу»; номера остаются в данных).
+ * Отчёты неизменяемы, поэтому и старые показываются так же.
+ */
+export function formatReportValue(value: string): string {
+  return value
+    .replace(/\s*\(кадры?\s[^)]*\)/g, "")
+    .replace(/(\d)\.(\d)/g, "$1,$2")
+    .replace(/(^|[^\p{L}\d])-(?=\d)/gu, "$1−");
+}
+
 export type SourceKind = "measured" | "estimate" | "ai" | "mixed";
 
 const SOURCE_KINDS: Record<string, SourceKind> = {

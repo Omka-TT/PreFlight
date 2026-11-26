@@ -4,7 +4,7 @@ import { scoreTone } from "@/components/review/criteria-list";
 import { SourceIcon, SourceLegend } from "@/components/ui/source-icon";
 import type { ReportResponse } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
-import { sourceKind } from "@/lib/report";
+import { formatReportValue, sourceKind } from "@/lib/report";
 import { cn } from "@/lib/utils";
 
 const text = getMessages().review.report;
@@ -106,7 +106,7 @@ function Facts({
           <div key={item.key} className="flex items-center gap-2 text-sm">
             <dt className="text-muted-foreground min-w-0 flex-1">{item.title}</dt>
             <dd className="flex max-w-[65%] items-center gap-1 text-right">
-              {item.value}
+              {formatReportValue(item.value)}
               <SourceIcon source={item.label} />
             </dd>
           </div>

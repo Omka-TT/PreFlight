@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AdviceItem, MainWeakness } from "@/lib/api-types";
-import { orderedAdvice, sourceKind, splitTimecode } from "@/lib/report";
+import { formatReportValue, orderedAdvice, sourceKind, splitTimecode } from "@/lib/report";
 import { timelineMarkers } from "@/lib/review-query";
 
 function advice(
@@ -78,5 +78,16 @@ describe("отметки на ролике", () => {
       ["ai-hook", "advice"],
       ["ai-cta", "weakness"],
     ]);
+  });
+});
+
+describe("числа в отчёте", () => {
+  it("запятая, настоящий минус, без номеров кадров", () => {
+    expect(formatReportValue("54.0 с")).toBe("54,0 с");
+    expect(formatReportValue("-24.6 LUFS")).toBe("−24,6 LUFS");
+    expect(formatReportValue("-10.6 dBTP")).toBe("−10,6 dBTP");
+    expect(formatReportValue("1080×1920, вертикальный")).toBe("1080×1920, вертикальный");
+    expect(formatReportValue("внизу (кадры 1, 2, 5)")).toBe("внизу");
+    expect(formatReportValue("Need for Speed Carbon-2")).toBe("Need for Speed Carbon-2");
   });
 });
