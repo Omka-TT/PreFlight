@@ -145,6 +145,7 @@ class Worker:
                     self._deps.processing_config.retention,
                     orphan_finder=finder,
                     now=self._deps.now,
+                    covers=self._deps.covers,
                 )
         except SQLAlchemyError as exc:
             # Очистка не должна останавливать проверки: попробуем в следующий раз.
@@ -173,7 +174,7 @@ class Worker:
 def build_worker() -> Worker:
     from app.db.session import get_session_factory
     from app.services.clients import build_review_deps
-    from app.services.storage import get_storage
+    from app.services.storage import get_cover_storage, get_storage
 
     settings = get_settings()  # проверяет и переключатель LIMITS_DISABLED
     config_dir = settings.config_dir
@@ -188,6 +189,7 @@ def build_worker() -> Worker:
         ai_config=ai_config,
         scoring_config=load_scoring_config(config_dir),
         processing_config=load_processing_config(config_dir),
+        covers=get_cover_storage(),
     )
     bucket = settings.storage_bucket
     return Worker(

@@ -165,6 +165,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/interest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Interest
+         * @description Разделы, о запуске которых пользователь просил сообщить.
+         */
+        get: operations["read_interest_api_v1_me_interest_get"];
+        put?: never;
+        /**
+         * Add Interest
+         * @description «Хочу, сообщите»: повторное нажатие ничего не добавляет.
+         */
+        post: operations["add_interest_api_v1_me_interest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -175,6 +199,8 @@ export interface paths {
         /**
          * List Projects
          * @description Проекты текущего пользователя, новые сверху. q ищет по названию.
+         *
+         *     У каждого — балл последней проверки и обложка: ссылки подписываются одним запросом.
          */
         get: operations["list_projects_api_v1_projects_get"];
         put?: never;
@@ -202,7 +228,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Project
-         * @description Удаляет проект владельца вместе с загруженными файлами.
+         * @description Удаляет проект владельца вместе с загруженными файлами и обложками всех версий.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -785,6 +811,19 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** InterestRequest */
+        InterestRequest: {
+            /**
+             * Feature
+             * @enum {string}
+             */
+            feature: "calendar" | "brand";
+        };
+        /** InterestResponse */
+        InterestResponse: {
+            /** Features */
+            features: ("calendar" | "brand")[];
+        };
         /** JobOut */
         JobOut: {
             /** Attempt */
@@ -920,10 +959,52 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * ProjectListItem
+         * @description Карточка в списке: балл и вердикт последней проверки и обложка (если есть).
+         */
+        ProjectListItem: {
+            /** Checked At */
+            checked_at?: string | null;
+            /** Cover Url */
+            cover_url?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration */
+            duration: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "review" | "clipping";
+            /** Score */
+            score?: number | null;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "upload" | "youtube";
+            /** Source Url */
+            source_url: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Verdict */
+            verdict?: ("high" | "medium" | "low") | null;
+        };
         /** ProjectListResponse */
         ProjectListResponse: {
             /** Items */
-            items: components["schemas"]["ProjectOut"][];
+            items: components["schemas"]["ProjectListItem"][];
         };
         /**
          * ProjectOptions
@@ -1610,6 +1691,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccuracyOut"];
+                };
+            };
+        };
+    };
+    read_interest_api_v1_me_interest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterestResponse"];
+                };
+            };
+        };
+    };
+    add_interest_api_v1_me_interest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

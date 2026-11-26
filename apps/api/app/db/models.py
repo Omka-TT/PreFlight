@@ -165,6 +165,9 @@ class Video(Base):
     # Исходник удаляется из хранилища после этого момента (48 часов после проверки).
     source_delete_after: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     source_deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Обложка (кадр ролика) в бакете covers: живёт после удаления исходника, удаляется с
+    # проектом. Пусто у проверок до 26.11.2026 и если кадр не получилось сделать.
+    cover_path: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = _created_at()
     deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -455,6 +458,24 @@ class FreeAllowance(Base):
     reviews_used: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = _updated_at()
+
+
+FEATURES = ("calendar", "brand")
+
+
+class FeatureInterest(Base):
+    """«Хочу, сообщите» на странице будущего раздела: одна запись на пользователя и раздел."""
+
+    __tablename__ = "feature_interest"
+    __table_args__ = (
+        CheckConstraint("feature IN ('calendar', 'brand')", name="feature"),
+        UniqueConstraint("user_id", "feature", name="uq_feature_interest_user_id_feature"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"))
+    feature: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = _created_at()
 
 
 class UpsellEvent(Base):

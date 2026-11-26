@@ -4,7 +4,14 @@ from app.core.config import limits_disabled
 from app.core.plans import PLAN_NAMES, PlanName, get_plans
 from app.core.security import CurrentUser
 from app.db.session import DbSession
-from app.schemas.me import MeResponse, UploadLimitsOut, UsageOut
+from app.schemas.me import (
+    InterestRequest,
+    InterestResponse,
+    MeResponse,
+    UploadLimitsOut,
+    UsageOut,
+)
+from app.services import interest as interest_service
 from app.services.profiles import current_period, get_minutes_used, get_or_create_profile
 
 router = APIRouter(tags=["me"])
@@ -41,3 +48,16 @@ def read_me(user: CurrentUser, db: DbSession) -> MeResponse:
         ),
         limits_disabled=limits_disabled(),
     )
+
+
+@router.get("/me/interest")
+def read_interest(user: CurrentUser, db: DbSession) -> InterestResponse:
+    """Разделы, о запуске которых пользователь просил сообщить."""
+    return InterestResponse(features=interest_service.list_interest(db, user.id))
+
+
+@router.post("/me/interest")
+def add_interest(request: InterestRequest, user: CurrentUser, db: DbSession) -> InterestResponse:
+    """«Хочу, сообщите»: повторное нажатие ничего не добавляет."""
+    interest_service.add_interest(db, user.id, request.feature)
+    return InterestResponse(features=interest_service.list_interest(db, user.id))
