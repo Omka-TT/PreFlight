@@ -5,6 +5,7 @@ import { MobileNav } from "@/components/shell/mobile-nav";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { UserProvider } from "@/components/shell/user-context";
+import { isOnboarded } from "@/lib/onboarding";
 import { createClient } from "@/lib/supabase/server";
 
 /** Каркас закрытой части: сайдбар, верхняя панель, нижняя навигация на телефоне. */
@@ -14,6 +15,10 @@ export default async function AppLayout({ children }: Readonly<{ children: React
   const claims = claimsData?.claims;
   if (!claims) {
     redirect("/login");
+  }
+  // Согласие и три шага после регистрации — до первого входа в приложение.
+  if (!isOnboarded(claims)) {
+    redirect("/onboarding");
   }
 
   const userId = typeof claims.sub === "string" ? claims.sub : "";

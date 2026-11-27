@@ -2,7 +2,7 @@ import datetime as dt
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.plans import PlanName
 
@@ -26,6 +26,8 @@ class MeResponse(BaseModel):
     email: str | None
     plan: PlanName
     onboarding_completed: bool
+    # Согласие с условиями и политикой (дата хранится в профиле).
+    terms_accepted: bool = False
     usage: UsageOut
     upload_limits: UploadLimitsOut
     # Переключатель разработки LIMITS_DISABLED: интерфейс показывает плашку.
@@ -41,3 +43,29 @@ class InterestRequest(BaseModel):
 
 class InterestResponse(BaseModel):
     features: list[Feature]
+
+
+Platform = Literal["tiktok", "youtube_shorts", "instagram_reels"]
+Niche = Literal[
+    "games", "education", "beauty", "business", "humor", "travel", "food", "sport", "other"
+]
+Goal = Literal["first_followers", "more_views", "better_quality", "sales", "try"]
+
+
+class ConsentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Только true: без согласия запрос не имеет смысла.
+    accept_terms: Literal[True]
+
+
+class OnboardingRequest(BaseModel):
+    """Три шага после регистрации. Согласие обязательно и здесь: вход через Google."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    accept_terms: Literal[True]
+    data_improvement_consent: bool = False
+    platforms: list[Platform] = Field(min_length=1, max_length=3)
+    niche: Niche
+    goal: Goal

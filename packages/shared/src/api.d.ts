@@ -165,6 +165,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Consent
+         * @description Галочка согласия при регистрации по почте: дата первого согласия в профиле.
+         */
+        post: operations["accept_consent_api_v1_me_consent_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/interest": {
         parameters: {
             query?: never;
@@ -183,6 +203,26 @@ export interface paths {
          * @description «Хочу, сообщите»: повторное нажатие ничего не добавляет.
          */
         post: operations["add_interest_api_v1_me_interest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Onboarding
+         * @description Согласие и ответы трёх шагов (платформа, ниша, цель) — в профиль и заметки тренера.
+         */
+        post: operations["complete_onboarding_api_v1_me_onboarding_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -680,6 +720,14 @@ export interface components {
             subscores: components["schemas"]["ScoreDelta"][];
             total: components["schemas"]["ScoreDelta"];
         };
+        /** ConsentRequest */
+        ConsentRequest: {
+            /**
+             * Accept Terms
+             * @constant
+             */
+            accept_terms: true;
+        };
         /** ConversationOut */
         ConversationOut: {
             /**
@@ -907,6 +955,11 @@ export interface components {
              * @enum {string}
              */
             plan: "free" | "starter" | "pro";
+            /**
+             * Terms Accepted
+             * @default false
+             */
+            terms_accepted: boolean;
             upload_limits: components["schemas"]["UploadLimitsOut"];
             usage: components["schemas"]["UsageOut"];
         };
@@ -939,6 +992,34 @@ export interface components {
             title: string;
             /** Value */
             value: string;
+        };
+        /**
+         * OnboardingRequest
+         * @description Три шага после регистрации. Согласие обязательно и здесь: вход через Google.
+         */
+        OnboardingRequest: {
+            /**
+             * Accept Terms
+             * @constant
+             */
+            accept_terms: true;
+            /**
+             * Data Improvement Consent
+             * @default false
+             */
+            data_improvement_consent: boolean;
+            /**
+             * Goal
+             * @enum {string}
+             */
+            goal: "first_followers" | "more_views" | "better_quality" | "sales" | "try";
+            /**
+             * Niche
+             * @enum {string}
+             */
+            niche: "games" | "education" | "beauty" | "business" | "humor" | "travel" | "food" | "sport" | "other";
+            /** Platforms */
+            platforms: ("tiktok" | "youtube_shorts" | "instagram_reels")[];
         };
         /** PlatformAccuracy */
         PlatformAccuracy: {
@@ -1695,6 +1776,37 @@ export interface operations {
             };
         };
     };
+    accept_consent_api_v1_me_consent_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     read_interest_api_v1_me_interest_get: {
         parameters: {
             query?: never;
@@ -1736,6 +1848,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InterestResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_onboarding_api_v1_me_onboarding_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -15,6 +15,7 @@ import type {
   Conversation,
   CreateProjectRequest,
   Me,
+  OnboardingRequest,
   Playback,
   Project,
   ProjectList,
@@ -342,4 +343,16 @@ export function getInterest(token: string): Promise<ApiResult<Interest>> {
 /** «Хочу, сообщите»: повторное нажатие ничего не добавляет. */
 export function addInterest(token: string, feature: Feature): Promise<ApiResult<Interest>> {
   return apiRequest<Interest>("/me/interest", { token, method: "POST", body: { feature } });
+}
+
+/** Галочка согласия при регистрации по почте. */
+export function acceptConsent(token: string): Promise<ApiResult<void>> {
+  return apiRequest<void>("/me/consent", { token, method: "POST", body: { accept_terms: true } });
+}
+
+export function completeOnboarding(
+  token: string,
+  body: OnboardingRequest,
+): Promise<ApiResult<void>> {
+  return apiRequest<void>("/me/onboarding", { token, method: "POST", body });
 }

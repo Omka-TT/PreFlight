@@ -481,6 +481,21 @@
         "title": "CompareOut",
         "type": "object"
       },
+      "ConsentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "accept_terms": {
+            "const": true,
+            "title": "Accept Terms",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accept_terms"
+        ],
+        "title": "ConsentRequest",
+        "type": "object"
+      },
       "ConversationOut": {
         "properties": {
           "greeting": {
@@ -1068,6 +1083,11 @@
             "title": "Plan",
             "type": "string"
           },
+          "terms_accepted": {
+            "default": false,
+            "title": "Terms Accepted",
+            "type": "boolean"
+          },
           "upload_limits": {
             "$ref": "#/components/schemas/UploadLimitsOut"
           },
@@ -1145,6 +1165,70 @@
           "value"
         ],
         "title": "ObservationReport",
+        "type": "object"
+      },
+      "OnboardingRequest": {
+        "additionalProperties": false,
+        "description": "Три шага после регистрации. Согласие обязательно и здесь: вход через Google.",
+        "properties": {
+          "accept_terms": {
+            "const": true,
+            "title": "Accept Terms",
+            "type": "boolean"
+          },
+          "data_improvement_consent": {
+            "default": false,
+            "title": "Data Improvement Consent",
+            "type": "boolean"
+          },
+          "goal": {
+            "enum": [
+              "first_followers",
+              "more_views",
+              "better_quality",
+              "sales",
+              "try"
+            ],
+            "title": "Goal",
+            "type": "string"
+          },
+          "niche": {
+            "enum": [
+              "games",
+              "education",
+              "beauty",
+              "business",
+              "humor",
+              "travel",
+              "food",
+              "sport",
+              "other"
+            ],
+            "title": "Niche",
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "enum": [
+                "tiktok",
+                "youtube_shorts",
+                "instagram_reels"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Platforms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "accept_terms",
+          "platforms",
+          "niche",
+          "goal"
+        ],
+        "title": "OnboardingRequest",
         "type": "object"
       },
       "PlatformAccuracy": {
@@ -2891,6 +2975,46 @@
         ]
       }
     },
+    "/api/v1/me/consent": {
+      "post": {
+        "description": "Галочка согласия при регистрации по почте: дата первого согласия в профиле.",
+        "operationId": "accept_consent_api_v1_me_consent_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept Consent",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/api/v1/me/interest": {
       "get": {
         "description": "Разделы, о запуске которых пользователь просил сообщить.",
@@ -2958,6 +3082,46 @@
           }
         ],
         "summary": "Add Interest",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/onboarding": {
+      "post": {
+        "description": "Согласие и ответы трёх шагов (платформа, ниша, цель) — в профиль и заметки тренера.",
+        "operationId": "complete_onboarding_api_v1_me_onboarding_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Complete Onboarding",
         "tags": [
           "me"
         ]

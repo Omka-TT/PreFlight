@@ -1,16 +1,21 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { safeNext } from "@/lib/safe-next";
 import { createClient } from "@/lib/supabase/server";
 
-/** Завершает вход по ссылке из письма: меняет код на сессию. */
+/**
+ * Завершает вход по ссылке (письмо, Google, сброс пароля): меняет код на сессию и ведёт на
+ * next (по умолчанию /home; онбординг закрытая часть откроет сама).
+ */
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
+  const next = safeNext(request.nextUrl.searchParams.get("next"));
 
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(new URL("/home", request.url));
+      return NextResponse.redirect(new URL(next, request.url));
     }
   }
   return NextResponse.redirect(new URL("/login?error=callback", request.url));

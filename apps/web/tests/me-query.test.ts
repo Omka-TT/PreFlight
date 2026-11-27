@@ -12,6 +12,7 @@ const ME: Me = {
   email: "new-user@example.com",
   plan: "free",
   onboarding_completed: false,
+  terms_accepted: false,
   usage: { period: "2026-11-01", minutes_used: 0, minutes_limit: 60 },
   upload_limits: {
     review_max_file_mb: 50,
