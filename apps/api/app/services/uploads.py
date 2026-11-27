@@ -23,8 +23,9 @@ from app.schemas.project import CreateProjectRequest, UploadSource, YoutubeSourc
 from app.schemas.upload import SignUploadRequest, SignUploadResponse
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
+from app.services.covers import delete_covers
 from app.services.profiles import check_minutes_available
-from app.services.storage import Storage, StorageError, StoredObject
+from app.services.storage import CoverStorage, Storage, StorageError, StoredObject
 
 logger = logging.getLogger(__name__)
 
@@ -213,9 +214,16 @@ def _create_from_youtube(
 
 
 def delete_project(
-    db: Session, storage: Storage, user_id: uuid.UUID, project_id: uuid.UUID
+    db: Session,
+    storage: Storage,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID,
+    covers: CoverStorage | None = None,
 ) -> bool:
-    """Мягко удаляет проект владельца и стирает его файлы. False, если проекта нет."""
+    """Мягко удаляет проект владельца и стирает его файлы и обложки всех версий.
+
+    False, если проекта нет.
+    """
     project = projects_service.get_project(db, user_id, project_id)
     if project is None:
         return False
@@ -229,6 +237,12 @@ def delete_project(
             video.storage_path = None
         # Если хранилище не ответило, путь остаётся в строке: файл доудалит плановая очистка.
         video.deleted_at = now
+    cover_paths = [video.cover_path for video in videos if video.cover_path is not None]
+    # Все обложки проекта — одним запросом. Если хранилище не ответило, пути остаются в
+    # строках: обложки доудалит плановая очистка.
+    if covers is not None and cover_paths and delete_covers(covers, cover_paths):
+        for video in videos:
+            video.cover_path = None
     project.deleted_at = now
     # Воркер не возьмёт отменённую задачу, а взятую бросит, увидев удалённый проект.
     jobs_service.cancel_active_jobs(db, project.id)

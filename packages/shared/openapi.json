@@ -830,6 +830,43 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "InterestRequest": {
+        "properties": {
+          "feature": {
+            "enum": [
+              "calendar",
+              "brand"
+            ],
+            "title": "Feature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature"
+        ],
+        "title": "InterestRequest",
+        "type": "object"
+      },
+      "InterestResponse": {
+        "properties": {
+          "features": {
+            "items": {
+              "enum": [
+                "calendar",
+                "brand"
+              ],
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "title": "InterestResponse",
+        "type": "object"
+      },
       "JobOut": {
         "properties": {
           "attempt": {
@@ -1163,11 +1200,134 @@
         "title": "PlaybackOut",
         "type": "object"
       },
+      "ProjectListItem": {
+        "description": "Карточка в списке: балл и вердикт последней проверки и обложка (если есть).",
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "review",
+              "clipping"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "source_type": {
+            "enum": [
+              "upload",
+              "youtube"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "id",
+          "mode",
+          "source_type",
+          "source_url",
+          "title",
+          "status",
+          "duration",
+          "created_at"
+        ],
+        "title": "ProjectListItem",
+        "type": "object"
+      },
       "ProjectListResponse": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/ProjectOut"
+              "$ref": "#/components/schemas/ProjectListItem"
             },
             "title": "Items",
             "type": "array"
@@ -2731,9 +2891,81 @@
         ]
       }
     },
+    "/api/v1/me/interest": {
+      "get": {
+        "description": "Разделы, о запуске которых пользователь просил сообщить.",
+        "operationId": "read_interest_api_v1_me_interest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Interest",
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "description": "«Хочу, сообщите»: повторное нажатие ничего не добавляет.",
+        "operationId": "add_interest_api_v1_me_interest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Interest",
+        "tags": [
+          "me"
+        ]
+      }
+    },
     "/api/v1/projects": {
       "get": {
-        "description": "Проекты текущего пользователя, новые сверху. q ищет по названию.",
+        "description": "Проекты текущего пользователя, новые сверху. q ищет по названию.\n\nУ каждого — балл последней проверки и обложка: ссылки подписываются одним запросом.",
         "operationId": "list_projects_api_v1_projects_get",
         "parameters": [
           {
@@ -2857,7 +3089,7 @@
     },
     "/api/v1/projects/{project_id}": {
       "delete": {
-        "description": "Удаляет проект владельца вместе с загруженными файлами.",
+        "description": "Удаляет проект владельца вместе с загруженными файлами и обложками всех версий.",
         "operationId": "delete_project_api_v1_projects__project_id__delete",
         "parameters": [
           {

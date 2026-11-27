@@ -4,6 +4,8 @@ import type {
   ActionResult,
   Compare,
   CreatedShare,
+  Feature,
+  Interest,
   PublicReport,
   ResultIn,
   ResultItem,
@@ -331,4 +333,13 @@ export function getPublicReport(token: string): Promise<ApiResult<PublicReport>>
 
 export function publicMarkersUrl(token: string): string {
   return buildUrl(`/public/reports/${encodeURIComponent(token)}/markers.csv`, undefined);
+}
+
+export function getInterest(token: string): Promise<ApiResult<Interest>> {
+  return apiRequest<Interest>("/me/interest", { token });
+}
+
+/** «Хочу, сообщите»: повторное нажатие ничего не добавляет. */
+export function addInterest(token: string, feature: Feature): Promise<ApiResult<Interest>> {
+  return apiRequest<Interest>("/me/interest", { token, method: "POST", body: { feature } });
 }

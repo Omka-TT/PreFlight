@@ -1,16 +1,18 @@
 import { CalendarDays } from "lucide-react";
 
-import { SectionPage } from "@/components/section-page";
+import { ComingSoon } from "@/components/coming-soon";
 import { getMessages } from "@/lib/i18n";
 
 export default function CalendarPage() {
-  const section = getMessages().sections.calendar;
+  const messages = getMessages();
+  const copy = messages.comingSoon.calendar;
   return (
-    <SectionPage
-      title={section.title}
+    <ComingSoon
+      feature="calendar"
+      title={messages.sections.calendar.title}
       icon={CalendarDays}
-      emptyTitle={section.emptyTitle}
-      emptyDescription={section.emptyDescription}
+      description={copy.description}
+      points={copy.points}
     />
   );
 }

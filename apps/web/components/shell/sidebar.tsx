@@ -22,7 +22,7 @@ export function Sidebar({ userId }: { userId: string }) {
   return (
     <aside
       className={cn(
-        "border-border bg-sidebar sticky top-0 hidden h-screen shrink-0 flex-col border-r p-3 transition-[width] duration-200 md:flex",
+        "bg-sidebar sticky top-0 hidden h-screen shrink-0 flex-col p-3 transition-[width] duration-200 md:flex",
         collapsed ? "w-[72px]" : "w-60",
       )}
     >
@@ -51,7 +51,7 @@ export function Sidebar({ userId }: { userId: string }) {
       </div>
 
       <nav aria-label={messages.nav.main} className="mt-4 flex flex-1 flex-col gap-1">
-        {NAV_ITEMS.map(({ key, href, icon: Icon }) => {
+        {NAV_ITEMS.map(({ key, href, icon: Icon, soon }) => {
           const active = isActivePath(pathname, href);
           return (
             <Link
@@ -60,15 +60,25 @@ export function Sidebar({ userId }: { userId: string }) {
               aria-current={active ? "page" : undefined}
               title={collapsed ? messages.nav[key] : undefined}
               className={cn(
-                "rounded-control focus-visible:ring-ring flex h-10 items-center gap-3 px-3 text-sm font-medium transition duration-200 focus-visible:ring-2 focus-visible:outline-none",
+                "rounded-control focus-visible:ring-ring flex h-10 items-center gap-3 px-3 text-sm font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset",
                 collapsed && "justify-center px-0",
                 active
-                  ? "bg-muted text-foreground"
+                  ? "bg-primary-soft text-primary"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >
               <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
               <span className={cn(collapsed && "sr-only")}>{messages.nav[key]}</span>
+              {soon ? (
+                <span
+                  className={cn(
+                    "bg-muted text-muted-foreground ml-auto rounded-full px-2 py-0.5 text-[11px] font-medium",
+                    collapsed && "sr-only",
+                  )}
+                >
+                  {messages.nav.soon}
+                </span>
+              ) : null}
             </Link>
           );
         })}

@@ -18,7 +18,7 @@ export function MobileNav() {
       aria-label={messages.nav.main}
       className="border-border bg-sidebar fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t md:hidden"
     >
-      {NAV_ITEMS.map(({ key, href, icon: Icon }) => {
+      {NAV_ITEMS.map(({ key, href, icon: Icon, soon }) => {
         const active = isActivePath(pathname, href);
         return (
           <Link
@@ -32,6 +32,7 @@ export function MobileNav() {
           >
             <Icon className="h-5 w-5" aria-hidden="true" />
             {messages.nav[key]}
+            {soon ? <span className="sr-only">, {messages.nav.soon}</span> : null}
           </Link>
         );
       })}

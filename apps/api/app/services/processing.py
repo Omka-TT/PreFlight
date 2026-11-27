@@ -12,6 +12,8 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import wait as wait_futures
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
@@ -42,6 +44,7 @@ from app.schemas.processing import JobFailReason, JobStep
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
 from app.services.ai_prompts import RUBRIC_VERSION
+from app.services.covers import cover_path_for, make_cover
 from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.ffmpeg_tools import PipelineError
 from app.services.profiles import (
@@ -52,7 +55,7 @@ from app.services.profiles import (
 )
 from app.services.review import ReviewDeps, ReviewRun, run_review_full
 from app.services.review_cache import find_cached_report
-from app.services.storage import Storage, StorageError, StorageObjectMissing
+from app.services.storage import CoverStorage, Storage, StorageError, StorageObjectMissing
 from app.services.timings import Timings, measuring
 from app.services.timings import current as current_timings
 from app.services.timings import step as timed
@@ -94,6 +97,33 @@ class ProcessingDeps:
     processing_config: ProcessingConfig
     now: Callable[[], dt.datetime] = jobs_service.utc_now
     sleep: Callable[[float], None] = time.sleep
+    # Бакет обложек; без него проверка идёт без обложки (тесты, скрипты).
+    covers: CoverStorage | None = None
+
+
+# Обложка делается в фоне, пока идут анализ, Groq и Gemini: проверка не ждёт её загрузку.
+_COVER_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cover")
+
+
+def _start_cover(
+    source: Path, workdir: Path, job: Job, video: Video, project: Project, deps: ProcessingDeps
+) -> "Future[str | None] | None":
+    if deps.covers is None:
+        return None
+    path = cover_path_for(job.user_id, project.id, video.id)
+    return _COVER_POOL.submit(
+        make_cover, source, workdir / "cover", deps.covers, path, deps.processing_config.cover
+    )
+
+
+def _cover_result(future: "Future[str | None] | None") -> str | None:
+    if future is None:
+        return None
+    try:
+        return future.result()
+    except Exception:  # обложка не обязательна: проверка не падает из-за неё
+        logger.warning("Обложка не сделана: непредвиденный сбой", exc_info=True)
+        return None
 
 
 class _Retry(Exception):
@@ -299,53 +329,74 @@ def _process(db: Session, job: Job, deps: ProcessingDeps) -> None:
 
         with timed("hash"):
             sha = sha256_of(source)
-        # Хеш, поиск в кеше, проба, проверка минут и шаг «probe» — одна транзакция:
-        # каждое обращение к базе стоит около 0,4 с (замер 24.11.2026).
-        video.content_sha256 = sha
+        cover = _start_cover(source, workdir, job, video, project, deps)
+        try:
+            _review_source(db, job, video, project, deps, source, workdir, sha, language, cover)
+        finally:
+            # Временный каталог удаляется после выхода: фоновая обложка должна закончить.
+            if cover is not None:
+                wait_futures([cover])
 
-        with timed("cache_lookup"):
-            cached = find_cached_report(db, job.user_id, sha, language, deps.scoring_config.version)
-        if cached is not None:
-            timings = current_timings()
-            if timings is not None:
-                timings.meta["from_cache"] = True
-            with timed("save"):
-                _save_from_cache(db, job, video, project, cached, deps)
-            return
 
-        with timed("probe"):
-            probe = probe_video(source, deps.pipeline_config)
+def _review_source(
+    db: Session,
+    job: Job,
+    video: Video,
+    project: Project,
+    deps: ProcessingDeps,
+    source: Path,
+    workdir: Path,
+    sha: str,
+    language: str | None,
+    cover: "Future[str | None] | None",
+) -> None:
+    # Хеш, поиск в кеше, проба, проверка минут и шаг «probe» — одна транзакция:
+    # каждое обращение к базе стоит около 0,4 с (замер 24.11.2026).
+    video.content_sha256 = sha
+
+    with timed("cache_lookup"):
+        cached = find_cached_report(db, job.user_id, sha, language, deps.scoring_config.version)
+    if cached is not None:
         timings = current_timings()
         if timings is not None:
-            timings.meta["video_sec"] = round(probe.duration_sec, 3)
-        _check_minutes_left(db, job, probe.duration_sec, deps)
-        job.step = "probe"
-        job.progress = jobs_service.STEP_PROGRESS["probe"]
-        job.heartbeat_at = deps.now()
-        # Длина ролика для оценки оставшегося времени на экране обработки.
-        job.payload = {**(job.payload or {}), "video_sec": round(probe.duration_sec, 3)}
-        # До долгих вызовов Groq и Gemini транзакция закрыта: соединение не занято.
-        db.commit()
-        marked: list[JobStep] = ["probe"]
-
-        run = run_review_full(
-            source,
-            workdir / "analysis",
-            deps=deps.review_deps,
-            pipeline_config=deps.pipeline_config,
-            ai_config=deps.ai_config,
-            scoring_config=deps.scoring_config,
-            language=language,
-            on_step=lambda step: _mark(db, job, step, deps, marked),
-        )
-        timings = current_timings()
-        if timings is not None:
-            timings.meta["gemini_model"] = run.report.model_versions.get("gemini_model")
-            timings.meta["gemini_primary_model"] = run.report.model_versions.get(
-                "gemini_primary_model"
-            )
+            timings.meta["from_cache"] = True
+        cover_path = _cover_result(cover)
         with timed("save"):
-            _save_with_retries(db, job, video, project, run, sha, language, deps)
+            _save_from_cache(db, job, video, project, cached, deps, cover_path)
+        return
+
+    with timed("probe"):
+        probe = probe_video(source, deps.pipeline_config)
+    timings = current_timings()
+    if timings is not None:
+        timings.meta["video_sec"] = round(probe.duration_sec, 3)
+    _check_minutes_left(db, job, probe.duration_sec, deps)
+    job.step = "probe"
+    job.progress = jobs_service.STEP_PROGRESS["probe"]
+    job.heartbeat_at = deps.now()
+    # Длина ролика для оценки оставшегося времени на экране обработки.
+    job.payload = {**(job.payload or {}), "video_sec": round(probe.duration_sec, 3)}
+    # До долгих вызовов Groq и Gemini транзакция закрыта: соединение не занято.
+    db.commit()
+    marked: list[JobStep] = ["probe"]
+
+    run = run_review_full(
+        source,
+        workdir / "analysis",
+        deps=deps.review_deps,
+        pipeline_config=deps.pipeline_config,
+        ai_config=deps.ai_config,
+        scoring_config=deps.scoring_config,
+        language=language,
+        on_step=lambda step: _mark(db, job, step, deps, marked),
+    )
+    timings = current_timings()
+    if timings is not None:
+        timings.meta["gemini_model"] = run.report.model_versions.get("gemini_model")
+        timings.meta["gemini_primary_model"] = run.report.model_versions.get("gemini_primary_model")
+    cover_path = _cover_result(cover)
+    with timed("save"):
+        _save_with_retries(db, job, video, project, run, sha, language, deps, cover_path)
 
 
 def _save_with_retries(
@@ -357,6 +408,7 @@ def _save_with_retries(
     sha: str,
     language: str | None,
     deps: ProcessingDeps,
+    cover_path: str | None = None,
 ) -> None:
     """Сохранение отчёта с повторами при обрыве связи: проверка уже оплачена.
 
@@ -372,7 +424,7 @@ def _save_with_retries(
                 if fresh is None or fresh.status != "running" or fresh.attempt != attempt:
                     db.rollback()
                     return
-            _save_new(db, job, video, project, run, sha, language, deps)
+            _save_new(db, job, video, project, run, sha, language, deps, cover_path)
             return
         except DB_DOWN_ERRORS as exc:
             db.rollback()
@@ -432,8 +484,12 @@ def _finish(
     project: Project,
     duration_sec: float | None,
     deps: ProcessingDeps,
+    cover_path: str | None = None,
 ) -> None:
     moment = deps.now()
+    if cover_path is not None:
+        # Новая проверка той же версии перезаписывает файл по тому же пути.
+        video.cover_path = cover_path
     retention = dt.timedelta(hours=deps.processing_config.retention.source_hours)
     if duration_sec is not None:
         video.duration = Decimal(str(round(duration_sec, 3)))
@@ -457,6 +513,7 @@ def _save_new(
     sha: str,
     language: str | None,
     deps: ProcessingDeps,
+    cover_path: str | None = None,
 ) -> None:
     report = run.report
     usage = report.usage
@@ -490,7 +547,7 @@ def _save_new(
         )
     else:
         db.add(UsageCounter(user_id=job.user_id, period=period, minutes_used=minutes))
-    _finish(db, job, video, project, run.duration_sec, deps)
+    _finish(db, job, video, project, run.duration_sec, deps, cover_path)
     # Задача сохраняется одной транзакцией: события этой задачи ещё нет, дубль исключён.
     usage_service.record_usage(
         db,
@@ -582,6 +639,7 @@ def _save_from_cache(
     project: Project,
     cached: Report,
     deps: ProcessingDeps,
+    cover_path: str | None = None,
 ) -> None:
     """Тот же файл уже проверялся: новый отчёт-копия, платных вызовов и списания минут нет."""
     if cached.video_id != video.id:
@@ -624,6 +682,7 @@ def _save_from_cache(
         project,
         float(duration) if isinstance(duration, int | float) else None,
         deps,
+        cover_path,
     )
     usage_service.record_usage(
         db, job.user_id, "review_cached", billed=False, project_id=project.id, job_id=job.id

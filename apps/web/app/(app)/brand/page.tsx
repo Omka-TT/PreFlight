@@ -1,16 +1,18 @@
 import { Palette } from "lucide-react";
 
-import { SectionPage } from "@/components/section-page";
+import { ComingSoon } from "@/components/coming-soon";
 import { getMessages } from "@/lib/i18n";
 
 export default function BrandPage() {
-  const section = getMessages().sections.brand;
+  const messages = getMessages();
+  const copy = messages.comingSoon.brand;
   return (
-    <SectionPage
-      title={section.title}
+    <ComingSoon
+      feature="brand"
+      title={messages.sections.brand.title}
       icon={Palette}
-      emptyTitle={section.emptyTitle}
-      emptyDescription={section.emptyDescription}
+      description={copy.description}
+      points={copy.points}
     />
   );
 }

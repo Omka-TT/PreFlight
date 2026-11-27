@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Trash2 } from "lucide-react";
+import { ChevronDown, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -88,79 +88,89 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
   );
 
   return (
-    <section className="rounded-card border-border bg-card border p-5">
-      <h2 className="font-semibold">{text.title}</h2>
-      <p className="text-muted-foreground mt-1 text-sm">{text.description}</p>
-      {results.isError ? (
-        <p role="alert" className="text-danger mt-2 text-sm">
-          {text.loadError}
-        </p>
-      ) : mine.length === 0 ? (
-        <p className="text-muted-foreground mt-3 text-sm">{text.empty}</p>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {mine.map((item) => (
-            <li key={item.id} className="flex items-center justify-between gap-3 text-sm">
-              <span>
-                {formatMessage(text.row, {
-                  platform: text.platforms[item.platform],
-                  views48h: formatViews(item.views_48h) ?? text.dash,
-                  views7d: formatViews(item.views_7d) ?? text.dash,
-                })}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={text.delete}
-                title={text.delete}
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(item.id)}
-              >
-                <Trash2 className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <form onSubmit={submit} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="text-sm">
-          <span className="text-muted-foreground text-xs">{text.platform}</span>
-          <select
-            value={platform}
-            onChange={(event) => setPlatform(event.target.value as Platform)}
-            className="rounded-control border-input bg-background mt-1 h-9 w-full border px-2"
-          >
-            {PLATFORMS.map((item) => (
-              <option key={item} value={item}>
-                {text.platforms[item]}
-              </option>
+    <details className="surface group">
+      <summary className="rounded-card focus-visible:ring-ring flex cursor-pointer list-none items-center justify-between gap-3 p-5 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset md:px-6">
+        <span>
+          <span className="block font-semibold">{text.title}</span>
+          <span className="text-muted-foreground block text-sm">{text.description}</span>
+        </span>
+        <ChevronDown
+          className="text-muted-foreground h-5 w-5 shrink-0 transition-transform duration-150 group-open:rotate-180"
+          aria-hidden="true"
+        />
+      </summary>
+      <div className="animate-rise-in px-5 pb-5 md:px-6">
+        {results.isError ? (
+          <p role="alert" className="text-danger mt-2 text-sm">
+            {text.loadError}
+          </p>
+        ) : mine.length === 0 ? (
+          <p className="text-muted-foreground mt-3 text-sm">{text.empty}</p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {mine.map((item) => (
+              <li key={item.id} className="flex items-center justify-between gap-3 text-sm">
+                <span>
+                  {formatMessage(text.row, {
+                    platform: text.platforms[item.platform],
+                    views48h: formatViews(item.views_48h) ?? text.dash,
+                    views7d: formatViews(item.views_7d) ?? text.dash,
+                  })}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={text.delete}
+                  title={text.delete}
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(item.id)}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </li>
             ))}
-          </select>
-        </label>
-        <NumberField label={text.views48h} value={views48} onChange={setViews48} />
-        <NumberField label={text.views7d} value={views7} onChange={setViews7} />
-        <label className="text-sm">
-          <span className="text-muted-foreground text-xs">{text.publishedAt}</span>
-          <input
-            type="date"
-            value={publishedAt}
-            onChange={(event) => setPublishedAt(event.target.value)}
-            className="rounded-control border-input bg-background mt-1 h-9 w-full border px-2"
-          />
-        </label>
-        <div className="flex items-center gap-3 sm:col-span-2 lg:col-span-4">
-          <Button type="submit" size="sm" disabled={save.isPending}>
-            {text.save}
-          </Button>
-          {save.isSuccess ? <span className="text-success text-xs">{text.saved}</span> : null}
-          {formError || save.isError ? (
-            <span role="alert" className="text-danger text-xs">
-              {formError ?? save.error?.message}
-            </span>
-          ) : null}
-        </div>
-      </form>
-    </section>
+          </ul>
+        )}
+        <form onSubmit={submit} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="text-sm">
+            <span className="text-muted-foreground text-xs">{text.platform}</span>
+            <select
+              value={platform}
+              onChange={(event) => setPlatform(event.target.value as Platform)}
+              className="rounded-control border-input bg-background mt-1 h-9 w-full border px-2"
+            >
+              {PLATFORMS.map((item) => (
+                <option key={item} value={item}>
+                  {text.platforms[item]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <NumberField label={text.views48h} value={views48} onChange={setViews48} />
+          <NumberField label={text.views7d} value={views7} onChange={setViews7} />
+          <label className="text-sm">
+            <span className="text-muted-foreground text-xs">{text.publishedAt}</span>
+            <input
+              type="date"
+              value={publishedAt}
+              onChange={(event) => setPublishedAt(event.target.value)}
+              className="rounded-control border-input bg-background mt-1 h-9 w-full border px-2"
+            />
+          </label>
+          <div className="flex items-center gap-3 sm:col-span-2 lg:col-span-4">
+            <Button type="submit" size="sm" disabled={save.isPending}>
+              {text.save}
+            </Button>
+            {save.isSuccess ? <span className="text-success text-xs">{text.saved}</span> : null}
+            {formError || save.isError ? (
+              <span role="alert" className="text-danger text-xs">
+                {formError ?? save.error?.message}
+              </span>
+            ) : null}
+          </div>
+        </form>
+      </div>
+    </details>
   );
 }
 

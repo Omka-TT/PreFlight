@@ -1,5 +1,6 @@
 """Загрузка и регистрация проектов: лимиты, проверка файла, владелец."""
 
+import datetime as dt
 import uuid
 from decimal import Decimal
 
@@ -9,7 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.plans import get_plans
-from app.db.models import Project, UsageCounter, Video
+from app.core.processing_config import get_processing_config
+from app.db.models import FeatureInterest, Project, Report, UsageCounter, Video
+from app.services.cleanup import run_cleanup
+from app.services.covers import cover_path_for
 from app.services.profiles import current_period
 from app.services.uploads import normalize_youtube_url, storage_path_for
 from tests.conftest import AuthHeaders, FakeStorage
@@ -17,6 +21,10 @@ from tests.conftest import AuthHeaders, FakeStorage
 USER_A = uuid.uuid4()
 USER_B = uuid.uuid4()
 MB = 1024 * 1024
+
+
+def _now() -> dt.datetime:
+    return dt.datetime(2026, 11, 26, 12, 0, tzinfo=dt.UTC)
 
 
 def _sign_body(**overrides: object) -> dict[str, object]:
@@ -344,6 +352,121 @@ def test_owner_deletes_project_and_its_file(
     video = db.scalars(select(Video)).one()
     assert video.storage_path is None
     assert video.deleted_at is not None
+
+
+def _cover(db: Session, covers: FakeStorage, project: Project, version: int) -> Video:
+    """Ещё одна версия проекта с обложкой в бакете covers."""
+    video = Video(
+        project_id=project.id, user_id=project.user_id, status="reviewed", version_number=version
+    )
+    db.add(video)
+    db.flush()
+    video.cover_path = cover_path_for(project.user_id, project.id, video.id)
+    covers.upload_bytes(video.cover_path, b"\xff\xd8jpeg", "image/jpeg")
+    db.commit()
+    return video
+
+
+def test_deleting_project_removes_covers_of_all_versions(
+    client: TestClient,
+    db: Session,
+    storage: FakeStorage,
+    covers: FakeStorage,
+    auth_headers: AuthHeaders,
+) -> None:
+    project = _existing_project(db, storage, USER_A, "Проект A")
+    for version in (2, 3):
+        _cover(db, covers, project, version)
+    foreign = _existing_project(db, storage, USER_B, "Проект B")
+    foreign_cover = _cover(db, covers, foreign, 2)
+
+    response = client.delete(f"/api/v1/projects/{project.id}", headers=auth_headers(USER_A))
+
+    assert response.status_code == 204
+    # Обе обложки проекта удалены одним запросом, обложка чужого проекта на месте.
+    assert set(covers.objects) == {foreign_cover.cover_path}
+    db.expire_all()
+    own = db.scalars(select(Video).where(Video.project_id == project.id)).all()
+    assert [video.cover_path for video in own] == [None, None, None]
+
+
+def test_covers_of_deleted_project_are_removed_later_if_storage_was_down(
+    client: TestClient,
+    db: Session,
+    storage: FakeStorage,
+    covers: FakeStorage,
+    auth_headers: AuthHeaders,
+) -> None:
+    project = _existing_project(db, storage, USER_A, "Проект A")
+    _cover(db, covers, project, 2)
+    covers.fail_delete = True
+
+    assert (
+        client.delete(f"/api/v1/projects/{project.id}", headers=auth_headers(USER_A)).status_code
+        == 204
+    )
+    db.expire_all()
+    assert db.scalars(select(Video).where(Video.cover_path.is_not(None))).one() is not None
+
+    covers.fail_delete = False
+    result = run_cleanup(
+        db, storage, get_processing_config().retention, orphan_finder=None, now=_now, covers=covers
+    )
+
+    assert result.covers == 1
+    assert covers.objects == {}
+    db.expire_all()
+    assert db.scalars(select(Video).where(Video.cover_path.is_not(None))).all() == []
+
+
+def test_project_list_has_score_verdict_and_signed_cover(
+    client: TestClient,
+    db: Session,
+    storage: FakeStorage,
+    covers: FakeStorage,
+    auth_headers: AuthHeaders,
+) -> None:
+    project = _existing_project(db, storage, USER_A, "С отчётом")
+    video = _cover(db, covers, project, 2)
+    db.add(Report(video_id=video.id, user_id=USER_A, score=81, verdict="medium", report={}))
+    _existing_project(db, storage, USER_A, "Без проверки")
+    foreign = _existing_project(db, storage, USER_B, "Чужой")
+    _cover(db, covers, foreign, 2)
+    db.commit()
+
+    response = client.get("/api/v1/projects", headers=auth_headers(USER_A))
+
+    assert response.status_code == 200
+    items = {item["title"]: item for item in response.json()["items"]}
+    assert set(items) == {"С отчётом", "Без проверки"}
+    checked = items["С отчётом"]
+    assert (checked["score"], checked["verdict"]) == (81, "medium")
+    assert checked["checked_at"] is not None
+    assert checked["cover_url"].startswith("https://storage.test/object/sign/covers/")
+    empty = items["Без проверки"]
+    assert (empty["score"], empty["verdict"], empty["cover_url"]) == (None, None, None)
+    # Ссылки подписаны одним запросом и только на свои обложки.
+    assert covers.sign_batches == [[video.cover_path]]
+
+
+def test_feature_interest_is_counted_once_per_user(
+    client: TestClient, db: Session, auth_headers: AuthHeaders
+) -> None:
+    headers = auth_headers(USER_A)
+    assert client.get("/api/v1/me/interest", headers=headers).json() == {"features": []}
+
+    for _ in range(2):
+        response = client.post("/api/v1/me/interest", headers=headers, json={"feature": "brand"})
+        assert response.status_code == 200
+        assert response.json() == {"features": ["brand"]}
+    assert (
+        client.post("/api/v1/me/interest", headers=headers, json={"feature": "unknown"}).status_code
+        == 422
+    )
+
+    other = client.get("/api/v1/me/interest", headers=auth_headers(USER_B)).json()
+    assert other == {"features": []}
+    assert len(db.scalars(select(FeatureInterest)).all()) == 1
 
 
 def test_project_is_deleted_even_if_storage_is_down(

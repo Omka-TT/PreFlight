@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     # Ключ service role / secret: только для бэкенда, даёт полный доступ к Storage.
     supabase_service_role_key: SecretStr | None = None
     storage_bucket: str = "videos"
+    # Обложки проектов (миграция 0007): отдельный приватный бакет.
+    covers_bucket: str = "covers"
     # Распознавание речи (Groq) и оценка видео (Gemini). Названия моделей только из .env.
     groq_api_key: SecretStr | None = None
     whisper_model: str | None = None

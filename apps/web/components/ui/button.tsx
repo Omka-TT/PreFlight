@@ -7,8 +7,8 @@ type ButtonSize = "sm" | "md" | "icon";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-linear-to-r from-accent-from to-accent-to text-primary-foreground shadow-sm hover:opacity-90",
-  secondary: "border border-border bg-card text-card-foreground hover:bg-muted",
+    "bg-primary text-primary-foreground shadow-card hover:bg-primary-hover hover:shadow-raised",
+  secondary: "bg-primary-soft text-primary hover:bg-primary-soft-hover hover:text-primary-hover",
   ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",
 };
 
@@ -34,9 +34,9 @@ export function Button({
     <button
       type={type}
       className={cn(
-        "rounded-control inline-flex cursor-pointer items-center justify-center gap-2 font-medium transition duration-200",
+        "rounded-control inline-flex cursor-pointer items-center justify-center gap-2 font-medium transition duration-150 active:scale-[0.98]",
         "focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
-        "disabled:cursor-not-allowed disabled:opacity-50",
+        "disabled:pointer-events-none disabled:opacity-50",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,

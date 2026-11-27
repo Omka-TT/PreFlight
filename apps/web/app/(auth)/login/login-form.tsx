@@ -101,7 +101,7 @@ export function LoginForm({ callbackFailed }: { callbackFailed: boolean }) {
   const isSignIn = mode === "signIn";
 
   return (
-    <section className="rounded-card border-border bg-card w-full max-w-sm border p-8 shadow-sm">
+    <section className="surface w-full max-w-sm p-8">
       <h1 className="text-2xl font-semibold tracking-tight">
         {isSignIn ? messages.auth.signInTitle : messages.auth.signUpTitle}
       </h1>

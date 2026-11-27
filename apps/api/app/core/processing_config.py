@@ -42,12 +42,27 @@ class EtaConfig(_Strict):
     cache_sec: float = Field(ge=0)
 
 
+class CoverConfig(_Strict):
+    # Моменты ролика, из которых берётся первый не тёмный кадр.
+    times_sec: list[float] = Field(min_length=1)
+    # Средняя яркость кадра 0-255, ниже которой кадр считается тёмным.
+    min_brightness: float = Field(ge=0, le=255)
+    max_side_px: int = Field(ge=64, le=1920)
+    # Качество JPEG по шкале ffmpeg (меньше — лучше); следующее — если файл больше max_bytes.
+    qualities: list[int] = Field(min_length=1)
+    max_bytes: int = Field(gt=0)
+    timeout_sec: float = Field(gt=0)
+    # Срок жизни подписанной ссылки на обложку в списке проектов.
+    url_ttl_sec: int = Field(ge=60, le=86_400)
+
+
 class ProcessingConfig(_Strict):
     worker: WorkerConfig
     retention: RetentionConfig
     playback: PlaybackConfig
     download: DownloadConfig
     eta: EtaConfig
+    cover: CoverConfig
 
 
 def load_processing_config(config_dir: Path) -> ProcessingConfig:

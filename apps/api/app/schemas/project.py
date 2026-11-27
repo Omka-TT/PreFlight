@@ -67,5 +67,15 @@ class ProjectOut(BaseModel):
     created_at: dt.datetime
 
 
+class ProjectListItem(ProjectOut):
+    """Карточка в списке: балл и вердикт последней проверки и обложка (если есть)."""
+
+    score: int | None = None
+    verdict: Literal["high", "medium", "low"] | None = None
+    checked_at: dt.datetime | None = None
+    # Подписанная ссылка на кадр ролика; нет — нейтральная подложка.
+    cover_url: str | None = None
+
+
 class ProjectListResponse(BaseModel):
-    items: list[ProjectOut]
+    items: list[ProjectListItem]

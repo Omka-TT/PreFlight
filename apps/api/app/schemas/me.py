@@ -1,5 +1,6 @@
 import datetime as dt
 import uuid
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -29,3 +30,14 @@ class MeResponse(BaseModel):
     upload_limits: UploadLimitsOut
     # Переключатель разработки LIMITS_DISABLED: интерфейс показывает плашку.
     limits_disabled: bool = False
+
+
+Feature = Literal["calendar", "brand"]
+
+
+class InterestRequest(BaseModel):
+    feature: Feature
+
+
+class InterestResponse(BaseModel):
+    features: list[Feature]

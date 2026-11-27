@@ -35,7 +35,7 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="animate-fade-in bg-overlay fixed inset-0 z-50 flex items-center justify-center p-4"
       onClick={onCancel}
     >
       <div
@@ -45,7 +45,7 @@ export function ConfirmDialog({
         aria-describedby={descriptionId}
         onKeyDown={onKeyDown}
         onClick={(event) => event.stopPropagation()}
-        className="rounded-card border-border bg-card w-full max-w-sm border p-5 shadow-xl"
+        className="surface animate-rise-in shadow-overlay w-full max-w-sm p-5"
       >
         <h2 id={titleId} className="text-lg font-semibold">
           {title}

@@ -140,7 +140,10 @@ export interface TimelineMarker {
   kind: "weakness" | "advice";
 }
 
-/** Отметки на шкале ролика: главная слабость и советы с секундой, по времени. */
+/**
+ * Отметки на шкале ролика: главная слабость и советы с секундой, по времени. Совет по главной
+ * слабости — одна отметка (вида «weakness»), а не две друг на друге.
+ */
 export function timelineMarkers(
   advice: readonly AdviceItem[],
   weakness: MainWeakness | null | undefined,
@@ -151,7 +154,14 @@ export function timelineMarkers(
   }
   const toPercent = (seconds: number) => Math.min(Math.max((seconds / durationSec) * 100, 0), 100);
   const markers: TimelineMarker[] = [];
-  if (weakness && weakness.evidence_sec !== null && weakness.evidence_sec !== undefined) {
+  const isWeakness = (item: AdviceItem) =>
+    weakness?.criterion === item.criterion && item.evidence_sec === weakness.evidence_sec;
+  if (
+    weakness &&
+    weakness.evidence_sec !== null &&
+    weakness.evidence_sec !== undefined &&
+    !advice.some(isWeakness)
+  ) {
     markers.push({
       id: `weakness-${weakness.criterion}`,
       seconds: weakness.evidence_sec,
@@ -169,7 +179,7 @@ export function timelineMarkers(
       seconds: item.evidence_sec,
       percent: toPercent(item.evidence_sec),
       label: item.title,
-      kind: "advice",
+      kind: isWeakness(item) ? "weakness" : "advice",
     });
   }
   return markers.sort((a, b) => a.seconds - b.seconds);

@@ -28,6 +28,7 @@ from app.schemas.review import Transcript as SpeechTranscript
 from app.services import jobs as jobs_service
 from app.services import reports as reports_service
 from app.services.cleanup import run_cleanup
+from app.services.covers import _brightness, extract_cover
 from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.processing import ProcessingDeps
 from app.services.profiles import billed_minutes, current_period
@@ -91,6 +92,7 @@ def _deps(
     *,
     model: FakeVideoModel | None = None,
     transcriber: object | None = None,
+    covers: FakeStorage | None = None,
 ) -> ProcessingDeps:
     # Пайплайн режима проверки считает склейки через PySceneDetect.
     pytest.importorskip("scenedetect")
@@ -107,6 +109,7 @@ def _deps(
         scoring_config=load_scoring_config(REPO_CONFIG_DIR),
         processing_config=processing_config,
         now=clock,
+        covers=covers,
     )
 
 
@@ -312,6 +315,82 @@ def test_report_endpoint_hides_internal_costs_and_has_disclaimer(
     playback = client.get(f"/api/v1/projects/{project_id}/playback", headers=auth_headers(USER_A))
     assert playback.status_code == 200
     assert "token=read" in playback.json()["url"]
+
+
+def test_review_saves_cover_in_covers_bucket_also_from_cache(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    covers: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    first = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, first)
+    deps = _deps(storage, clock, processing_config, covers=covers)
+    _worker(session_factory, deps).run_once()
+    second = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, second)
+    _worker(session_factory, deps).run_once()
+
+    db.expire_all()
+    videos = db.scalars(select(Video).order_by(Video.created_at)).all()
+    assert len(videos) == 2
+    for video in videos:
+        assert video.cover_path == f"{USER_A}/{video.project_id}/{video.id}.jpg"
+        data = covers.contents[video.cover_path]
+        assert data.startswith(bytes([0xFF, 0xD8]))  # JPEG
+        assert len(data) <= processing_config.cover.max_bytes
+        # Обложка — в своём бакете, не рядом с исходником.
+        assert video.cover_path not in storage.objects
+    listed = client.get("/api/v1/projects", headers=auth_headers(USER_A)).json()["items"]
+    assert all(item["cover_url"] for item in listed)
+    # На публичную ссылку обложка не попадает.
+    public = client.post(
+        f"/api/v1/projects/{first}/shares", headers=auth_headers(USER_A), json={"days": 1}
+    )
+    assert public.status_code == 201, public.text
+    body = client.get(f"/api/v1/public/reports/{public.json()['token']}")
+    assert body.status_code == 200
+    assert "cover" not in body.text
+
+
+def test_review_succeeds_without_cover_if_cover_upload_fails(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    covers: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    covers.fail_upload = True
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    _worker(session_factory, _deps(storage, clock, processing_config, covers=covers)).run_once()
+
+    assert _job(_status(client, auth_headers, project_id))["status"] == "succeeded"
+    db.expire_all()
+    assert db.scalars(select(Video)).one().cover_path is None
+
+
+def test_cover_skips_dark_opening_frame(
+    tmp_path: Path, processing_config: ProcessingConfig
+) -> None:
+    video = make_video(tmp_path / "dark.mp4", segments=(("black", 1.0), ("white", 3.0)))
+
+    data = extract_cover(video, tmp_path / "work", processing_config.cover)
+
+    assert data is not None
+    image = tmp_path / "cover.jpg"
+    image.write_bytes(data)
+    level = _brightness(image, 0.0, tmp_path, processing_config.cover)
+    assert level is not None and level > processing_config.cover.min_brightness
 
 
 def test_same_file_again_uses_cache_without_paid_calls_or_minutes(

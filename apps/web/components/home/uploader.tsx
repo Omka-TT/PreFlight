@@ -261,7 +261,7 @@ export function Uploader() {
   }
 
   return (
-    <section className="rounded-card border-border bg-card border p-5 md:p-8">
+    <section className="surface p-5 md:p-8">
       <h1 className="text-2xl font-semibold tracking-tight">{messages.home.title}</h1>
 
       <div
@@ -511,7 +511,7 @@ function UploadStatus({
           className="bg-muted mt-3 h-1.5 overflow-hidden rounded-full"
         >
           <div
-            className="from-accent-from to-accent-to h-full rounded-full bg-linear-to-r transition-[width] duration-200"
+            className="bg-primary h-full rounded-full transition-[width] duration-200"
             style={{ width: `${phase.percent}%` }}
           />
         </div>
