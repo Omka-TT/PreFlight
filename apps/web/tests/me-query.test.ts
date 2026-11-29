@@ -13,6 +13,17 @@ const ME: Me = {
   plan: "free",
   onboarding_completed: false,
   terms_accepted: false,
+  checks: {
+    free_total: 3,
+    free_left: 3,
+    paid_active: false,
+    paid_left: 0,
+    paid_limit: 0,
+    paid_ends_at: null,
+    available: 3,
+    free_max_video_sec: 90,
+    paid_max_video_sec: 180,
+  },
   usage: { period: "2026-11-01", minutes_used: 0, minutes_limit: 60 },
   upload_limits: {
     review_max_file_mb: 50,

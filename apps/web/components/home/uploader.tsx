@@ -1,7 +1,8 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, CircleCheck, CloudUpload, LoaderCircle } from "lucide-react";
+import { CircleAlert, CircleCheck, CloudUpload, LoaderCircle, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 
@@ -49,7 +50,7 @@ type Phase =
   | { kind: "uploading"; fileName: string; percent: number }
   | { kind: "registering" }
   | { kind: "done"; message: string }
-  | { kind: "error"; message: string; retryFile: File | null };
+  | { kind: "error"; message: string; retryFile: File | null; needsPayment?: boolean };
 
 const messages = getMessages();
 
@@ -83,8 +84,8 @@ export function Uploader() {
   const busy = phase.kind === "uploading" || phase.kind === "registering";
   const isClipping = mode === "clipping";
 
-  function fail(message: string, retryFile: File | null = null) {
-    setPhase({ kind: "error", message, retryFile });
+  function fail(message: string, retryFile: File | null = null, needsPayment = false) {
+    setPhase({ kind: "error", message, retryFile, needsPayment });
   }
 
   /** Собирает опции запуска; null означает ошибку в диапазоне тайм-кодов. */
@@ -160,7 +161,8 @@ export function Uploader() {
       content_type: file.type,
     });
     if (!signed.ok) {
-      fail(signed.message, signed.status === null ? file : null);
+      // 402 — проверки закончились: под сообщением кнопка «Оплатить».
+      fail(signed.message, signed.status === null ? file : null, signed.status === 402);
       return;
     }
 
@@ -552,6 +554,15 @@ function UploadStatus({
         <Button variant="secondary" size="sm" onClick={() => onRetry(retryFile)}>
           {messages.common.retry}
         </Button>
+      ) : null}
+      {phase.needsPayment ? (
+        <Link
+          href="/billing"
+          className="shine cta hover:shadow-glow focus-visible:ring-ring rounded-control inline-flex h-9 items-center gap-1.5 px-4 text-sm font-semibold transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none"
+        >
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+          {messages.review.start.payButton}
+        </Link>
       ) : null}
     </div>
   );

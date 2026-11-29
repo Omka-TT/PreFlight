@@ -811,6 +811,30 @@ export interface components {
             /** Quick Action */
             quick_action?: ("priorities" | "rewrite_hook" | "caption" | "compare") | null;
         };
+        /**
+         * ChecksOut
+         * @description Счётчик проверок для сайдбара.
+         */
+        ChecksOut: {
+            /** Available */
+            available: number;
+            /** Free Left */
+            free_left: number;
+            /** Free Max Video Sec */
+            free_max_video_sec: number;
+            /** Free Total */
+            free_total: number;
+            /** Paid Active */
+            paid_active: boolean;
+            /** Paid Ends At */
+            paid_ends_at: string | null;
+            /** Paid Left */
+            paid_left: number;
+            /** Paid Limit */
+            paid_limit: number;
+            /** Paid Max Video Sec */
+            paid_max_video_sec: number;
+        };
         /** CoachUsage */
         CoachUsage: {
             /** Conversation Limit */
@@ -1075,7 +1099,7 @@ export interface components {
             /** Progress */
             progress: number;
             /** Reason */
-            reason?: "overloaded" | null;
+            reason?: ("overloaded" | "paywall") | null;
             /** Retryable */
             retryable: boolean;
             /**
@@ -1116,6 +1140,7 @@ export interface components {
         };
         /** MeResponse */
         MeResponse: {
+            checks: components["schemas"]["ChecksOut"];
             /** Email */
             email: string | null;
             /**
@@ -1479,17 +1504,13 @@ export interface components {
         };
         /**
          * RecheckEstimate
-         * @description Что будет при «Проверить ещё раз»: бесплатно (кеш) или сколько минут спишется.
+         * @description Что будет при «Проверить ещё раз»: бесплатно (кеш) или спишется одна проверка.
          */
         RecheckEstimate: {
+            /** Checks Left */
+            checks_left: number;
             /** Free */
             free: boolean;
-            /** Minutes */
-            minutes: number;
-            /** Minutes Left */
-            minutes_left: number;
-            /** Minutes Limit */
-            minutes_limit: number;
         };
         /** ReportOut */
         ReportOut: {

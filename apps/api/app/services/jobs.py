@@ -8,7 +8,6 @@ import datetime as dt
 import logging
 import uuid
 from collections.abc import Callable
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Engine, select, update
@@ -21,7 +20,7 @@ from app.core.plans import PlansConfig, get_plans
 from app.core.processing_config import WorkerConfig, get_processing_config
 from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
-from app.db.models import ACTIVE_JOB_STATUSES, Job, Project, Report, Video
+from app.db.models import ACTIVE_JOB_STATUSES, Job, Profile, Project, Report, Video
 from app.schemas.processing import (
     JobFailReason,
     JobOut,
@@ -30,15 +29,9 @@ from app.schemas.processing import (
     ProjectStatusOut,
     RecheckEstimate,
 )
+from app.services import entitlements
 from app.services import eta as eta_service
 from app.services import projects as projects_service
-from app.services.profiles import (
-    billed_minutes,
-    check_minutes_available,
-    current_period,
-    get_minutes_used,
-    minutes_limit,
-)
 from app.services.review_cache import has_cached_report, project_language
 
 logger = logging.getLogger(__name__)
@@ -157,7 +150,8 @@ def enqueue_review(
     if existing is not None:
         return existing
 
-    check_minutes_available(db, user, plans)
+    # Лимит и постановка — одна транзакция под блокировкой строки профиля.
+    entitlements.require_available(db, user.id, user.email, plans, now(), lock=True)
 
     options: dict[str, Any] = project.options or {}
     language = options.get("language")
@@ -170,7 +164,11 @@ def enqueue_review(
         status="queued",
         progress=0,
         attempt=0,
-        payload={"language": None if language in (None, "auto") else language},
+        payload={
+            "language": None if language in (None, "auto") else language,
+            # Ключ бесплатных проверок (хеш почты, без самой почты) для воркера.
+            "free_key": entitlements.dump_key(entitlements.FreeKey.of(user.email)),
+        },
         created_at=now(),
     )
     db.add(job)
@@ -343,7 +341,7 @@ def job_out(job: Job, *, eta_sec: int | None = None) -> JobOut:
     payload = job.payload or {}
     return JobOut(
         eta_sec=eta_sec,
-        reason="overloaded" if payload.get("reason") == "overloaded" else None,
+        reason=_fail_reason(payload.get("reason")),
         id=job.id,
         status=_known_status(job.status),
         step=_known_step(job.step),
@@ -365,21 +363,17 @@ def recheck_estimate(
     *,
     now: Clock = utc_now,
 ) -> RecheckEstimate | None:
-    """Повтор того же файла бесплатен, если для него есть отчёт текущей рубрики и формулы."""
-    if video.content_sha256 is None or video.duration is None:
+    """Повтор того же файла бесплатен, если для него есть отчёт текущей рубрики и формулы;
+    иначе спишется одна проверка."""
+    if video.content_sha256 is None:
         return None
     scoring_version = get_scoring_config().version
     free = has_cached_report(
         db, user_id, video.content_sha256, project_language(project.options), scoring_version
     )
-    limit = minutes_limit(db, user_id, None, plans)
-    used = get_minutes_used(db, user_id, current_period(now().date()))
-    return RecheckEstimate(
-        free=free,
-        minutes=float(billed_minutes(float(video.duration))),
-        minutes_left=float(max(Decimal(limit) - used, Decimal(0))),
-        minutes_limit=limit,
-    )
+    email = db.scalar(select(Profile.email).where(Profile.id == user_id))
+    ent = entitlements.entitlement(db, user_id, email, plans, now())
+    return RecheckEstimate(free=free, checks_left=ent.available)
 
 
 def _eta(db: Session, job: Job, video: Video | None, now: Clock) -> int | None:
@@ -487,3 +481,12 @@ def project_status(
         ),
         version_number=video.version_number if video is not None else None,
     )
+
+
+def _fail_reason(value: object) -> JobFailReason | None:
+    """Известные причины для экрана: перегрузка сервиса и нужна оплата."""
+    if value == "overloaded":
+        return "overloaded"
+    if value == "paywall":
+        return "paywall"
+    return None

@@ -20,6 +20,7 @@ from app.core.errors import ServiceError
 from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import AgentRun, ChatMessage, Profile
+from app.services.entitlements import effective_plan
 from app.services.profiles import get_or_create_profile
 
 RunKind = Literal["chat", "greeting"]
@@ -44,7 +45,8 @@ def day_start(moment: dt.datetime) -> dt.datetime:
 
 def daily_limit(db: Session, user: AuthenticatedUser, plans: PlansConfig) -> int:
     profile = get_or_create_profile(db, user.id, user.email)
-    return plans.limits_for(profile.plan).coach_messages_per_day
+    plan = effective_plan(db, user.id, profile.plan, dt.datetime.now(dt.UTC))
+    return plans.limits_for(plan).coach_messages_per_day
 
 
 def daily_usage(

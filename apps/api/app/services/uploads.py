@@ -21,10 +21,11 @@ from app.core.security import AuthenticatedUser
 from app.db.models import Project, Video
 from app.schemas.project import CreateProjectRequest, UploadSource, YoutubeSource
 from app.schemas.upload import SignUploadRequest, SignUploadResponse
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services.covers import delete_covers
-from app.services.profiles import check_minutes_available
+from app.services.jobs import utc_now
 from app.services.storage import CoverStorage, Storage, StorageError, StoredObject
 
 logger = logging.getLogger(__name__)
@@ -88,7 +89,7 @@ def sign_upload(
     max_mb = limits.max_file_mb(request.mode)
     if request.size_bytes > limits.max_file_bytes(request.mode):
         raise ServiceError(413, too_large_message(request.size_bytes, max_mb))
-    check_minutes_available(db, user, plans)
+    entitlements.require_available(db, user.id, user.email, plans, utc_now())
 
     upload_id = uuid.uuid4()
     upload_url = storage.create_signed_upload_url(storage_path_for(user.id, upload_id))
@@ -106,7 +107,7 @@ def create_project(
     user: AuthenticatedUser,
     request: CreateProjectRequest,
 ) -> Project:
-    check_minutes_available(db, user, plans)
+    entitlements.require_available(db, user.id, user.email, plans, utc_now())
     if isinstance(request.source, UploadSource):
         return _create_from_upload(db, storage, plans.upload, user, request, request.source)
     return _create_from_youtube(db, user, request, request.source)

@@ -19,16 +19,25 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.ai_config import load_ai_config
 from app.core.pipeline_config import load_pipeline_config
-from app.core.plans import get_plans
+from app.core.plans import PlansConfig, get_plans
 from app.core.processing_config import ProcessingConfig, load_processing_config
 from app.core.scoring_config import load_scoring_config
-from app.db.models import Job, Report, Transcript, UsageCounter, Video
+from app.db.models import (
+    AccessPeriod,
+    FreeAllowance,
+    Job,
+    Report,
+    Transcript,
+    UsageCounter,
+    Video,
+)
 from app.main import app
 from app.schemas.review import Transcript as SpeechTranscript
 from app.services import jobs as jobs_service
 from app.services import reports as reports_service
 from app.services.cleanup import run_cleanup
 from app.services.covers import _brightness, extract_cover
+from app.services.entitlements import email_hash
 from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.processing import ProcessingDeps
 from app.services.profiles import billed_minutes, current_period
@@ -111,6 +120,11 @@ def _deps(
         now=clock,
         covers=covers,
     )
+
+
+def _email(user_id: uuid.UUID) -> str:
+    """Почта в тестовом токене (tests/conftest.py, auth_headers)."""
+    return f"{user_id.hex[:8]}@example.com"
 
 
 def _project(
@@ -206,21 +220,35 @@ def test_clipping_project_cannot_be_reviewed(
     assert response.status_code == 409
 
 
-def test_review_is_refused_when_minutes_are_used_up(
+def test_review_is_refused_when_free_checks_are_used_up(
     client: TestClient, auth_headers: AuthHeaders, storage: FakeStorage, clip: Path, db: Session
 ) -> None:
     project_id = _project(client, auth_headers, storage, clip)
-    limit = get_plans().limits_for("free").minutes_per_month
-    db.add(UsageCounter(user_id=USER_A, period=current_period(), minutes_used=Decimal(limit)))
+    total = get_plans().billing.free.reviews_lifetime
+    db.add(FreeAllowance(email_hash=email_hash(_email(USER_A)), reviews_used=total))
     db.commit()
 
     response = client.post(f"/api/v1/projects/{project_id}/review", headers=auth_headers(USER_A))
 
-    assert response.status_code == 403
-    assert "закончились" in response.json()["detail"]
+    assert response.status_code == 402
+    assert "Бесплатные проверки закончились" in response.json()["detail"]
 
 
-# ---------- Воркер ----------
+def test_queued_reviews_reserve_checks(
+    client: TestClient, auth_headers: AuthHeaders, storage: FakeStorage, clip: Path, db: Session
+) -> None:
+    """Осталась одна проверка: второй проект не встанет в очередь, пока идёт первый."""
+    total = get_plans().billing.free.reviews_lifetime
+    db.add(FreeAllowance(email_hash=email_hash(_email(USER_A)), reviews_used=total - 1))
+    db.commit()
+    first = _project(client, auth_headers, storage, clip)
+    second = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, first)
+
+    response = client.post(f"/api/v1/projects/{second}/review", headers=auth_headers(USER_A))
+
+    assert response.status_code == 402
+    assert "Дождись окончания" in response.json()["detail"]
 
 
 def _worker(session_factory: sessionmaker[Session], deps: ProcessingDeps) -> Worker:
@@ -460,7 +488,7 @@ def test_recheck_of_same_file_in_same_project_is_shown_as_cache(
     assert len(db.scalars(select(Report)).all()) == 1
 
 
-def test_status_tells_if_recheck_is_free_or_how_many_minutes(
+def test_status_tells_if_recheck_is_free_and_how_many_checks_are_left(
     client: TestClient,
     auth_headers: AuthHeaders,
     storage: FakeStorage,
@@ -475,20 +503,40 @@ def test_status_tells_if_recheck_is_free_or_how_many_minutes(
     _start(client, auth_headers, project_id)
     _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
 
+    total = get_plans().billing.free.reviews_lifetime
     free = _status(client, auth_headers, project_id)["recheck"]
-    assert isinstance(free, dict)
-    assert free["free"] is True
-    assert free["minutes"] > 0
-    assert free["minutes_limit"] == get_plans().limits_for("free").minutes_per_month
+    assert free == {"free": True, "checks_left": total - 1}
 
-    # Рубрика сменилась: кеш не подходит, повтор спишет минуты.
+    # Рубрика сменилась: кеш не подходит, повтор спишет одну проверку.
     report = db.scalars(select(Report)).one()
     report.rubric_version = "rubric-old"
     db.commit()
     paid = _status(client, auth_headers, project_id)["recheck"]
-    assert isinstance(paid, dict)
-    assert paid["free"] is False
-    assert paid["minutes_left"] == pytest.approx(paid["minutes_limit"] - paid["minutes"])
+    assert paid == {"free": False, "checks_left": total - 1}
+
+
+def test_free_check_is_charged_by_email_hash_and_not_from_cache(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    deps = _deps(storage, clock, processing_config)
+    for _ in range(2):  # второй раз тот же файл — из кеша
+        project_id = _project(client, auth_headers, storage, clip)
+        _start(client, auth_headers, project_id)
+        _worker(session_factory, deps).run_once()
+
+    db.expire_all()
+    allowance = db.get(FreeAllowance, email_hash(_email(USER_A)))
+    assert allowance is not None and allowance.reviews_used == 1
+    # В задаче нет почты — только хеш.
+    job = db.scalars(select(Job)).first()
+    assert job is not None and _email(USER_A) not in str(job.payload)
 
 
 def test_usage_journal_records_billed_cached_and_first_report(
@@ -605,7 +653,39 @@ def test_invalid_video_fails_without_retry_or_charge(
     assert db.scalars(select(UsageCounter)).all() == []
 
 
-def test_video_longer_than_minutes_left_is_refused_before_paid_calls(
+def _plans_with_free_max(seconds: int) -> PlansConfig:
+    plans = get_plans()
+    free = plans.billing.free.model_copy(update={"max_video_sec": seconds})
+    return plans.model_copy(update={"billing": plans.billing.model_copy(update={"free": free})})
+
+
+def test_video_longer_than_free_limit_needs_payment_before_paid_calls(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+) -> None:
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    model = FakeVideoModel(replies(ai_payload()))
+    deps = dataclasses.replace(
+        _deps(storage, clock, processing_config, model=model), plans=_plans_with_free_max(2)
+    )
+
+    _worker(session_factory, deps).run_once()
+
+    job = _job(_status(client, auth_headers, project_id))
+    assert job["status"] == "failed"
+    assert job["reason"] == "paywall"
+    assert "бесплатно проверяются ролики до 2 секунд" in str(job["error"])
+    assert job["retryable"] is True
+    assert model.opened == []
+
+
+def test_paid_period_covers_longer_video_and_is_charged(
     client: TestClient,
     auth_headers: AuthHeaders,
     storage: FakeStorage,
@@ -615,26 +695,31 @@ def test_video_longer_than_minutes_left_is_refused_before_paid_calls(
     clock: Clock,
     db: Session,
 ) -> None:
-    project_id = _project(client, auth_headers, storage, clip)
-    _start(client, auth_headers, project_id)
-    limit = get_plans().limits_for("free").minutes_per_month
+    now = clock()
     db.add(
-        UsageCounter(
+        AccessPeriod(
             user_id=USER_A,
-            period=current_period(START.date()),
-            minutes_used=Decimal(limit) - Decimal("0.01"),
+            plan="pro",
+            starts_at=now - dt.timedelta(days=1),
+            ends_at=now + dt.timedelta(days=29),
+            reviews_limit=30,
+            granted_by="script",
         )
     )
     db.commit()
-    model = FakeVideoModel(replies(ai_payload()))
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    deps = dataclasses.replace(
+        _deps(storage, clock, processing_config), plans=_plans_with_free_max(2)
+    )
 
-    _worker(session_factory, _deps(storage, clock, processing_config, model=model)).run_once()
+    _worker(session_factory, deps).run_once()
 
-    job = _job(_status(client, auth_headers, project_id))
-    assert job["status"] == "failed"
-    assert "Не хватает минут" in str(job["error"])
-    assert job["retryable"] is True
-    assert model.opened == []
+    assert _job(_status(client, auth_headers, project_id))["status"] == "succeeded"
+    db.expire_all()
+    period = db.scalars(select(AccessPeriod)).one()
+    assert period.reviews_used == 1
+    assert db.get(FreeAllowance, email_hash(_email(USER_A))) is None
 
 
 def test_stale_running_job_is_requeued_then_failed(
@@ -912,8 +997,9 @@ def test_database_round_trips_of_a_review_are_few(
         event.remove(engine, "before_cursor_execute", count)
 
     # До 24.11.2026: 17 команд при сохранении и 36 за задачу. Сейчас при сохранении одно
-    # чтение и записи; первая проверка автора добавляет SAVEPOINT для подсказки о тарифе.
-    assert len(in_save) <= 12
+    # чтение и записи; первая проверка автора добавляет SAVEPOINT для подсказки о тарифе,
+    # списание проверки (с 29.11.2026) — одну команду.
+    assert len(in_save) <= 13
     assert sum(statement.startswith("SELECT") for statement in in_save) == 1
     assert len(statements) <= 28
 

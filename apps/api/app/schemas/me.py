@@ -13,6 +13,22 @@ class UsageOut(BaseModel):
     minutes_limit: int
 
 
+class ChecksOut(BaseModel):
+    """Счётчик проверок для сайдбара."""
+
+    free_total: int
+    free_left: int
+    paid_active: bool
+    paid_left: int
+    paid_limit: int
+    paid_ends_at: dt.datetime | None
+    # Сколько проверок можно начать сейчас (за вычетом уже идущих).
+    available: int
+    # Предел длины ролика: бесплатно и с оплатой.
+    free_max_video_sec: int
+    paid_max_video_sec: int
+
+
 class UploadLimitsOut(BaseModel):
     """Действующие лимиты загрузки: интерфейс проверяет файл до отправки."""
 
@@ -29,6 +45,7 @@ class MeResponse(BaseModel):
     # Согласие с условиями и политикой (дата хранится в профиле).
     terms_accepted: bool = False
     usage: UsageOut
+    checks: ChecksOut
     upload_limits: UploadLimitsOut
     # Переключатель разработки LIMITS_DISABLED: интерфейс показывает плашку.
     limits_disabled: bool = False

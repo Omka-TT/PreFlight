@@ -25,7 +25,6 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
 
 from app.core.ai_config import AiConfig
-from app.core.config import limits_disabled
 from app.core.pipeline_config import PipelineConfig
 from app.core.plans import PlansConfig
 from app.core.processing_config import ProcessingConfig
@@ -41,18 +40,14 @@ from app.db.models import (
     Video,
 )
 from app.schemas.processing import JobFailReason, JobStep
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
 from app.services.ai_prompts import RUBRIC_VERSION
 from app.services.covers import cover_path_for, make_cover
 from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.ffmpeg_tools import PipelineError
-from app.services.profiles import (
-    billed_minutes,
-    current_period,
-    get_minutes_used,
-    minutes_limit,
-)
+from app.services.profiles import billed_minutes, current_period
 from app.services.review import ReviewDeps, ReviewRun, run_review_full
 from app.services.review_cache import find_cached_report
 from app.services.storage import CoverStorage, Storage, StorageError, StorageObjectMissing
@@ -65,7 +60,6 @@ logger = logging.getLogger(__name__)
 
 HASH_CHUNK_BYTES = 1024 * 1024
 VIDEO_REVIEWED = "reviewed"
-MINUTES_EXCEEDED = "minutes_exceeded"
 
 MISSING_SOURCE_MESSAGE = "Исходник не найден в хранилище. Загрузи видео заново"
 SERVICE_DOWN_MESSAGE = (
@@ -244,8 +238,9 @@ def process_job(db: Session, job: Job, deps: ProcessingDeps) -> None:
             logger.warning("Воркер остановлен, задача возвращена в очередь")
         raise
     except VideoValidationError as exc:
-        # Нехватка минут проходит с новым месяцем; ошибка в самом файле — нет.
-        outcome = failed(exc.message, retryable=exc.code == MINUTES_EXCEEDED)
+        # Нет проверок или ролик длиннее тарифа — проходит после оплаты; ошибка в файле — нет.
+        paywall = exc.code == entitlements.PAYWALL
+        outcome = failed(exc.message, retryable=paywall, reason="paywall" if paywall else None)
         logger.info("Видео не прошло проверку", extra={"job_id": str(job_id), "code": exc.code})
     except StorageObjectMissing:
         outcome = failed(MISSING_SOURCE_MESSAGE, retryable=False)
@@ -370,7 +365,7 @@ def _review_source(
     timings = current_timings()
     if timings is not None:
         timings.meta["video_sec"] = round(probe.duration_sec, 3)
-    _check_minutes_left(db, job, probe.duration_sec, deps)
+    _choose_tier(db, job, probe.duration_sec, deps)
     job.step = "probe"
     job.progress = jobs_service.STEP_PROGRESS["probe"]
     job.heartbeat_at = deps.now()
@@ -453,28 +448,22 @@ def _mark(
         logger.warning("Шаг проверки не отмечен", extra={"error": type(exc).__name__})
 
 
-def _check_minutes_left(db: Session, job: Job, duration_sec: float, deps: ProcessingDeps) -> None:
-    """Ролик не должен уводить счётчик за лимит тарифа. Проверка до платных вызовов.
-
-    Переключатель разработки LIMITS_DISABLED снимает проверку; минуты всё равно списываются.
-    """
-    if limits_disabled():
-        return
-    limit = Decimal(minutes_limit(db, job.user_id, None, deps.plans))
-    used = get_minutes_used(db, job.user_id, current_period(deps.now().date()))
-    needed = billed_minutes(duration_sec)
-    if used + needed > limit:
-        left = max(limit - used, Decimal(0))
-        raise VideoValidationError(
-            MINUTES_EXCEEDED,
-            f"Не хватает минут обработки: ролик {_ru_minutes(needed)} мин, "
-            f"осталось {_ru_minutes(left)} мин из {limit:.0f}. Минуты обновятся в начале "
-            "следующего месяца, либо можно улучшить тариф",
-        )
-
-
-def _ru_minutes(value: Decimal) -> str:
-    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+def _choose_tier(db: Session, job: Job, duration_sec: float, deps: ProcessingDeps) -> None:
+    """Чем платить за проверку (бесплатной или оплаченной) — по длине ролика из ffprobe, до
+    платных вызовов. Нет подходящей — проверка останавливается с кнопкой «Оплатить»."""
+    key = entitlements.load_key(job.payload)
+    if key is None:
+        email = db.scalar(select(Profile.email).where(Profile.id == job.user_id))
+        key = entitlements.FreeKey.of(email)
+        job.payload = {**(job.payload or {}), "free_key": entitlements.dump_key(key)}
+    ent = entitlements.entitlement_for(
+        db, job.user_id, key, deps.plans, deps.now(), exclude_job=job.id
+    )
+    try:
+        tier = entitlements.choose_tier(ent, duration_sec, deps.plans)
+    except entitlements.PaywallError as exc:
+        raise VideoValidationError(entitlements.PAYWALL, exc.message) from exc
+    job.payload = {**(job.payload or {}), "tier": tier}
 
 
 def _finish(
@@ -559,6 +548,11 @@ def _save_new(
         plan=state.plan,
         guard_duplicate=False,
     )
+    # Проверка списывается в одной транзакции с отчётом: бесплатная — по хешу почты,
+    # оплаченная — из периода. Выбор сделал _choose_tier по длине ролика.
+    tier: entitlements.Tier = "paid" if (job.payload or {}).get("tier") == "paid" else "free"
+    key = entitlements.load_key(job.payload) or entitlements.FreeKey(None, False)
+    entitlements.charge(db, job.user_id, key, tier, deps.now())
     if not state.has_review:
         # Момент ценности: первый полный отчёт (подсказка о тарифе — этап 11).
         usage_service.record_upsell(db, job.user_id, "first_report")

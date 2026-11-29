@@ -2,7 +2,6 @@
 
 import datetime as dt
 import uuid
-from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,10 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.core.plans import get_plans
 from app.core.processing_config import get_processing_config
-from app.db.models import FeatureInterest, Project, Report, UsageCounter, Video
+from app.db.models import FeatureInterest, FreeAllowance, Project, Report, Video
 from app.services.cleanup import run_cleanup
 from app.services.covers import cover_path_for
-from app.services.profiles import current_period
+from app.services.entitlements import email_hash
 from app.services.uploads import normalize_youtube_url, storage_path_for
 from tests.conftest import AuthHeaders, FakeStorage
 
@@ -113,16 +112,19 @@ def test_sign_rejects_unsupported_file_type(
     assert "MP4" in response.json()["detail"]
 
 
-def test_sign_rejects_when_minutes_are_used_up(
+def test_sign_rejects_when_no_checks_are_left(
     client: TestClient, db: Session, storage: FakeStorage, auth_headers: AuthHeaders
 ) -> None:
-    db.add(UsageCounter(user_id=USER_A, period=current_period(), minutes_used=Decimal("60")))
+    total = get_plans().billing.free.reviews_lifetime
+    db.add(
+        FreeAllowance(email_hash=email_hash(f"{USER_A.hex[:8]}@example.com"), reviews_used=total)
+    )
     db.commit()
 
     response = client.post("/api/v1/uploads/sign", json=_sign_body(), headers=auth_headers(USER_A))
 
-    assert response.status_code == 403
-    assert "Минуты обработки" in response.json()["detail"]
+    assert response.status_code == 402
+    assert "Оплати доступ" in response.json()["detail"]
     assert storage.signed_paths == []
 
 

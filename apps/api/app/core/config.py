@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     telegram_admin_chat_id: int | None = None
     # Секрет вебхука: Telegram присылает его в заголовке X-Telegram-Bot-Api-Secret-Token.
     telegram_webhook_secret: SecretStr | None = None
+    # Соль хеша почты для счёта бесплатных проверок (free_allowances). В production
+    # обязательна и не меняется: со сменой соли счётчики начнутся заново.
+    free_allowance_salt: SecretStr | None = None
     # Распознавание речи (Groq) и оценка видео (Gemini). Названия моделей только из .env.
     groq_api_key: SecretStr | None = None
     whisper_model: str | None = None

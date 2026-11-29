@@ -400,3 +400,73 @@ describe("экраны этапа 7 загружаются и рендерятс
     expect(visible(html)).toContain("Не откалибровано: веса экспертные");
   });
 });
+
+describe("счётчик проверок в сайдбаре", () => {
+  const USER = "55555555-5555-4555-8555-555555555555";
+  const base = {
+    id: USER,
+    email: "a@example.com",
+    plan: "free",
+    onboarding_completed: true,
+    terms_accepted: true,
+    usage: { period: "2026-11-01", minutes_used: 1, minutes_limit: 60 },
+    upload_limits: {
+      review_max_file_mb: 50,
+      clipping_max_file_mb: 50,
+      allowed_content_types: ["video/mp4"],
+    },
+    limits_disabled: false,
+  };
+  const checks = {
+    free_total: 3,
+    free_left: 2,
+    paid_active: false,
+    paid_left: 0,
+    paid_limit: 0,
+    paid_ends_at: null,
+    available: 2,
+    free_max_video_sec: 90,
+    paid_max_video_sec: 180,
+  };
+
+  it("бесплатно: проверки вместо минут", async () => {
+    const { UsageMeter } = await import("@/components/shell/usage-meter");
+    const html = render(<UsageMeter userId={USER} collapsed={false} />, (client) =>
+      client.setQueryData(["me", USER], { ...base, checks }),
+    );
+    expect(html).toContain("Бесплатные проверки");
+    expect(html).toContain("2 из 3");
+    expect(html).toContain("Ролики до 90 с");
+    expect(html).not.toContain("мин");
+  });
+
+  it("оплачено: срок доступа и остаток периода", async () => {
+    const { UsageMeter } = await import("@/components/shell/usage-meter");
+    const paid = {
+      ...checks,
+      free_left: 0,
+      paid_active: true,
+      paid_left: 29,
+      paid_limit: 30,
+      paid_ends_at: "2026-12-29T10:00:00Z",
+    };
+    const html = render(<UsageMeter userId={USER} collapsed={false} />, (client) =>
+      client.setQueryData(["me", USER], { ...base, plan: "pro", checks: paid }),
+    );
+    expect(html).toContain("Доступ до");
+    expect(html).toContain("29 / 30");
+    expect(html).toContain("Ролики до 180 с");
+  });
+
+  it("проверки закончились", async () => {
+    const { UsageMeter } = await import("@/components/shell/usage-meter");
+    const html = render(<UsageMeter userId={USER} collapsed={false} />, (client) =>
+      client.setQueryData(["me", USER], {
+        ...base,
+        checks: { ...checks, free_left: 0, available: 0 },
+      }),
+    );
+    expect(html).toContain("Проверки закончились");
+    expect(html).toContain("/billing");
+  });
+});

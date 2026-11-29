@@ -1,13 +1,16 @@
+import datetime as dt
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.core.config import limits_disabled
-from app.core.plans import PLAN_NAMES, PlanName, get_plans
+from app.core.plans import PLAN_NAMES, PlanName, PlansConfig, get_plans
 from app.core.security import CurrentUser
 from app.db.session import DbSession
 from app.routers.uploads import CoverStorageDep, StorageDep
 from app.schemas.me import (
+    ChecksOut,
     ConsentRequest,
     DeleteDataRequest,
     DeleteDataResponse,
@@ -18,6 +21,7 @@ from app.schemas.me import (
     UploadLimitsOut,
     UsageOut,
 )
+from app.services import entitlements
 from app.services import interest as interest_service
 from app.services import jobs as jobs_service
 from app.services import onboarding as onboarding_service
@@ -35,11 +39,29 @@ def _plan_name(value: str) -> PlanName:
     return "free"
 
 
+def _checks(
+    db: DbSession, user_id: uuid.UUID, email: str | None, plans: PlansConfig, now: dt.datetime
+) -> ChecksOut:
+    ent = entitlements.entitlement(db, user_id, email, plans, now)
+    return ChecksOut(
+        free_total=ent.free_total,
+        free_left=ent.free_left,
+        paid_active=ent.paid_active,
+        paid_left=ent.paid_left,
+        paid_limit=ent.paid_limit,
+        paid_ends_at=ent.paid_ends_at,
+        available=ent.available,
+        free_max_video_sec=plans.billing.free.max_video_sec,
+        paid_max_video_sec=plans.billing.paid_max_video_sec,
+    )
+
+
 @router.get("/me")
 def read_me(user: CurrentUser, db: DbSession) -> MeResponse:
     """Профиль текущего пользователя, тариф и расход минут за месяц."""
     profile = get_or_create_profile(db, user.id, user.email)
-    plan = _plan_name(profile.plan)
+    now = jobs_service.utc_now()
+    plan = _plan_name(entitlements.effective_plan(db, user.id, profile.plan, now))
     period = current_period()
     plans = get_plans()
     return MeResponse(
@@ -53,6 +75,7 @@ def read_me(user: CurrentUser, db: DbSession) -> MeResponse:
             minutes_used=float(get_minutes_used(db, user.id, period)),
             minutes_limit=plans.limits_for(plan).minutes_per_month,
         ),
+        checks=_checks(db, user.id, profile.email or user.email, plans, now),
         upload_limits=UploadLimitsOut(
             review_max_file_mb=plans.upload.max_file_mb("review"),
             clipping_max_file_mb=plans.upload.max_file_mb("clipping"),

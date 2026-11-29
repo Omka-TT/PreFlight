@@ -9,7 +9,8 @@ from pydantic import BaseModel
 from app.schemas.review import ReviewReport
 
 # Известная причина ошибки: у неё свой заголовок и кнопка «Повторить».
-JobFailReason = Literal["overloaded"]
+# paywall — нет проверок или ролик длиннее разрешённого тарифом (кнопка «Оплатить»).
+JobFailReason = Literal["overloaded", "paywall"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 # Шаги для экрана обработки. Порядок совпадает с ходом работы воркера.
 JobStep = Literal[
@@ -36,12 +37,11 @@ class JobOut(BaseModel):
 
 
 class RecheckEstimate(BaseModel):
-    """Что будет при «Проверить ещё раз»: бесплатно (кеш) или сколько минут спишется."""
+    """Что будет при «Проверить ещё раз»: бесплатно (кеш) или спишется одна проверка."""
 
     free: bool
-    minutes: float
-    minutes_left: float
-    minutes_limit: int
+    # Сколько проверок можно начать сейчас (бесплатные и оплаченные, за вычетом идущих).
+    checks_left: int
 
 
 class ProjectStatusOut(BaseModel):

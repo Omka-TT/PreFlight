@@ -9,6 +9,7 @@ import {
   Film,
   LoaderCircle,
   PlayCircle,
+  Sparkles,
   RotateCw,
   SearchX,
   VideoOff,
@@ -35,7 +36,6 @@ import { formatMessage, getMessages } from "@/lib/i18n";
 import { PROJECTS_QUERY_KEY } from "@/lib/projects-query";
 import {
   ApiQueryError,
-  formatMinutes,
   isJobActive,
   JOB_STEPS,
   PROJECT_STATUS_QUERY_KEY,
@@ -196,7 +196,7 @@ function ProjectBody({
   );
 }
 
-/** Запуск проверки: повтор бесплатный (кеш) — сразу, спишутся минуты — через подтверждение. */
+/** Запуск проверки: повтор бесплатный (кеш) — сразу, спишется проверка — через подтверждение. */
 function useReviewStart(projectId: string, status: ProjectStatus) {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
@@ -208,7 +208,8 @@ function useReviewStart(projectId: string, status: ProjectStatus) {
       }
       const result = await startReview(token, projectId);
       if (!result.ok) {
-        throw new Error(result.message);
+        // 402 — проверок нет: под сообщением кнопка «Оплатить».
+        throw new ApiQueryError(result.message, result.status);
       }
       return result.data;
     },
@@ -231,18 +232,12 @@ function useReviewStart(projectId: string, status: ProjectStatus) {
       <ConfirmDialog
         title={text.start.confirmTitle}
         description={
-          recheck.minutes > recheck.minutes_left
-            ? formatMessage(text.start.confirmNotEnough, {
-                minutes: formatMinutes(recheck.minutes),
-                left: formatMinutes(recheck.minutes_left),
-              })
-            : formatMessage(text.start.confirmText, {
-                minutes: formatMinutes(recheck.minutes),
-                left: formatMinutes(recheck.minutes_left),
-              })
+          recheck.checks_left <= 0
+            ? text.start.confirmNotEnough
+            : formatMessage(text.start.confirmText, { left: recheck.checks_left - 1 })
         }
         confirmLabel={text.start.confirmButton}
-        confirmDisabled={recheck.minutes > recheck.minutes_left}
+        confirmDisabled={recheck.checks_left <= 0}
         onCancel={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false);
@@ -282,9 +277,10 @@ function RecheckButton({ projectId, status }: { projectId: string; status: Proje
         {start.pending ? text.start.starting : text.start.againShort}
       </Button>
       {start.error ? (
-        <p role="alert" className="text-danger order-last w-full text-xs">
-          {start.error.message}
-        </p>
+        <div role="alert" className="order-last w-full">
+          <p className="text-danger text-xs">{start.error.message}</p>
+          {start.error instanceof ApiQueryError && start.error.status === 402 ? <PayLink /> : null}
+        </div>
       ) : null}
       {start.dialog}
     </>
@@ -337,9 +333,10 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
       </div>
       {start.dialog}
       {start.error ? (
-        <p role="alert" className="text-danger mt-3 text-sm">
-          {start.error.message}
-        </p>
+        <div role="alert" className="mt-3">
+          <p className="text-danger text-sm">{start.error.message}</p>
+          {start.error instanceof ApiQueryError && start.error.status === 402 ? <PayLink /> : null}
+        </div>
       ) : null}
     </section>
   );
@@ -437,6 +434,19 @@ export function etaText(seconds: number): string {
   return formatMessage(text.processing.etaMinutes, { minutes: Math.round(seconds / 60) });
 }
 
+/** Кнопка на страницу «Тариф» под сообщением о том, что проверки закончились. */
+function PayLink() {
+  return (
+    <Link
+      href="/billing"
+      className="shine cta hover:shadow-glow focus-visible:ring-ring rounded-control mt-3 inline-flex h-9 items-center gap-1.5 px-4 text-sm font-semibold transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none"
+    >
+      <Sparkles className="h-4 w-4" aria-hidden="true" />
+      {text.start.payButton}
+    </Link>
+  );
+}
+
 function FailedPanel({ job }: { job: Job }) {
   return (
     <section
@@ -446,9 +456,14 @@ function FailedPanel({ job }: { job: Job }) {
       <CircleAlert className="text-danger mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
       <div>
         <h2 className="font-semibold">
-          {job.reason === "overloaded" ? text.failed.overloaded : text.failed.title}
+          {job.reason === "overloaded"
+            ? text.failed.overloaded
+            : job.reason === "paywall"
+              ? text.start.paywallTitle
+              : text.failed.title}
         </h2>
         <p className="mt-1 text-sm">{job.error}</p>
+        {job.reason === "paywall" ? <PayLink /> : null}
         {job.retryable ? null : (
           <p className="text-muted-foreground mt-1 text-sm">
             {text.failed.notRetryable}{" "}

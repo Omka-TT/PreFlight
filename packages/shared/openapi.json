@@ -374,6 +374,68 @@
         "title": "ChatRequest",
         "type": "object"
       },
+      "ChecksOut": {
+        "description": "Счётчик проверок для сайдбара.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "free_left": {
+            "title": "Free Left",
+            "type": "integer"
+          },
+          "free_max_video_sec": {
+            "title": "Free Max Video Sec",
+            "type": "integer"
+          },
+          "free_total": {
+            "title": "Free Total",
+            "type": "integer"
+          },
+          "paid_active": {
+            "title": "Paid Active",
+            "type": "boolean"
+          },
+          "paid_ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Ends At"
+          },
+          "paid_left": {
+            "title": "Paid Left",
+            "type": "integer"
+          },
+          "paid_limit": {
+            "title": "Paid Limit",
+            "type": "integer"
+          },
+          "paid_max_video_sec": {
+            "title": "Paid Max Video Sec",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "free_total",
+          "free_left",
+          "paid_active",
+          "paid_left",
+          "paid_limit",
+          "paid_ends_at",
+          "available",
+          "free_max_video_sec",
+          "paid_max_video_sec"
+        ],
+        "title": "ChecksOut",
+        "type": "object"
+      },
       "CoachUsage": {
         "properties": {
           "conversation_limit": {
@@ -1046,7 +1108,10 @@
           "reason": {
             "anyOf": [
               {
-                "const": "overloaded",
+                "enum": [
+                  "overloaded",
+                  "paywall"
+                ],
                 "type": "string"
               },
               {
@@ -1156,6 +1221,9 @@
       },
       "MeResponse": {
         "properties": {
+          "checks": {
+            "$ref": "#/components/schemas/ChecksOut"
+          },
           "email": {
             "anyOf": [
               {
@@ -1208,6 +1276,7 @@
           "plan",
           "onboarding_completed",
           "usage",
+          "checks",
           "upload_limits"
         ],
         "title": "MeResponse",
@@ -2099,30 +2168,20 @@
         "type": "object"
       },
       "RecheckEstimate": {
-        "description": "Что будет при «Проверить ещё раз»: бесплатно (кеш) или сколько минут спишется.",
+        "description": "Что будет при «Проверить ещё раз»: бесплатно (кеш) или спишется одна проверка.",
         "properties": {
+          "checks_left": {
+            "title": "Checks Left",
+            "type": "integer"
+          },
           "free": {
             "title": "Free",
             "type": "boolean"
-          },
-          "minutes": {
-            "title": "Minutes",
-            "type": "number"
-          },
-          "minutes_left": {
-            "title": "Minutes Left",
-            "type": "number"
-          },
-          "minutes_limit": {
-            "title": "Minutes Limit",
-            "type": "integer"
           }
         },
         "required": [
           "free",
-          "minutes",
-          "minutes_left",
-          "minutes_limit"
+          "checks_left"
         ],
         "title": "RecheckEstimate",
         "type": "object"
