@@ -9,6 +9,8 @@ description = "PreFlight: бэкенд (FastAPI)"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    # Отчёты об ошибках API и воркера (Sentry); ветка 2.x, 3.0 вышла 23.11.2026 — позже.
+    "sentry-sdk[fastapi]>=2.75,<3",
     "uvicorn[standard]>=0.30",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",

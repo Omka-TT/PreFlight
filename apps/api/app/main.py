@@ -16,6 +16,7 @@ from app import __version__
 from app.core.config import get_settings
 from app.core.errors import ServiceError
 from app.core.logging import configure_logging
+from app.core.observability import init_sentry
 from app.db.session import dispose_engines
 from app.routers import agent, health, me, payments, projects, public, reviews, uploads, versions
 from app.services.storage import StorageError
@@ -82,6 +83,11 @@ def create_app() -> FastAPI:
     # При LIMITS_DISABLED вне APP_ENV=development здесь ConfigurationError: API не стартует.
     settings = get_settings()
     configure_logging(settings.log_level)
+    # До создания приложения: Sentry подключается к FastAPI сам, если пакет и DSN есть.
+    if init_sentry(settings, "api"):
+        logger.info(
+            "Sentry включён", extra={"environment": settings.sentry_environment or settings.app_env}
+        )
     if settings.limits_disabled:
         logger.warning("Лимиты выключены (LIMITS_DISABLED, только для разработки)")
 

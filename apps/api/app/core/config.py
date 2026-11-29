@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     # Соль хеша почты для счёта бесплатных проверок (free_allowances). В production
     # обязательна и не меняется: со сменой соли счётчики начнутся заново.
     free_allowance_salt: SecretStr | None = None
+    # Отчёты об ошибках (Sentry): без DSN выключено. Окружение по умолчанию — APP_ENV.
+    sentry_dsn: SecretStr | None = None
+    sentry_environment: str | None = None
+    sentry_release: str | None = None
+    # Доля запросов с замером скорости (0 — только ошибки; на бесплатном тарифе бережём квоту).
+    sentry_traces_sample_rate: float = Field(default=0.0, ge=0.0, le=1.0)
     # Распознавание речи (Groq) и оценка видео (Gemini). Названия моделей только из .env.
     groq_api_key: SecretStr | None = None
     whisper_model: str | None = None

@@ -177,6 +177,10 @@ def build_worker() -> Worker:
     from app.services.storage import get_cover_storage, get_storage
 
     settings = get_settings()  # проверяет и переключатель LIMITS_DISABLED
+    from app.core.observability import init_sentry
+
+    if init_sentry(settings, "worker"):
+        logger.info("Sentry включён")
     config_dir = settings.config_dir
     if settings.limits_disabled:
         logger.warning("Лимиты выключены (LIMITS_DISABLED, только для разработки)")
