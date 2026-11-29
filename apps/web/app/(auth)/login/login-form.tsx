@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
+import { Turnstile, turnstileSiteKey } from "@/components/auth/turnstile";
 import { GoogleIcon } from "@/components/google-icon";
 import { TermsText } from "@/components/terms-text";
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,8 @@ function describeAuthError(code: string | undefined): string {
       return errors.rateLimited;
     case "weak_password":
       return errors.passwordTooShort;
+    case "captcha_failed":
+      return errors.captchaFailed;
     default:
       return errors.generic;
   }
@@ -76,6 +79,10 @@ export function LoginForm({
   );
   const [notice, setNotice] = useState<string | null>(null);
   const [googlePending, setGooglePending] = useState(false);
+  // Проверка «не робот» (Turnstile): без ключа сайта выключена.
+  const [siteKey] = useState(turnstileSiteKey);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaRound, setCaptchaRound] = useState(0);
   const schema = mode === "signUp" ? signUpSchema : mode === "reset" ? resetSchema : signInSchema;
   const {
     register,
@@ -93,11 +100,22 @@ export function LoginForm({
   async function onSubmit(values: FormValues) {
     setFormError(null);
     setNotice(null);
+    if (siteKey && !captchaToken) {
+      setFormError(text.errors.captchaRequired);
+      return;
+    }
+    // Токен одноразовый: после попытки (успешной или нет) виджет выдаёт новый.
+    const token = captchaToken ?? undefined;
+    if (siteKey) {
+      setCaptchaToken(null);
+      setCaptchaRound((value) => value + 1);
+    }
     try {
       const supabase = createClient();
       if (mode === "reset") {
         const { error } = await supabase.auth.resetPasswordForEmail(values.email.trim(), {
           redirectTo: callbackUrl("/auth/reset"),
+          captchaToken: token,
         });
         if (error) {
           setFormError(describeAuthError(error.code));
@@ -111,6 +129,7 @@ export function LoginForm({
         const { error } = await supabase.auth.signInWithPassword({
           email: values.email.trim(),
           password: values.password,
+          options: { captchaToken: token },
         });
         if (error) {
           setFormError(describeAuthError(error.code));
@@ -122,6 +141,7 @@ export function LoginForm({
           password: values.password,
           options: {
             emailRedirectTo: callbackUrl(),
+            captchaToken: token,
             // Согласие отмечено до создания аккаунта; в профиль оно попадёт ниже или на
             // первом шаге онбординга (если подтверждение почты включено и сессии ещё нет).
             data: { terms_accepted: true },
@@ -274,6 +294,10 @@ export function LoginForm({
               </p>
             ) : null}
           </div>
+        ) : null}
+
+        {siteKey ? (
+          <Turnstile siteKey={siteKey} onToken={setCaptchaToken} round={captchaRound} />
         ) : null}
 
         {formError ? (

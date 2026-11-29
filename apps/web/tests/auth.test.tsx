@@ -71,3 +71,23 @@ describe("экраны входа", () => {
     expect(html.match(/aria-label="Показать пароль"/g)).toHaveLength(2);
   });
 });
+
+describe("капча Turnstile", () => {
+  it("без ключа сайта виджета нет, форма работает как раньше", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "");
+    const { LoginForm } = await import("@/app/(auth)/login/login-form");
+    const html = render(<LoginForm callbackFailed={false} />);
+    expect(html).not.toContain('data-testid="turnstile"');
+    vi.unstubAllEnvs();
+  });
+
+  it("с ключом виджет стоит в форме входа и регистрации", async () => {
+    vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+    const { LoginForm } = await import("@/app/(auth)/login/login-form");
+    expect(render(<LoginForm callbackFailed={false} />)).toContain('data-testid="turnstile"');
+    expect(render(<LoginForm callbackFailed={false} initialMode="signUp" />)).toContain(
+      'data-testid="turnstile"',
+    );
+    vi.unstubAllEnvs();
+  });
+});

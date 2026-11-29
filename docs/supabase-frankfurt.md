@@ -31,8 +31,15 @@
    владельца 27.11.2026). Вход через Google остаётся подтверждённым.
 5. Rate Limits: письма в час — по возможностям провайдера (со своим SMTP лимит настраивается).
 6. Emails → Templates: тексты писем подтверждения и сброса пароля на русском.
-7. Капча (Attack Protection → Turnstile или hCaptcha) — **только вместе с виджетом на
-   странице входа**: без токена капчи от фронтенда регистрация перестанет работать.
+7. Капча Cloudflare Turnstile (виджет на входе, регистрации и запросе сброса пароля уже есть):
+   1. dash.cloudflare.com → Turnstile → Add widget: домен сайта (и `localhost` для разработки),
+      режим Managed. Получить Site Key и Secret Key.
+   2. Site Key — в `.env` на сервере (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`), пересобрать web
+      (`scripts/deploy.sh`) и убедиться, что окошко проверки видно на `/login`.
+   3. **Только после этого** Authentication → Attack Protection → Enable Captcha protection →
+      Turnstile, вставить Secret Key. В обратном порядке вход и регистрация перестанут работать.
+      Вход через Google капчу не требует. Если локальная разработка тоже ходит в этот проект,
+      тот же Site Key нужен в `apps/web/.env.local`, иначе вход локально перестанет работать.
 
 ## 3. Хранилище
 
