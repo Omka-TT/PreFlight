@@ -163,3 +163,17 @@ class PublicReportOut(BaseModel):
     report: PublicReviewReport
     # Маркеры CSV по ссылке — только если у автора оплаченный доступ.
     markers_available: bool = False
+
+
+class PublicPlansOut(BaseModel):
+    """Предложение для лендинга (значения — config/plans.yaml, раздел billing)."""
+
+    price: int
+    currency: str
+    days: int
+    paid_reviews: int
+    paid_max_video_sec: int
+    paid_coach_per_day: int
+    free_reviews: int
+    free_max_video_sec: int
+    free_coach_per_day: int

@@ -44,6 +44,7 @@ export type ResultList = Schemas["ResultListOut"];
 export type Platform = ResultIn["platform"];
 export type Accuracy = Schemas["AccuracyOut"];
 export type Upsell = Schemas["UpsellOut"];
+export type PublicPlans = Schemas["PublicPlansOut"];
 export type UpsellAction = Schemas["UpsellActionRequest"]["action"];
 export type Share = Schemas["ShareOut"];
 export type CreatedShare = Schemas["CreatedShareOut"];

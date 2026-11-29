@@ -1,6 +1,34 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 
-/** Лендинг появится на этапе 12. Пока корень ведёт в приложение (proxy.ts отправит гостя на вход). */
-export default function RootPage() {
-  redirect("/home");
+import { Landing } from "@/components/landing/landing";
+import { getApiBaseUrl } from "@/lib/api-client";
+import type { PublicPlans } from "@/lib/api-types";
+import { getMessages } from "@/lib/i18n";
+
+const text = getMessages().landing;
+
+export const metadata: Metadata = {
+  title: text.metaTitle,
+  description: text.metaDescription,
+};
+
+// Цены и лимиты — из config/plans.yaml через API; страница обновляется раз в 5 минут.
+export const revalidate = 300;
+
+async function loadPlans(): Promise<PublicPlans | null> {
+  try {
+    const response = await fetch(`${getApiBaseUrl()}/api/v1/public/plans`, {
+      next: { revalidate },
+      signal: AbortSignal.timeout(3000),
+    });
+    return response.ok ? ((await response.json()) as PublicPlans) : null;
+  } catch {
+    // API не ответил — лендинг всё равно открывается, без чисел в тарифах.
+    return null;
+  }
+}
+
+/** Главная для гостей: лендинг. Вошедших proxy.ts сразу ведёт в /home. */
+export default async function RootPage() {
+  return <Landing plans={await loadPlans()} />;
 }

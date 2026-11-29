@@ -644,6 +644,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public Plans
+         * @description Цена и лимиты для лендинга — из config/plans.yaml, без входа и без базы.
+         */
+        get: operations["public_plans_api_v1_public_plans_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/reports/{token}": {
         parameters: {
             query?: never;
@@ -1469,6 +1489,30 @@ export interface components {
             source_delete_after: string | null;
             /** Version Number */
             version_number?: number | null;
+        };
+        /**
+         * PublicPlansOut
+         * @description Предложение для лендинга (значения — config/plans.yaml, раздел billing).
+         */
+        PublicPlansOut: {
+            /** Currency */
+            currency: string;
+            /** Days */
+            days: number;
+            /** Free Coach Per Day */
+            free_coach_per_day: number;
+            /** Free Max Video Sec */
+            free_max_video_sec: number;
+            /** Free Reviews */
+            free_reviews: number;
+            /** Paid Coach Per Day */
+            paid_coach_per_day: number;
+            /** Paid Max Video Sec */
+            paid_max_video_sec: number;
+            /** Paid Reviews */
+            paid_reviews: number;
+            /** Price */
+            price: number;
         };
         /** PublicReportOut */
         PublicReportOut: {
@@ -3038,6 +3082,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    public_plans_api_v1_public_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPlansOut"];
                 };
             };
         };

@@ -3,12 +3,20 @@ import Link from "next/link";
 import { getMessages } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
-/** Логотип PreFlight: нажатие ведёт на главную (/home). */
-export function Logo({ withName = true, className }: { withName?: boolean; className?: string }) {
+/** Логотип PreFlight: нажатие ведёт на главную (/home; на лендинге — наверх, «/»). */
+export function Logo({
+  withName = true,
+  className,
+  href = "/home",
+}: {
+  withName?: boolean;
+  className?: string;
+  href?: string;
+}) {
   const name = getMessages().app.name;
   return (
     <Link
-      href="/home"
+      href={href}
       aria-label={name}
       className={cn(
         "group/logo focus-visible:ring-ring inline-flex items-center gap-2.5 rounded-lg focus-visible:ring-2 focus-visible:outline-none",

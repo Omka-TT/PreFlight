@@ -1963,6 +1963,60 @@
         "title": "ProjectStatusOut",
         "type": "object"
       },
+      "PublicPlansOut": {
+        "description": "Предложение для лендинга (значения — config/plans.yaml, раздел billing).",
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "free_coach_per_day": {
+            "title": "Free Coach Per Day",
+            "type": "integer"
+          },
+          "free_max_video_sec": {
+            "title": "Free Max Video Sec",
+            "type": "integer"
+          },
+          "free_reviews": {
+            "title": "Free Reviews",
+            "type": "integer"
+          },
+          "paid_coach_per_day": {
+            "title": "Paid Coach Per Day",
+            "type": "integer"
+          },
+          "paid_max_video_sec": {
+            "title": "Paid Max Video Sec",
+            "type": "integer"
+          },
+          "paid_reviews": {
+            "title": "Paid Reviews",
+            "type": "integer"
+          },
+          "price": {
+            "title": "Price",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "price",
+          "currency",
+          "days",
+          "paid_reviews",
+          "paid_max_video_sec",
+          "paid_coach_per_day",
+          "free_reviews",
+          "free_max_video_sec",
+          "free_coach_per_day"
+        ],
+        "title": "PublicPlansOut",
+        "type": "object"
+      },
       "PublicReportOut": {
         "properties": {
           "checked_at": {
@@ -4878,6 +4932,28 @@
         "summary": "Create Version",
         "tags": [
           "reviews"
+        ]
+      }
+    },
+    "/api/v1/public/plans": {
+      "get": {
+        "description": "Цена и лимиты для лендинга — из config/plans.yaml, без входа и без базы.",
+        "operationId": "public_plans_api_v1_public_plans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPlansOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Public Plans",
+        "tags": [
+          "public"
         ]
       }
     },

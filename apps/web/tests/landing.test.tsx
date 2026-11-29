@@ -1,0 +1,66 @@
+/**
+ * Лендинг для гостей: блоки, числа тарифов из API (config/plans.yaml) и запасной вид без них.
+ */
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import type { PublicPlans } from "@/lib/api-types";
+import { countRu, durationRu } from "@/lib/plural";
+
+const plans: PublicPlans = {
+  price: 1000,
+  currency: "KGS",
+  days: 30,
+  paid_reviews: 30,
+  paid_max_video_sec: 180,
+  paid_coach_per_day: 50,
+  free_reviews: 3,
+  free_max_video_sec: 90,
+  free_coach_per_day: 10,
+};
+
+const units = {
+  seconds: ["секунды", "секунд", "секунд"],
+  minutes: ["минуты", "минут", "минут"],
+};
+
+describe("склонение", () => {
+  it("числа и длина ролика", () => {
+    expect(countRu(1, ["проверка", "проверки", "проверок"])).toBe("1 проверка");
+    expect(countRu(3, ["проверка", "проверки", "проверок"])).toBe("3 проверки");
+    expect(countRu(11, ["проверка", "проверки", "проверок"])).toBe("11 проверок");
+    expect(countRu(21, ["сообщение", "сообщения", "сообщений"])).toBe("21 сообщение");
+    expect(durationRu(90, units)).toBe("90 секунд");
+    expect(durationRu(180, units)).toBe("3 минут");
+    expect(durationRu(60, units)).toBe("1 минуты");
+  });
+});
+
+describe("лендинг", () => {
+  it("все блоки, честные формулировки и тарифы из API", async () => {
+    const { Landing } = await import("@/components/landing/landing");
+    const html = renderToStaticMarkup(<Landing plans={plans} />);
+    for (const id of ['id="how"', 'id="features"', 'id="pricing"']) {
+      expect(html).toContain(id);
+    }
+    expect(html).toContain("Reels");
+    expect(html).toContain("Пример отчёта");
+    expect(html).toContain("Диагностика на основе анализа видео. Не гарантирует результат");
+    expect(html).toContain("3 проверки бесплатно");
+    expect(html).toContain("1000 сом");
+    expect(html).toContain("Ролики до 3 минут");
+    expect(html).toContain("Тренер — 50 сообщений в день");
+    expect(html).toContain("/login?mode=signup");
+    expect(html).toContain("/legal/privacy");
+    // Без обещаний прогноза.
+    expect(html.toLowerCase()).not.toContain("вирал");
+    expect(html).not.toContain("учится");
+  });
+
+  it("без ответа API — без чисел, но страница открывается", async () => {
+    const { Landing } = await import("@/components/landing/landing");
+    const html = renderToStaticMarkup(<Landing plans={null} />);
+    expect(html).toContain("Бесплатный старт · без привязки карты");
+    expect(html).not.toContain("1000");
+  });
+});

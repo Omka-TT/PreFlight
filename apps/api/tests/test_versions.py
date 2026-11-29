@@ -596,3 +596,13 @@ def test_upsell_hint_is_shown_once_only_to_owner_and_not_to_paid_users(
     db.commit()
     grant_pro(db, USER_A)
     assert _get(client, auth_headers, "/me/upsell").json()["upsell"] is None
+
+
+def test_public_plans_come_from_config_without_login(client: TestClient) -> None:
+    from app.core.plans import get_plans
+
+    billing = get_plans().billing
+    body = client.get("/api/v1/public/plans").json()
+    assert body["price"] == billing.offer.price and body["currency"] == billing.offer.currency
+    assert body["free_reviews"] == billing.free.reviews_lifetime
+    assert body["paid_max_video_sec"] == billing.paid_max_video_sec

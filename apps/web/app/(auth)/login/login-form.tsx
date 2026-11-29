@@ -61,9 +61,16 @@ function callbackUrl(next?: string): string {
   return url.toString();
 }
 
-export function LoginForm({ callbackFailed }: { callbackFailed: boolean }) {
+/** initialMode — «Попробовать бесплатно» с лендинга открывает сразу регистрацию (?mode=signup). */
+export function LoginForm({
+  callbackFailed,
+  initialMode = "signIn",
+}: {
+  callbackFailed: boolean;
+  initialMode?: "signIn" | "signUp";
+}) {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>("signIn");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [formError, setFormError] = useState<string | null>(
     callbackFailed ? text.errors.callbackFailed : null,
   );
