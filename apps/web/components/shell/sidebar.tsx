@@ -22,7 +22,7 @@ export function Sidebar({ userId }: { userId: string }) {
   return (
     <aside
       className={cn(
-        "bg-sidebar sticky top-0 hidden h-screen shrink-0 flex-col p-3 transition-[width] duration-200 md:flex",
+        "bg-sidebar sticky top-0 hidden h-screen shrink-0 flex-col p-3 transition-[width] duration-250 ease-out md:flex",
         collapsed ? "w-[72px]" : "w-60",
       )}
     >

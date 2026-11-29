@@ -5,11 +5,12 @@ import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { PasswordInput } from "@/components/ui/password-input";
+import { PasswordStrengthHint } from "@/components/ui/password-strength";
 import { getMessages } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
 
@@ -33,11 +34,14 @@ export function ResetForm() {
   const {
     register,
     handleSubmit,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { password: "", repeat: "" },
   });
+
+  const password = useWatch({ control, name: "password" });
 
   async function onSubmit(values: Values) {
     setFormError(null);
@@ -58,7 +62,7 @@ export function ResetForm() {
   }
 
   return (
-    <section className="surface w-full max-w-sm p-8">
+    <section className="surface animate-rise-in w-full max-w-sm p-8">
       <h1 className="text-2xl font-semibold tracking-tight">{text.newPasswordTitle}</h1>
       <form onSubmit={handleSubmit(onSubmit)} noValidate className="mt-6 flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
@@ -77,6 +81,7 @@ export function ResetForm() {
               {errors.password.message}
             </p>
           ) : null}
+          <PasswordStrengthHint password={password} />
         </div>
         <div className="flex flex-col gap-1.5">
           <label htmlFor="repeat" className="text-sm font-medium">

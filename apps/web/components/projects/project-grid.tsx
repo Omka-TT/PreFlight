@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { listProjects } from "@/lib/api-client";
 import { getMessages } from "@/lib/i18n";
+import { staggerStyle } from "@/lib/motion";
 import { projectsQueryOptions } from "@/lib/projects-query";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 
@@ -72,9 +73,13 @@ export function ProjectGrid({ query, limit, emptyTitle, emptyDescription }: Proj
 
   return (
     <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">
-      {projects.data.items.map((project) => (
+      {projects.data.items.map((project, index) => (
         // min-w-0: длинное название не растягивает колонку за край экрана.
-        <li key={project.id} className="min-w-0">
+        <li
+          key={project.id}
+          className="animate-rise-in stagger min-w-0"
+          style={staggerStyle(index)}
+        >
           <ProjectCard project={project} />
         </li>
       ))}

@@ -103,12 +103,17 @@
   --radius-card: 12px;
   --radius-control: 12px;
 
-  /* Появление: страница — только прозрачность (сдвиг всей страницы ломал бы закреплённые
-     окна тренера и диалогов), блоки и окна — прозрачность и лёгкий сдвиг. Без fill-mode: с
-     ним блок навсегда остаётся отдельным слоем, и диалоги уходят под верхнюю панель. */
+  /* Движение тихое: только прозрачность и transform, 150-300 мс, без бесконечных циклов
+     (кроме индикатора загрузки). Исключения по решению владельца 26.11.2026 — заполнение
+     круга балла и полос критериев, 650 мс. Страница появляется только прозрачностью (сдвиг
+     всей страницы ломал бы закреплённые окна тренера и диалогов). Без fill-mode: с ним блок
+     навсегда остаётся отдельным слоем, и диалоги уходят под верхнюю панель; поочерёдное
+     появление задаёт fill-mode отдельно (утилита stagger). tests/motion.test.ts. */
   --animate-fade-in: fade-in 200ms ease-out;
-  --animate-rise-in: rise-in 220ms ease-out;
-  --animate-ring-fill: ring-fill 250ms ease-out;
+  --animate-rise-in: rise-in 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --animate-scale-in: scale-in 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --animate-ring-fill: ring-fill 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --animate-bar-fill: bar-fill 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
 
   @keyframes fade-in {
     from {
@@ -126,9 +131,39 @@
   @keyframes rise-in {
     from {
       opacity: 0;
-      transform: translateY(6px);
+      transform: translateY(8px);
     }
   }
+
+  /* Меню и подсказки: из точки, к которой привязаны. */
+  @keyframes scale-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  /* Полоса балла растёт от левого края (transform, а не ширина: без перерасчёта вёрстки). */
+  @keyframes bar-fill {
+    from {
+      transform: scaleX(0);
+    }
+  }
+}
+
+/* Поочерёдное появление в списке: шаг 40 мс, не больше 8 элементов с задержкой (--i — номер
+   элемента). backwards — до старта элемент невидим; после конца анимации fill не действует. */
+@utility stagger {
+  animation-delay: calc(min(var(--i, 0), 7) * 40ms);
+  animation-fill-mode: backwards;
+}
+
+/* Смена темы — мягкое перетекание снимков страницы (View Transitions API, только прозрачность),
+   без мигания. Браузер без поддержки меняет тему сразу. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: ease-out;
 }
 
 /* Блок на белом фоне: мягкая тень вместо рамки. */
@@ -164,5 +199,11 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

@@ -87,7 +87,7 @@ export function OnboardingFlow() {
   }
 
   return (
-    <section className="surface w-full max-w-md p-8">
+    <section className="surface animate-rise-in w-full max-w-md p-8">
       <p className="text-muted-foreground text-xs font-medium">
         {formatMessage(text.step, { step: step + 1, total: STEPS })}
       </p>
@@ -104,7 +104,7 @@ export function OnboardingFlow() {
       </div>
 
       {step === 0 ? (
-        <Step title={text.platformTitle} hint={text.platformHint} multiple>
+        <Step key={text.platformTitle} title={text.platformTitle} hint={text.platformHint} multiple>
           {PLATFORMS.map((item) => (
             <Choice
               key={item}
@@ -122,7 +122,7 @@ export function OnboardingFlow() {
           ))}
         </Step>
       ) : step === 1 ? (
-        <Step title={text.nicheTitle}>
+        <Step key={text.nicheTitle} title={text.nicheTitle}>
           {NICHES.map((item) => (
             <Choice
               key={item}
@@ -133,7 +133,7 @@ export function OnboardingFlow() {
           ))}
         </Step>
       ) : (
-        <Step title={text.goalTitle}>
+        <Step key={text.goalTitle} title={text.goalTitle}>
           {GOALS.map((item) => (
             <Choice
               key={item}
@@ -195,7 +195,7 @@ function Step({
   children: React.ReactNode;
 }) {
   return (
-    <fieldset className="mt-6">
+    <fieldset className="animate-rise-in mt-6">
       <legend className="text-lg font-semibold">{title}</legend>
       {hint ? <p className="text-muted-foreground mt-1 text-sm">{hint}</p> : null}
       <div role={multiple ? "group" : "radiogroup"} className="mt-4 flex flex-wrap gap-2">
@@ -223,7 +223,7 @@ function Choice({
       aria-checked={selected}
       onClick={onClick}
       className={cn(
-        "focus-visible:ring-ring inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none",
+        "focus-visible:ring-ring inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] focus-visible:ring-2 focus-visible:outline-none",
         selected
           ? "bg-primary text-primary-foreground"
           : "bg-muted text-foreground hover:bg-primary-soft",

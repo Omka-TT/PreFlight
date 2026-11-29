@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 
 import { GoogleIcon } from "@/components/google-icon";
@@ -12,6 +12,7 @@ import { TermsText } from "@/components/terms-text";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { PasswordStrengthHint } from "@/components/ui/password-strength";
 import { acceptConsent } from "@/lib/api-client";
 import { getMessages } from "@/lib/i18n";
 import { createClient } from "@/lib/supabase/client";
@@ -73,11 +74,14 @@ export function LoginForm({ callbackFailed }: { callbackFailed: boolean }) {
     register,
     handleSubmit,
     clearErrors,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema as unknown as z.ZodType<FormValues, FormValues>),
     defaultValues: { email: "", password: "", terms: false },
   });
+
+  const password = useWatch({ control, name: "password" });
 
   async function onSubmit(values: FormValues) {
     setFormError(null);
@@ -160,7 +164,7 @@ export function LoginForm({ callbackFailed }: { callbackFailed: boolean }) {
   const submit = mode === "signIn" ? text.signIn : mode === "signUp" ? text.signUp : text.resetSend;
 
   return (
-    <section className="surface w-full max-w-sm p-8">
+    <section className="surface animate-rise-in w-full max-w-sm p-8">
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       <p className="text-muted-foreground mt-2 text-sm">
         {mode === "reset" ? text.resetSubtitle : text.subtitle}
@@ -241,6 +245,7 @@ export function LoginForm({ callbackFailed }: { callbackFailed: boolean }) {
                 {errors.password.message}
               </p>
             ) : null}
+            {mode === "signUp" ? <PasswordStrengthHint password={password} /> : null}
           </div>
         )}
 

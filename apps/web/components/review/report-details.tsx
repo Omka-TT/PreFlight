@@ -48,7 +48,10 @@ export function ReportDetails({ data }: { data: ReportResponse }) {
                   aria-hidden="true"
                 >
                   <div
-                    className={cn("h-full rounded-full", scoreTone(item.score))}
+                    className={cn(
+                      "animate-bar-fill h-full origin-left rounded-full",
+                      scoreTone(item.score),
+                    )}
                     style={{ width: `${item.score}%` }}
                   />
                 </div>

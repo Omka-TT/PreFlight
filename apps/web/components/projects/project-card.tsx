@@ -38,7 +38,7 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
   const date = dateFormatter.format(new Date(project.checked_at ?? project.created_at));
 
   return (
-    <article className="surface group relative aspect-[3/4] overflow-hidden transition-shadow duration-200 hover:shadow-raised">
+    <article className="surface group hover:shadow-raised relative aspect-[3/4] overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 active:translate-y-0 active:duration-100">
       {withImage ? (
         // Подписанная ссылка Supabase на час: next/image с оптимизацией здесь не нужен.
         // eslint-disable-next-line @next/next/no-img-element
@@ -175,7 +175,7 @@ function CardMenu({ projectId, title }: { projectId: string; title: string }) {
       {open ? (
         <div
           role="menu"
-          className="bg-card shadow-overlay rounded-control animate-rise-in absolute top-full right-0 mt-1 min-w-40 p-1"
+          className="bg-card shadow-overlay rounded-control animate-scale-in absolute top-full right-0 origin-top-right mt-1 min-w-40 p-1"
         >
           <button
             type="button"

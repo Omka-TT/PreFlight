@@ -41,7 +41,10 @@ export function CriteriaList({
                   className="bg-muted h-1.5 w-16 shrink-0 overflow-hidden rounded-full sm:w-auto sm:flex-1"
                 >
                   <span
-                    className={cn("block h-full rounded-full", scoreTone(item.score))}
+                    className={cn(
+                      "animate-bar-fill block h-full origin-left rounded-full",
+                      scoreTone(item.score),
+                    )}
                     style={{ width: `${item.score}%` }}
                   />
                 </span>

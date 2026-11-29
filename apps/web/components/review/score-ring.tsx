@@ -1,5 +1,11 @@
+"use client";
+
+import { useState } from "react";
+
 import type { ReviewReport } from "@/lib/api-types";
 import { getMessages } from "@/lib/i18n";
+import { firstShowOfReport } from "@/lib/motion";
+import { useCountUp } from "@/lib/use-count-up";
 import { cn } from "@/lib/utils";
 
 const text = getMessages().review.report;
@@ -15,8 +21,23 @@ export const VERDICT_TEXT: Record<ReviewReport["verdict"], string> = {
   low: "text-danger",
 };
 
-/** Балл в круге. Цвет — по вердикту, чтобы круг и слова рядом не спорили. */
-export function ScoreRing({ score, verdict }: { score: number; verdict: ReviewReport["verdict"] }) {
+/**
+ * Балл в круге. Цвет — по вердикту, чтобы круг и слова рядом не спорили. Круг заполняется
+ * каждый раз (650 мс), число считается от нуля только при первом показе отчёта.
+ */
+export function ScoreRing({
+  score,
+  verdict,
+  reportId,
+}: {
+  score: number;
+  verdict: ReviewReport["verdict"];
+  reportId?: string;
+}) {
+  const [first] = useState(
+    () => reportId !== undefined && typeof window !== "undefined" && firstShowOfReport(reportId),
+  );
+  const shown = useCountUp(score, first);
   return (
     <div className="relative h-30 w-30 shrink-0">
       <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="h-full w-full -rotate-90" aria-hidden="true">
@@ -42,7 +63,9 @@ export function ScoreRing({ score, verdict }: { score: number; verdict: ReviewRe
       </svg>
       <p className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="sr-only">{text.scoreLabel}: </span>
-        <span className="text-4xl leading-none font-semibold tracking-tight">{score}</span>
+        <span className="text-4xl leading-none font-semibold tracking-tight tabular-nums">
+          {shown}
+        </span>
         <span className="text-muted-foreground mt-1 text-xs"> {text.outOf}</span>
       </p>
     </div>

@@ -261,7 +261,7 @@ export function Uploader() {
   }
 
   return (
-    <section className="surface p-5 md:p-8">
+    <section className="surface animate-rise-in p-5 md:p-8">
       <h1 className="text-2xl font-semibold tracking-tight">{messages.home.title}</h1>
 
       <div

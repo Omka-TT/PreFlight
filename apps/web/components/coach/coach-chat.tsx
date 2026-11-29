@@ -502,7 +502,7 @@ function MessageBubble({
   const meta = readMeta(message.meta);
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
+      <div className="animate-rise-in flex justify-end">
         <p className="bg-primary text-primary-foreground rounded-card max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap">
           <span className="sr-only">{text.you}: </span>
           {message.content}
@@ -512,7 +512,7 @@ function MessageBubble({
   }
   const cards = meta.actions.filter(isActionCard);
   return (
-    <div className="max-w-[92%] space-y-2">
+    <div className="animate-rise-in max-w-[92%] space-y-2">
       <div className="bg-muted rounded-card px-3 py-2 text-sm whitespace-pre-wrap">
         <span className="sr-only">{text.coach}: </span>
         <RichText
@@ -544,13 +544,13 @@ function LiveBubble({ live }: { live: LiveAnswer }) {
   return (
     <>
       {live.userText ? (
-        <div className="flex justify-end">
+        <div className="animate-rise-in flex justify-end">
           <p className="bg-primary text-primary-foreground rounded-card max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap opacity-80">
             {live.userText}
           </p>
         </div>
       ) : null}
-      <div className="max-w-[92%] space-y-2">
+      <div className="animate-fade-in max-w-[92%] space-y-2">
         {live.text ? (
           <div className="bg-muted rounded-card px-3 py-2 text-sm whitespace-pre-wrap">
             {live.text}

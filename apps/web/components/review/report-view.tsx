@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ReportResponse, Version } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
-import { scrollBehavior } from "@/lib/motion";
+import { scrollBehavior, staggerStyle } from "@/lib/motion";
 import { isMainWeakness } from "@/lib/report";
 import { reportQueryOptions } from "@/lib/review-query";
 import { cn } from "@/lib/utils";
@@ -128,10 +128,15 @@ function ReportContent({
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-6">
-        <ScoreCard data={data} />
+        <div className="animate-rise-in stagger" style={staggerStyle(0)}>
+          <ScoreCard data={data} />
+        </div>
 
         {/* На телефоне действия ниже отчёта: сначала балл и советы. */}
-        <div className="space-y-4 max-md:order-last">
+        <div
+          className="animate-rise-in stagger space-y-4 max-md:order-last"
+          style={staggerStyle(1)}
+        >
           <ReportActions
             projectId={projectId}
             videoId={data.video_id}
@@ -154,8 +159,9 @@ function ReportContent({
 
         {/* Видео удалено — без пустой правой колонки. */}
         <div
+          style={staggerStyle(2)}
           className={cn(
-            "grid items-start gap-6",
+            "animate-rise-in stagger grid items-start gap-6",
             data.source_available && "lg:grid-cols-[minmax(0,1fr)_280px] lg:grid-rows-[auto_1fr]",
           )}
         >
@@ -176,7 +182,9 @@ function ReportContent({
           <CriteriaList criteria={report.criteria} onSeek={onSeek} />
         </div>
 
-        <ReportDetails data={data} />
+        <div className="animate-rise-in stagger" style={staggerStyle(3)}>
+          <ReportDetails data={data} />
+        </div>
       </div>
 
       <ResultsPanel projectId={projectId} videoId={data.video_id} />
@@ -227,7 +235,7 @@ function ScoreCard({ data }: { data: ReportResponse }) {
   return (
     <section className="surface grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-4 p-5 sm:gap-y-1 md:p-6">
       <div className="sm:row-span-2">
-        <ScoreRing score={report.score} verdict={report.verdict} />
+        <ScoreRing score={report.score} verdict={report.verdict} reportId={data.id} />
       </div>
       <div className="sm:self-end">
         <p className={cn("text-xl font-semibold", VERDICT_TEXT[report.verdict])}>

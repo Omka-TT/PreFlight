@@ -60,7 +60,7 @@ export function ComingSoon({ feature, title, icon: Icon, description, points }: 
           {messages.nav.soon}
         </span>
       </div>
-      <section className="surface mt-6 max-w-2xl p-6 md:p-8">
+      <section className="surface animate-rise-in mt-6 max-w-2xl p-6 md:p-8">
         <div className="bg-primary-soft text-primary flex h-12 w-12 items-center justify-center rounded-full">
           <Icon className="h-6 w-6" aria-hidden="true" />
         </div>
