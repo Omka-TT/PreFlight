@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.db.models import AccessPeriod, Payment, Profile, UsageEvent
 from app.main import app
+from app.routers import payments as payments_router
 from app.services import billing as billing_service
 from app.services import jobs as jobs_service
 from app.services.telegram import TelegramError, get_telegram
@@ -33,11 +34,24 @@ class FakeTelegram:
         self.fail = False
 
     def send_payment(
-        self, chat_id: int, text: str, buttons: list[tuple[str, str]], photo: bytes | None
+        self,
+        chat_id: int,
+        text: str,
+        buttons: list[tuple[str, str]],
+        photo: bytes | None,
+        photo_name: str | None = None,
     ) -> int:
         if self.fail:
             raise TelegramError("Telegram недоступен")
-        self.sent.append({"chat_id": chat_id, "text": text, "buttons": buttons, "photo": photo})
+        self.sent.append(
+            {
+                "chat_id": chat_id,
+                "text": text,
+                "buttons": buttons,
+                "photo": photo,
+                "name": photo_name,
+            }
+        )
         return 1000 + len(self.sent)
 
     def close_payment(self, chat_id: int, message_id: int, text: str, *, has_photo: bool) -> None:
@@ -58,11 +72,11 @@ def telegram(
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", SECRET)
     get_settings.cache_clear()
     fake = FakeTelegram()
-    app.dependency_overrides[get_telegram] = lambda: fake
+    app.dependency_overrides[payments_router._telegram] = lambda: fake
     app.dependency_overrides[jobs_service.get_clock] = lambda: lambda: NOW
     fake.receipts = receipts  # type: ignore[attr-defined]
     yield fake
-    for dep in (get_telegram, jobs_service.get_clock):
+    for dep in (payments_router._telegram, jobs_service.get_clock):
         app.dependency_overrides.pop(dep, None)
 
 
@@ -270,3 +284,50 @@ def test_callback_data_parsing() -> None:
     assert billing_service.parse_callback(f"reject_{payment_id}") == ("reject", payment_id)
     for bad in ("approve_x", "delete_" + str(payment_id), ""):
         assert billing_service.parse_callback(bad) is None
+
+
+def test_receipt_can_be_uploaded_again_after_failed_submit(
+    client: TestClient, auth_headers: AuthHeaders, receipts: FakeStorage, telegram: FakeTelegram
+) -> None:
+    """Регрессия 29.11.2026: чек загрузился, Telegram не ответил, а повторное «Я оплатил»
+    получало «Хранилище не ответило»: Storage не перезаписывает файл по подписанной ссылке."""
+    headers = auth_headers(USER_A)
+    payment = _open(client, headers)
+    path = f"{USER_A}/{payment['id']}.png"
+    url = f"/api/v1/payments/{payment['id']}/receipt"
+    body = {"content_type": "image/png", "size_bytes": 1000}
+    assert client.post(url, headers=headers, json=body).status_code == 200
+    receipts.contents[path] = b"first"
+    receipts.put(path, 5, "image/png")
+    telegram.fail = True
+    submit = f"/api/v1/payments/{payment['id']}/submit"
+    assert client.post(submit, headers=headers).status_code == 503
+
+    telegram.fail = False
+    assert client.post(url, headers=headers, json=body).status_code == 200
+    receipts.contents[path] = b"second"
+    receipts.put(path, 6, "image/png")
+    ok = client.post(submit, headers=headers)
+
+    assert ok.status_code == 200
+    assert telegram.sent[-1]["photo"] == b"second"
+    assert telegram.sent[-1]["name"] == f"{payment['id']}.png"
+
+
+def test_submit_without_bot_token_is_clear_503(
+    client: TestClient, auth_headers: AuthHeaders, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """API запущен до того, как в .env появился токен бота: понятный 503, а не 500."""
+    monkeypatch.setenv("TELEGRAM_ADMIN_CHAT_ID", str(ADMIN))
+    get_settings.cache_clear()
+    get_telegram.cache_clear()
+    monkeypatch.setattr(
+        "app.services.telegram.get_settings",
+        lambda: get_settings().model_copy(update={"telegram_bot_token": None}),
+    )
+    headers = auth_headers(USER_A)
+    payment = _open(client, headers)
+    response = client.post(f"/api/v1/payments/{payment['id']}/submit", headers=headers)
+    get_telegram.cache_clear()
+    assert response.status_code == 503
+    assert "Оплата временно недоступна" in response.json()["detail"]

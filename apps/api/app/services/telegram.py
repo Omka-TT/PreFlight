@@ -22,7 +22,12 @@ class TelegramError(Exception):
 
 class Telegram(Protocol):
     def send_payment(
-        self, chat_id: int, text: str, buttons: list[tuple[str, str]], photo: bytes | None
+        self,
+        chat_id: int,
+        text: str,
+        buttons: list[tuple[str, str]],
+        photo: bytes | None,
+        photo_name: str | None = None,
     ) -> int:
         """Сообщение с кнопками (и фото чека, если есть); возвращает message_id."""
         ...
@@ -62,7 +67,12 @@ class TelegramBot:
         return body.get("result")
 
     def send_payment(
-        self, chat_id: int, text: str, buttons: list[tuple[str, str]], photo: bytes | None
+        self,
+        chat_id: int,
+        text: str,
+        buttons: list[tuple[str, str]],
+        photo: bytes | None,
+        photo_name: str | None = None,
     ) -> int:
         markup = {"inline_keyboard": [[{"text": t, "callback_data": d} for t, d in buttons]]}
         data: dict[str, Any] = {"chat_id": str(chat_id), "reply_markup": json.dumps(markup)}
@@ -70,7 +80,7 @@ class TelegramBot:
             result = self._call(
                 "sendPhoto",
                 data={**data, "caption": text},
-                files={"photo": ("receipt", photo)},
+                files={"photo": (photo_name or "receipt.jpg", photo)},
             )
         else:
             result = self._call("sendMessage", data={**data, "text": text})

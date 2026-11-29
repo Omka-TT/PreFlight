@@ -53,6 +53,9 @@ class FakeStorage:
         self.objects[path] = StoredObject(size_bytes=size_bytes, content_type=content_type)
 
     def create_signed_upload_url(self, path: str) -> str:
+        # Как Supabase: по подписанной ссылке существующий файл не перезаписывается (400).
+        if path in self.objects:
+            raise StorageError("Хранилище ответило кодом 400")
         self.signed_paths.append(path)
         return f"https://storage.test/object/upload/sign/videos/{path}?token=test-token"
 

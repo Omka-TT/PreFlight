@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 
-from app.core.config import get_settings
+from app.core.config import ConfigurationError, get_settings
 from app.core.plans import get_plans
 from app.core.security import CurrentUser
 from app.db.models import Payment
@@ -29,9 +29,18 @@ router = APIRouter(tags=["billing"])
 
 ClockDep = Annotated[jobs_service.Clock, Depends(jobs_service.get_clock)]
 ReceiptStorageDep = Annotated[ReceiptStorage, Depends(get_receipt_storage)]
-TelegramDep = Annotated[Telegram, Depends(get_telegram)]
-
 NOT_CONFIGURED = "Оплата временно недоступна. Напиши в поддержку"
+
+
+def _telegram() -> Telegram:
+    """Бот не настроен (нет токена в .env работающего API) — понятный 503, а не 500."""
+    try:
+        return get_telegram()
+    except ConfigurationError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, NOT_CONFIGURED) from exc
+
+
+TelegramDep = Annotated[Telegram, Depends(_telegram)]
 
 
 def _payment_out(payment: Payment) -> PaymentOut:

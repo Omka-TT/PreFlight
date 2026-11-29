@@ -168,9 +168,14 @@ def receipt_upload_url(
         raise BillingError(f"Чек больше {receipt.max_mb} МБ", 413)
     path = receipt_path_for(user_id, payment.id, content_type)
     db.commit()
+    # Повторная попытка (например, Telegram не ответил в прошлый раз): старый чек этого
+    # платежа удаляется. Storage не перезаписывает файл по подписанной ссылке и отвечает 400.
+    previous = [receipt_path_for(user_id, payment.id, kind) for kind in receipt.content_types]
     try:
+        storage.delete_objects(previous)
         return storage.create_signed_upload_url(path)
     except StorageError as exc:
+        logger.warning("Ссылка на загрузку чека не выдана", extra={"payment_id": str(payment.id)})
         raise BillingError("Хранилище не ответило. Попробуй ещё раз", 503) from exc
 
 
@@ -235,12 +240,13 @@ def submit(
     photo = (
         _read_receipt(storage, path, plans.billing.receipt.max_bytes) if path is not None else None
     )
+    photo_name = path.rsplit("/", 1)[-1] if path is not None else None
     buttons = [
         ("✅ Подтвердить", f"{APPROVE}_{payment.id}"),
         ("❌ Отклонить", f"{REJECT}_{payment.id}"),
     ]
     try:
-        message_id = telegram.send_payment(admin_chat_id, text, buttons, photo)
+        message_id = telegram.send_payment(admin_chat_id, text, buttons, photo, photo_name)
     except TelegramError as exc:
         logger.warning("Уведомление о платеже не отправлено", extra={"payment_id": str(payment.id)})
         raise BillingError(
