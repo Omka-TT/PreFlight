@@ -69,3 +69,19 @@ class OnboardingRequest(BaseModel):
     platforms: list[Platform] = Field(min_length=1, max_length=3)
     niche: Niche
     goal: Goal
+
+
+class DeleteDataRequest(BaseModel):
+    """«Удалить все мои данные». Подтверждение словом защищает от случайного запроса."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm: Literal["delete"]
+    # Вместе с данными удалить и сам аккаунт (вход, профиль).
+    delete_account: bool = False
+
+
+class DeleteDataResponse(BaseModel):
+    projects: int
+    files: int
+    account_deleted: bool

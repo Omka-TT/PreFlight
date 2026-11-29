@@ -5,6 +5,7 @@ type Schemas = components["schemas"];
 
 export type Me = Schemas["MeResponse"];
 export type OnboardingRequest = Schemas["OnboardingRequest"];
+export type DeleteDataResponse = Schemas["DeleteDataResponse"];
 export type PlanName = Me["plan"];
 export type UploadLimits = Me["upload_limits"];
 export type Project = Schemas["ProjectOut"];

@@ -1,16 +1,31 @@
-import { Settings } from "lucide-react";
+import Link from "next/link";
 
-import { SectionPage } from "@/components/section-page";
+import { DeleteData } from "@/components/settings/delete-data";
 import { getMessages } from "@/lib/i18n";
 
+/** Настройки: документы и управление данными. */
 export default function SettingsPage() {
-  const section = getMessages().sections.settings;
+  const messages = getMessages();
+  const text = messages.settings;
   return (
-    <SectionPage
-      title={section.title}
-      icon={Settings}
-      emptyTitle={section.emptyTitle}
-      emptyDescription={section.emptyDescription}
-    />
+    <div className="mx-auto w-full max-w-5xl space-y-6">
+      <h1 className="text-2xl font-semibold tracking-tight">{messages.sections.settings.title}</h1>
+      <section className="surface animate-rise-in p-5 md:p-6">
+        <h2 className="text-lg font-semibold">{text.documents}</h2>
+        <ul className="mt-2 space-y-1 text-sm">
+          <li>
+            <Link href="/legal/terms" className="text-primary underline-offset-2 hover:underline">
+              {text.terms}
+            </Link>
+          </li>
+          <li>
+            <Link href="/legal/privacy" className="text-primary underline-offset-2 hover:underline">
+              {text.privacy}
+            </Link>
+          </li>
+        </ul>
+      </section>
+      <DeleteData />
+    </div>
   );
 }

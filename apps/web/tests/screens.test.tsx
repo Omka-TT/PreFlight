@@ -357,7 +357,7 @@ describe("экраны этапа 7 загружаются и рендерятс
       />,
     );
     expect(plain).not.toContain("<img");
-    expect(plain).toContain("Загружен, ждёт проверки");
+    expect(plain).toContain("Ждёт проверки");
     expect(plain).toContain("Открыть проект");
   });
 

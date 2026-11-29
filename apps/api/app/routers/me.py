@@ -1,13 +1,16 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.core.config import limits_disabled
 from app.core.plans import PLAN_NAMES, PlanName, get_plans
 from app.core.security import CurrentUser
 from app.db.session import DbSession
+from app.routers.uploads import CoverStorageDep, StorageDep
 from app.schemas.me import (
     ConsentRequest,
+    DeleteDataRequest,
+    DeleteDataResponse,
     InterestRequest,
     InterestResponse,
     MeResponse,
@@ -18,6 +21,7 @@ from app.schemas.me import (
 from app.services import interest as interest_service
 from app.services import jobs as jobs_service
 from app.services import onboarding as onboarding_service
+from app.services.account import AuthAdmin, DataDeletionFailed, delete_all_data, get_auth_admin
 from app.services.profiles import current_period, get_minutes_used, get_or_create_profile
 
 router = APIRouter(tags=["me"])
@@ -89,3 +93,39 @@ def add_interest(request: InterestRequest, user: CurrentUser, db: DbSession) -> 
     """«Хочу, сообщите»: повторное нажатие ничего не добавляет."""
     interest_service.add_interest(db, user.id, request.feature)
     return InterestResponse(features=interest_service.list_interest(db, user.id))
+
+
+AuthAdminDep = Annotated[AuthAdmin, Depends(get_auth_admin)]
+
+DELETE_FAILED_DETAIL = (
+    "Не удалось удалить данные: хранилище не ответило. Попробуй ещё раз через минуту"
+)
+ACCOUNT_FAILED_DETAIL = (
+    "Данные удалены, но аккаунт удалить не удалось. Попробуй ещё раз через минуту"
+)
+
+
+@router.post("/me/delete-data")
+def delete_my_data(
+    request: DeleteDataRequest,
+    user: CurrentUser,
+    db: DbSession,
+    storage: StorageDep,
+    covers: CoverStorageDep,
+    auth_admin: AuthAdminDep,
+) -> DeleteDataResponse:
+    """Удаляет все данные пользователя, по желанию — и аккаунт. Повтор безопасен."""
+    try:
+        summary = delete_all_data(db, storage, covers, user.id)
+    except DataDeletionFailed as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, DELETE_FAILED_DETAIL) from exc
+    if request.delete_account:
+        try:
+            auth_admin.delete_user(user.id)
+        except DataDeletionFailed as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, ACCOUNT_FAILED_DETAIL) from exc
+    return DeleteDataResponse(
+        projects=summary.projects,
+        files=summary.files,
+        account_deleted=request.delete_account,
+    )

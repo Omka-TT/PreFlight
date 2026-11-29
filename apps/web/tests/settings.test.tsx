@@ -1,0 +1,48 @@
+/** Настройки (удаление данных) и черновики условий и политики. */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+import { getMessages } from "@/lib/i18n";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
+}));
+
+function render(node: ReactNode): string {
+  const client = new QueryClient();
+  return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+}
+
+describe("удаление данных", () => {
+  it("кнопка на странице настроек, ссылки на документы", async () => {
+    const { default: SettingsPage } = await import("@/app/(app)/settings/page");
+    const html = render(<SettingsPage />);
+    expect(html).toContain("Удалить все мои данные");
+    expect(html).toContain('href="/legal/terms"');
+    expect(html).toContain('href="/legal/privacy"');
+  });
+});
+
+describe("условия и политика", () => {
+  it("помечены как черновик, без обещаний результата, с подстановкой продавца", async () => {
+    const { LegalPage } = await import("@/components/legal-page");
+    const legal = getMessages().legal;
+    const terms = render(<LegalPage document={legal.terms} />);
+    expect(terms).toContain("Черновик");
+    expect(terms).toContain("не гарантируют просмотры");
+    expect(terms).not.toContain("{seller}");
+    const privacy = render(<LegalPage document={legal.privacy} />);
+    // Обязательства из CLAUDE.md: обработчики, обложки, оплаты без привязки, удаление.
+    for (const fragment of [
+      "Groq",
+      "Gemini",
+      "кадр-обложка",
+      "без привязки к аккаунту",
+      "Удалить все мои данные",
+    ]) {
+      expect(privacy).toContain(fragment);
+    }
+  });
+});

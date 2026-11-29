@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 
 import { cn } from "@/lib/utils";
 
-type ButtonVariant = "primary" | "secondary" | "ghost";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 type ButtonSize = "sm" | "md" | "icon";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
@@ -11,6 +11,8 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   secondary:
     "bg-card text-foreground shadow-card hover:-translate-y-px hover:text-primary hover:shadow-raised",
   ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",
+  // Необратимое действие: мягкая красная подложка (читается в обеих темах).
+  danger: "bg-danger/10 text-danger hover:bg-danger/15 hover:-translate-y-px",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

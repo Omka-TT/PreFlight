@@ -793,6 +793,50 @@
         "title": "CriterionReport",
         "type": "object"
       },
+      "DeleteDataRequest": {
+        "additionalProperties": false,
+        "description": "«Удалить все мои данные». Подтверждение словом защищает от случайного запроса.",
+        "properties": {
+          "confirm": {
+            "const": "delete",
+            "title": "Confirm",
+            "type": "string"
+          },
+          "delete_account": {
+            "default": false,
+            "title": "Delete Account",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "title": "DeleteDataRequest",
+        "type": "object"
+      },
+      "DeleteDataResponse": {
+        "properties": {
+          "account_deleted": {
+            "title": "Account Deleted",
+            "type": "boolean"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "projects": {
+            "title": "Projects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projects",
+          "files",
+          "account_deleted"
+        ],
+        "title": "DeleteDataResponse",
+        "type": "object"
+      },
       "GreetingRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3010,6 +3054,53 @@
           }
         ],
         "summary": "Accept Consent",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/delete-data": {
+      "post": {
+        "description": "Удаляет все данные пользователя, по желанию — и аккаунт. Повтор безопасен.",
+        "operationId": "delete_my_data_api_v1_me_delete_data_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteDataRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteDataResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete My Data",
         "tags": [
           "me"
         ]

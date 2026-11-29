@@ -4,6 +4,7 @@ import type {
   ActionResult,
   Compare,
   CreatedShare,
+  DeleteDataResponse,
   Feature,
   Interest,
   PublicReport,
@@ -355,4 +356,17 @@ export function completeOnboarding(
   body: OnboardingRequest,
 ): Promise<ApiResult<void>> {
   return apiRequest<void>("/me/onboarding", { token, method: "POST", body });
+}
+
+/** «Удалить все мои данные» (по желанию — и аккаунт). Повтор безопасен. */
+export function deleteMyData(
+  token: string,
+  deleteAccount: boolean,
+): Promise<ApiResult<DeleteDataResponse>> {
+  return apiRequest<DeleteDataResponse>("/me/delete-data", {
+    token,
+    method: "POST",
+    body: { confirm: "delete", delete_account: deleteAccount },
+    timeoutMs: 60_000,
+  });
 }
