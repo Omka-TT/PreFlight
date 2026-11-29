@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 
+import { StaggerItem, StaggerList } from "@/components/motion";
 import { TimedText, type Seek } from "@/components/review/time-button";
 import { SourceIcon, SourceLegend } from "@/components/ui/source-icon";
 import type { CriterionReport } from "@/lib/api-types";
@@ -28,9 +29,9 @@ export function CriteriaList({
   return (
     <section className="surface surface-glow p-5 md:p-6">
       <h2 className="text-lg font-semibold">{text.criteria}</h2>
-      <ul className="mt-2 space-y-1">
+      <StaggerList className="mt-2 space-y-1">
         {criteria.map((item) => (
-          <li key={item.key} className="flex items-start gap-1">
+          <StaggerItem key={item.key} className="flex items-start gap-1">
             <details className="group min-w-0 flex-1">
               <summary className="rounded-control focus-visible:ring-ring hover:bg-muted -ml-2 flex min-h-11 cursor-pointer list-none items-center gap-3 px-2 transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset">
                 <span className="min-w-0 flex-1 text-sm font-medium sm:w-40 sm:flex-none">
@@ -69,9 +70,9 @@ export function CriteriaList({
               </div>
             </details>
             <SourceIcon source={item.source} className="mt-2.5 w-10 justify-end" />
-          </li>
+          </StaggerItem>
         ))}
-      </ul>
+      </StaggerList>
       <div className="mt-3">
         <SourceLegend kinds={kinds} />
       </div>

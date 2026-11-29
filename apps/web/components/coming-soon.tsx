@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, LoaderCircle, type LucideIcon } from "lucide-react";
 
+import { StaggerItem, StaggerList } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { addInterest, getInterest } from "@/lib/api-client";
 import type { Feature, Interest } from "@/lib/api-types";
@@ -66,14 +67,14 @@ export function ComingSoon({ feature, title, icon: Icon, description, points }: 
         </div>
         <p className="mt-4">{description}</p>
         <h2 className="mt-5 text-sm font-semibold">{text.whatWillBe}</h2>
-        <ul className="mt-2 space-y-2">
+        <StaggerList className="mt-2 space-y-2">
           {points.map((point) => (
-            <li key={point} className="flex gap-2 text-sm">
+            <StaggerItem key={point} className="flex gap-2 text-sm">
               <Check className="text-primary mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               {point}
-            </li>
+            </StaggerItem>
           ))}
-        </ul>
+        </StaggerList>
         <div className="mt-6 flex flex-wrap items-center gap-3">
           {done ? (
             <p role="status" className="text-success flex items-center gap-2 text-sm font-medium">

@@ -7,6 +7,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { CoachChatHandle, CoachRequest } from "@/components/coach/coach-chat";
 import { CoachPanel } from "@/components/coach/coach-panel";
 import { EmptyState } from "@/components/empty-state";
+import { Reveal } from "@/components/motion";
 import { AdviceList } from "@/components/review/advice-list";
 import { CompareView } from "@/components/review/compare-view";
 import { CriteriaList } from "@/components/review/criteria-list";
@@ -158,10 +159,9 @@ function ReportContent({
         </div>
 
         {/* Видео удалено — без пустой правой колонки. */}
-        <div
-          style={staggerStyle(2)}
+        <Reveal
           className={cn(
-            "animate-rise-in stagger grid items-start gap-6",
+            "grid items-start gap-6",
             data.source_available && "lg:grid-cols-[minmax(0,1fr)_280px] lg:grid-rows-[auto_1fr]",
           )}
         >
@@ -180,14 +180,16 @@ function ReportContent({
             <Player projectId={projectId} data={data} videoRef={videoRef} onSeek={onSeek} />
           </div>
           <CriteriaList criteria={report.criteria} onSeek={onSeek} />
-        </div>
+        </Reveal>
 
-        <div className="animate-rise-in stagger" style={staggerStyle(3)}>
+        <Reveal>
           <ReportDetails data={data} />
-        </div>
+        </Reveal>
       </div>
 
-      <ResultsPanel projectId={projectId} videoId={data.video_id} />
+      <Reveal>
+        <ResultsPanel projectId={projectId} videoId={data.video_id} />
+      </Reveal>
 
       {shareOpen ? (
         <ShareDialog

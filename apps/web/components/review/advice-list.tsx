@@ -2,6 +2,7 @@
 
 import { ChevronDown, MessageCircle } from "lucide-react";
 
+import { StaggerItem, StaggerList } from "@/components/motion";
 import { TimedText, type Seek } from "@/components/review/time-button";
 import { SourceIcon, SourceLegend } from "@/components/ui/source-icon";
 import type { AdviceItem, ReviewReport } from "@/lib/api-types";
@@ -42,7 +43,9 @@ export function AdviceList({ report, highlighted, onSeek, onCoach }: AdviceListP
       {items.length === 0 ? (
         <p className="text-muted-foreground mt-2 text-sm">{text.adviceEmpty}</p>
       ) : (
-        <ol className="mt-3 space-y-2">{items.slice(0, VISIBLE_ADVICE).map(row)}</ol>
+        <StaggerList as="ol" className="mt-3 space-y-2">
+          {items.slice(0, VISIBLE_ADVICE).map(row)}
+        </StaggerList>
       )}
       {rest.length > 0 ? (
         <details className="group mt-3">
@@ -53,9 +56,9 @@ export function AdviceList({ report, highlighted, onSeek, onCoach }: AdviceListP
               aria-hidden="true"
             />
           </summary>
-          <ol className="animate-rise-in mt-2 space-y-2">
+          <StaggerList as="ol" className="mt-2 space-y-2">
             {rest.map((item, index) => row(item, VISIBLE_ADVICE + index))}
-          </ol>
+          </StaggerList>
         </details>
       ) : null}
       {kinds.length > 0 ? (
@@ -83,7 +86,7 @@ function AdviceRow({
   onCoach: (adviceId: string) => void;
 }) {
   return (
-    <li
+    <StaggerItem
       id={`advice-${item.id}`}
       className={cn(
         "rounded-control hover:bg-muted -mx-2 flex gap-3 p-2 transition-colors duration-200",
@@ -120,6 +123,6 @@ function AdviceRow({
           {text.coach}
         </button>
       </div>
-    </li>
+    </StaggerItem>
   );
 }

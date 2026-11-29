@@ -5,6 +5,7 @@ import { Check, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { StaggerGroup, StaggerGroupItem } from "@/components/motion";
 import { TermsText } from "@/components/terms-text";
 import { Button } from "@/components/ui/button";
 import { completeOnboarding, getMe } from "@/lib/api-client";
@@ -198,9 +199,9 @@ function Step({
     <fieldset className="animate-rise-in mt-6">
       <legend className="text-lg font-semibold">{title}</legend>
       {hint ? <p className="text-muted-foreground mt-1 text-sm">{hint}</p> : null}
-      <div role={multiple ? "group" : "radiogroup"} className="mt-4 flex flex-wrap gap-2">
+      <StaggerGroup role={multiple ? "group" : "radiogroup"} className="mt-4 flex flex-wrap gap-2">
         {children}
-      </div>
+      </StaggerGroup>
     </fieldset>
   );
 }
@@ -217,20 +218,22 @@ function Choice({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      role={multiple ? "checkbox" : "radio"}
-      aria-checked={selected}
-      onClick={onClick}
-      className={cn(
-        "focus-visible:ring-ring inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] focus-visible:ring-2 focus-visible:outline-none",
-        selected
-          ? "bg-primary text-primary-foreground"
-          : "bg-muted text-foreground hover:bg-primary-soft",
-      )}
-    >
-      {selected ? <Check className="h-4 w-4" aria-hidden="true" /> : null}
-      {label}
-    </button>
+    <StaggerGroupItem>
+      <button
+        type="button"
+        role={multiple ? "checkbox" : "radio"}
+        aria-checked={selected}
+        onClick={onClick}
+        className={cn(
+          "focus-visible:ring-ring inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-[transform,background-color,color] duration-150 active:scale-[0.97] focus-visible:ring-2 focus-visible:outline-none",
+          selected
+            ? "bg-primary text-primary-foreground"
+            : "bg-muted text-foreground hover:bg-primary-soft",
+        )}
+      >
+        {selected ? <Check className="h-4 w-4" aria-hidden="true" /> : null}
+        {label}
+      </button>
+    </StaggerGroupItem>
   );
 }

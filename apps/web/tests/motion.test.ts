@@ -93,3 +93,15 @@ describe("надёжность пароля", () => {
     expect(passwordStrength("Пароль-надёжный-2026").missing).toEqual([]);
   });
 });
+
+describe("framer-motion", () => {
+  it("появление 0,4-0,5 с, каскад 0,05-0,1 с, «меньше движения» уважается", async () => {
+    const { REVEAL_SECONDS, STAGGER_SECONDS } = await import("@/components/motion");
+    expect(REVEAL_SECONDS).toBeGreaterThanOrEqual(0.4);
+    expect(REVEAL_SECONDS).toBeLessThanOrEqual(0.5);
+    expect(STAGGER_SECONDS).toBeGreaterThanOrEqual(0.05);
+    expect(STAGGER_SECONDS).toBeLessThanOrEqual(0.1);
+    const providers = readFileSync(join(__dirname, "../components/providers.tsx"), "utf8");
+    expect(providers).toContain('<MotionConfig reducedMotion="user">');
+  });
+});

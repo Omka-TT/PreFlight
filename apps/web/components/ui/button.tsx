@@ -1,4 +1,6 @@
-import type { ComponentProps } from "react";
+"use client";
+
+import { motion, type HTMLMotionProps } from "framer-motion";
 
 import { cn } from "@/lib/utils";
 
@@ -21,7 +23,7 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   icon: "h-10 w-10",
 };
 
-export interface ButtonProps extends ComponentProps<"button"> {
+export interface ButtonProps extends HTMLMotionProps<"button"> {
   variant?: ButtonVariant;
   size?: ButtonSize;
 }
@@ -34,10 +36,12 @@ export function Button({
   ...props
 }: ButtonProps) {
   return (
-    <button
+    <motion.button
       type={type}
+      whileTap={{ scale: 0.97 }}
+      transition={{ type: "spring", stiffness: 600, damping: 30 }}
       className={cn(
-        "rounded-control inline-flex cursor-pointer items-center justify-center gap-2 font-medium transition-[transform,box-shadow,background-color,color] duration-200 ease-out active:translate-y-0 active:scale-[0.97]",
+        "rounded-control inline-flex cursor-pointer items-center justify-center gap-2 font-medium transition-[transform,box-shadow,background-color,color] duration-200 ease-out active:translate-y-0",
         "focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
         "disabled:pointer-events-none disabled:opacity-50",
         VARIANT_CLASSES[variant],
