@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     # Список адресов фронтенда через запятую.
     cors_origins: str = "http://localhost:3000"
+    # Адреса прокси, которым API верит в X-Forwarded-For (через запятую; «*» — любой).
+    # На сервере API доступен только Caddy внутри сети Docker, поэтому там «*».
+    # Пусто — заголовок не читается (разработка без прокси).
+    trusted_proxy_ips: str = ""
     # Каталог с YAML-конфигами (тарифы, веса оценки) относительно apps/api.
     config_dir: Path = Path("../../config")
 
@@ -106,6 +110,45 @@ class Settings(BaseSettings):
                 "Уберите переменную из .env"
             )
 
+    def check_production(self) -> None:
+        """При APP_ENV=production API и воркер не стартуют без обязательных переменных."""
+        if self.app_env != "production":
+            return
+        required: dict[str, object] = {
+            "DATABASE_URL": self.database_url,
+            "SUPABASE_URL": self.supabase_url,
+            "SUPABASE_SERVICE_ROLE_KEY": self.supabase_service_role_key,
+            "FREE_ALLOWANCE_SALT": self.free_allowance_salt,
+            "GROQ_API_KEY": self.groq_api_key,
+            "WHISPER_MODEL": self.whisper_model,
+            "GEMINI_API_KEY": self.gemini_api_key,
+            "GEMINI_MODEL": self.gemini_model,
+            "AGENT_PROVIDER": self.agent_provider,
+            "AGENT_MODEL": self.agent_model,
+            "TELEGRAM_BOT_TOKEN": self.telegram_bot_token,
+            "TELEGRAM_ADMIN_CHAT_ID": self.telegram_admin_chat_id,
+            "TELEGRAM_WEBHOOK_SECRET": self.telegram_webhook_secret,
+        }
+        if self.agent_provider == "anthropic":
+            required["ANTHROPIC_API_KEY"] = self.anthropic_api_key
+        missing = [name for name, value in required.items() if not _filled(value)]
+        problems = [f"не заданы: {', '.join(missing)}"] if missing else []
+        origins = self.cors_origin_list
+        if not origins or any(
+            not origin.startswith("https://") or "localhost" in origin for origin in origins
+        ):
+            problems.append("CORS_ORIGINS — только адреса https:// своего домена")
+        if problems:
+            raise ConfigurationError(
+                "APP_ENV=production, но "
+                + "; ".join(problems)
+                + ". Образец — .env.production.example"
+            )
+
+    @property
+    def trusted_proxy_list(self) -> list[str]:
+        return [item.strip() for item in self.trusted_proxy_ips.split(",") if item.strip()]
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
@@ -173,7 +216,16 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     settings = Settings()
     settings.check_limits_switch()
+    settings.check_production()
     return settings
+
+
+def _filled(value: object) -> bool:
+    if isinstance(value, SecretStr):
+        return bool(value.get_secret_value().strip())
+    if isinstance(value, str):
+        return bool(value.strip())
+    return value is not None
 
 
 def limits_disabled() -> bool:

@@ -17,7 +17,9 @@ export const revalidate = 300;
 
 async function loadPlans(): Promise<PublicPlans | null> {
   try {
-    const response = await fetch(`${getApiBaseUrl()}/api/v1/public/plans`, {
+    // На сервере — напрямую к API внутри сети Docker, без круга через внешний домен.
+    const base = process.env.API_INTERNAL_URL || getApiBaseUrl();
+    const response = await fetch(`${base}/api/v1/public/plans`, {
       next: { revalidate },
       signal: AbortSignal.timeout(3000),
     });

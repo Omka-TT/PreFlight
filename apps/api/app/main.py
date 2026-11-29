@@ -11,6 +11,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app import __version__
 from app.core.config import get_settings
@@ -91,12 +92,14 @@ def create_app() -> FastAPI:
     if settings.limits_disabled:
         logger.warning("Лимиты выключены (LIMITS_DISABLED, только для разработки)")
 
+    # На сервере документация API не публикуется: список маршрутов не нужен посторонним.
+    public_docs = settings.app_env != "production"
     app = FastAPI(
         title="PreFlight API",
         version=__version__,
-        docs_url="/api/docs",
+        docs_url="/api/docs" if public_docs else None,
         redoc_url=None,
-        openapi_url="/api/openapi.json",
+        openapi_url="/api/openapi.json" if public_docs else None,
         lifespan=_lifespan,
     )
     app.add_middleware(
@@ -109,6 +112,9 @@ def create_app() -> FastAPI:
         max_age=7200,
     )
     app.add_middleware(NoStoreMiddleware)
+    if settings.trusted_proxy_list:
+        # За Caddy: адрес клиента — из X-Forwarded-For (для ограничения частоты по IP).
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=settings.trusted_proxy_list)
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(me.router, prefix=API_PREFIX)
     app.include_router(projects.router, prefix=API_PREFIX)

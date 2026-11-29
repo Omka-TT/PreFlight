@@ -117,6 +117,25 @@ class TelegramBot:
             [item for item in result if isinstance(item, dict)] if isinstance(result, list) else []
         )
 
+    def set_webhook(self, url: str, secret: str) -> None:
+        """Telegram будет присылать нажатия на url с секретом в заголовке (только кнопки)."""
+        self._call(
+            "setWebhook",
+            data={
+                "url": url,
+                "secret_token": secret,
+                "allowed_updates": '["callback_query"]',
+                "drop_pending_updates": "false",
+            },
+        )
+
+    def delete_webhook(self) -> None:
+        self._call("deleteWebhook")
+
+    def webhook_info(self) -> dict[str, Any]:
+        result = self._call("getWebhookInfo")
+        return result if isinstance(result, dict) else {}
+
 
 @lru_cache
 def get_telegram() -> Telegram:

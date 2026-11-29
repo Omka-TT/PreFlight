@@ -1,5 +1,5 @@
-# Локальный запуск бэкенда в Docker. Фронтенд запускается отдельно: npm run dev:web
-# Supabase используется облачный (см. .env). Воркер добавится на этапе 3.
+# Локальный запуск API в Docker (для проверки образа). Фронтенд — npm run dev:web, воркер —
+# python -m app.worker. Сервер — docker-compose.prod.yml (docs/deploy-hetzner.md).
 services:
   api:
     build:

@@ -1,0 +1,35 @@
+# Caddy: HTTPS (Let's Encrypt) сам, один домен — сайт на «/», API на «/api/…».
+# DOMAIN — из .env (docker-compose.prod.yml). Входящий X-Forwarded-For от клиентов Caddy
+# не доверяет и заменяет настоящим адресом: API видит реальный IP для ограничения частоты.
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	handle /api/* {
+		# Файлы идут напрямую в Supabase по подписанной ссылке: телам запросов к API хватает 1 МБ.
+		request_body {
+			max_size 1MB
+		}
+		# Ответ тренера — поток NDJSON: отдаём сразу, без буфера.
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

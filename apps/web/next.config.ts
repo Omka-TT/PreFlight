@@ -1,8 +1,14 @@
+import path from "node:path";
+
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Образ Docker (apps/web/Dockerfile): сервер и только нужные пакеты, без node_modules целиком.
+  output: "standalone",
+  // Монорепозиторий: трассировка зависимостей от корня (npm workspaces).
+  outputFileTracingRoot: path.join(__dirname, "../.."),
   // Кружок «N» в углу закрывает блок минут; ошибки по-прежнему видны в окне разработки.
   devIndicators: false,
 };

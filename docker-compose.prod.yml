@@ -1,0 +1,111 @@
+# Выкладка на сервер (Hetzner): Caddy (HTTPS), фронтенд, API, воркер.
+# Запуск и обновление — scripts/deploy.sh, порядок — docs/deploy-hetzner.md.
+# Секреты — только в .env рядом с этим файлом (образец — .env.production.example).
+name: preflight
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-backend: &backend
+  image: preflight-api:latest
+  build:
+    context: ./apps/api
+  env_file: .env
+  environment:
+    APP_ENV: production
+    CONFIG_DIR: /srv/config
+    # API доступен только Caddy внутри сети Docker: заголовку X-Forwarded-For от него верим.
+    TRUSTED_PROXY_IPS: "*"
+  volumes:
+    - ./config:/srv/config:ro
+    - ./scripts:/srv/scripts:ro
+    # Суточные квоты Gemini (tmp/model_quota.json): общий файл для API, воркера и скриптов.
+    - quota:/srv/tmp
+  restart: unless-stopped
+  logging: *logging
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Задайте DOMAIN в .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+    logging: *logging
+
+  web:
+    image: preflight-web:latest
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: https://${DOMAIN}
+        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        NEXT_PUBLIC_SELLER_NAME: ${NEXT_PUBLIC_SELLER_NAME:-}
+        NEXT_PUBLIC_SUPPORT_EMAIL: ${NEXT_PUBLIC_SUPPORT_EMAIL:-}
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN:-}
+        NEXT_PUBLIC_SENTRY_ENVIRONMENT: production
+        NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE: ${NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE:-0}
+        SENTRY_ORG: ${SENTRY_ORG:-}
+        SENTRY_PROJECT: ${SENTRY_PROJECT:-}
+      secrets:
+        - sentry_auth_token
+    environment:
+      # Лендинг берёт тарифы у API внутри сети Docker.
+      API_INTERNAL_URL: http://api:8000
+    restart: unless-stopped
+    mem_limit: 1g
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/legal/terms').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+
+  api:
+    <<: *backend
+    mem_limit: 1g
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+    # Анализ ролика: ffmpeg и OpenCV в нескольких потоках.
+    mem_limit: 3g
+    # Дать текущей проверке закончиться при перезапуске (задача без отметки вернётся в очередь).
+    stop_grace_period: 60s
+
+volumes:
+  caddy_data:
+  caddy_config:
+  quota:
+
+secrets:
+  sentry_auth_token:
+    environment: SENTRY_AUTH_TOKEN

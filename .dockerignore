@@ -1,0 +1,16 @@
+# Контекст сборки образа фронтенда — корень репозитория. Секреты и тяжёлое не отправляем.
+.git
+.env
+.env.*
+**/.env.local
+**/node_modules
+**/.next
+apps/api
+tmp
+docs
+scripts
+config
+**/*.log
+**/coverage
+**/tests
+**/*.tsbuildinfo
