@@ -72,3 +72,16 @@ describe("тренер", () => {
     for (const prompt of getMessages().coach.welcome.prompts) expect(html).toContain(prompt);
   });
 });
+
+describe("плашки режима разработки", () => {
+  it("скрыты, пока не включена NEXT_PUBLIC_SHOW_DEV_BADGES", async () => {
+    const { showDevBadges } = await import("@/lib/dev-badges");
+    const before = process.env.NEXT_PUBLIC_SHOW_DEV_BADGES;
+    delete process.env.NEXT_PUBLIC_SHOW_DEV_BADGES;
+    expect(showDevBadges()).toBe(false);
+    process.env.NEXT_PUBLIC_SHOW_DEV_BADGES = "true";
+    expect(showDevBadges()).toBe(true);
+    if (before === undefined) delete process.env.NEXT_PUBLIC_SHOW_DEV_BADGES;
+    else process.env.NEXT_PUBLIC_SHOW_DEV_BADGES = before;
+  });
+});

@@ -256,12 +256,12 @@ function ScoreCard({ data }: { data: ReportResponse }) {
             })}
           </p>
         ) : null}
-        {/* Подпись обязательна рядом с каждой оценкой (CLAUDE.md, раздел честности). */}
-        <p className="text-muted-foreground mt-3 text-xs">{report.disclaimer}</p>
-        {/* Бэкенд присылает готовую фразу «Не откалибровано: …»; своей метки не добавляем. */}
-        {!report.calibrated && report.calibration_note ? (
-          <p className="text-warning mt-1 text-xs">{report.calibration_note}</p>
-        ) : null}
+        {/* Подписи обязательны рядом с каждой оценкой (CLAUDE.md, раздел честности): тихим
+            серым, но всегда на виду. Бэкенд присылает готовую фразу «Не откалибровано: …». */}
+        <p className="text-muted-foreground mt-3 text-xs">
+          {report.disclaimer}
+          {!report.calibrated && report.calibration_note ? `. ${report.calibration_note}` : ""}
+        </p>
         {data.from_cache ? (
           <p className="text-muted-foreground mt-1 text-xs">{text.fromCache}</p>
         ) : null}

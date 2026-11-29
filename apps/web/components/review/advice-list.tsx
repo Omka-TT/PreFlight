@@ -89,7 +89,8 @@ function AdviceRow({
     <StaggerItem
       id={`advice-${item.id}`}
       className={cn(
-        "rounded-control hover:bg-muted -mx-2 flex gap-3 p-2 transition-colors duration-200",
+        "rounded-control -mx-2 flex gap-3 p-2 transition-colors duration-200",
+        main ? "bg-danger/[0.04] ring-danger/25 ring-1 ring-inset" : "hover:bg-muted",
         highlighted ? "bg-primary-soft" : "",
       )}
     >

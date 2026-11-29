@@ -1,3 +1,5 @@
+import { Play } from "lucide-react";
+
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { splitTimecode } from "@/lib/report";
 import { formatTimecode } from "@/lib/review-query";
@@ -17,8 +19,9 @@ function TimeButton({ seconds, onSeek }: { seconds: number; onSeek: Seek }) {
       type="button"
       aria-label={formatMessage(text.seekTo, { time })}
       onClick={() => onSeek(seconds)}
-      className="text-primary focus-visible:ring-ring cursor-pointer rounded font-medium tabular-nums underline decoration-1 underline-offset-2 hover:decoration-2 focus-visible:ring-2 focus-visible:outline-none"
+      className="bg-primary/15 text-primary hover:bg-primary/25 focus-visible:ring-ring mx-0.5 inline-flex translate-y-px cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 align-baseline text-xs font-semibold tabular-nums transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
     >
+      <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
       {time}
     </button>
   );

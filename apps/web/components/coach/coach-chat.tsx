@@ -31,6 +31,7 @@ import { readMeta, segmentMessage } from "@/lib/coach-format";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { formatTimecode, formatViews, PROJECT_STATUS_QUERY_KEY } from "@/lib/review-query";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
+import { showDevBadges } from "@/lib/dev-badges";
 import { cn } from "@/lib/utils";
 
 const messages = getMessages();
@@ -457,7 +458,7 @@ function ChatFooter({
   return (
     <div className="text-muted-foreground space-y-1 text-xs">
       <p>{text.note}</p>
-      {usage ? (
+      {usage && !(usage.unlimited && !showDevBadges()) ? (
         <p>
           {usage.unlimited
             ? formatMessage(text.limitsOff, { used: usage.used_today })

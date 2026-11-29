@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { meQueryOptions } from "@/lib/me-query";
 import { browserMeDeps } from "@/lib/me-query.browser";
+import { showDevBadges } from "@/lib/dev-badges";
 import { cn, usagePercent } from "@/lib/utils";
 
 /**
@@ -61,7 +62,7 @@ export function UsageMeter({ userId, collapsed }: { userId: string; collapsed: b
 
   return (
     <div className="surface p-3">
-      {query.data.limits_disabled ? (
+      {query.data.limits_disabled && showDevBadges() ? (
         <p
           role="status"
           className="bg-warning/15 text-warning rounded-control mb-2 px-2 py-1 text-xs font-medium"

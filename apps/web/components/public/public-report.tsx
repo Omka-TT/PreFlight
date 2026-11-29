@@ -66,7 +66,7 @@ export function PublicReport({ token }: { token: string }) {
         </p>
         <p className="text-muted-foreground mt-3 text-xs">{body.disclaimer}</p>
         {!body.calibrated && body.calibration_note ? (
-          <p className="text-warning mt-1 text-xs">{body.calibration_note}</p>
+          <p className="text-muted-foreground mt-1 text-xs">{body.calibration_note}</p>
         ) : null}
       </section>
       {body.main_weakness ? (

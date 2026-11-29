@@ -40,14 +40,23 @@ export function ScoreRing({
   const shown = useCountUp(score, first);
   return (
     <div className="relative h-30 w-30 shrink-0">
-      <svg viewBox={`0 0 ${SIZE} ${SIZE}`} className="h-full w-full -rotate-90" aria-hidden="true">
+      {/* Свечение — одно, на всём рисунке (не на дуге): без двойного контура. Дуга растёт по
+          часовой от верхней точки. */}
+      <svg
+        viewBox={`0 0 ${SIZE} ${SIZE}`}
+        className={cn(
+          "h-full w-full -rotate-90 [filter:drop-shadow(0_0_10px_color-mix(in_srgb,currentColor_45%,transparent))]",
+          VERDICT_TEXT[verdict],
+        )}
+        aria-hidden="true"
+      >
         <circle
           cx={SIZE / 2}
           cy={SIZE / 2}
           r={RADIUS}
           fill="none"
           strokeWidth={STROKE}
-          className="stroke-muted"
+          className="stroke-[var(--ring-track)]"
         />
         <circle
           cx={SIZE / 2}
@@ -58,10 +67,7 @@ export function ScoreRing({
           strokeLinecap="round"
           strokeDasharray={LENGTH}
           strokeDashoffset={LENGTH * (1 - Math.min(Math.max(score, 0), 100) / 100)}
-          className={cn(
-            "animate-ring-fill stroke-current [filter:drop-shadow(0_0_6px_currentColor)_drop-shadow(0_0_14px_currentColor)]",
-            VERDICT_TEXT[verdict],
-          )}
+          className={cn("animate-ring-fill stroke-current", VERDICT_TEXT[verdict])}
         />
       </svg>
       <p className="absolute inset-0 flex flex-col items-center justify-center">
