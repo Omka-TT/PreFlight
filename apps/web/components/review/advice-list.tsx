@@ -37,7 +37,7 @@ export function AdviceList({ report, highlighted, onSeek, onCoach }: AdviceListP
   const kinds = (["measured", "ai", "mixed"] as const).filter((kind) => present.has(kind));
 
   return (
-    <section className="surface p-5 md:p-6">
+    <section className="surface surface-glow p-5 md:p-6">
       <h2 className="text-lg font-semibold">{text.advice}</h2>
       {items.length === 0 ? (
         <p className="text-muted-foreground mt-2 text-sm">{text.adviceEmpty}</p>

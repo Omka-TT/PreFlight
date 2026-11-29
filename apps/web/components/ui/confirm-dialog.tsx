@@ -35,7 +35,7 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="animate-fade-in bg-overlay fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="animate-fade-in bg-overlay fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onCancel}
     >
       <div

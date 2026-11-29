@@ -1,6 +1,7 @@
 /**
- * Движение тихое (решение владельца 26.11.2026): только прозрачность и transform, 150-300 мс,
- * без бесконечных циклов; заполнение круга и полос — 600-700 мс; всё отключается при
+ * Движение (решения владельца 26 и 29.11.2026): прозрачность и transform; наведение 150-300 мс,
+ * появление до 500 мс, заполнение круга и полос и блик — 600-700 мс; бесконечные — только
+ * индикаторы работы (полоса проверки, пунктир при перетаскивании); всё отключается при
  * prefers-reduced-motion.
  */
 import { readFileSync } from "node:fs";
@@ -12,7 +13,8 @@ import { staggerStyle } from "@/lib/motion";
 import { passwordStrength } from "@/lib/password";
 
 const CSS = readFileSync(join(__dirname, "../app/globals.css"), "utf8");
-const FILL = new Set(["ring-fill", "bar-fill"]);
+const LONG = new Set(["ring-fill", "bar-fill", "shine"]);
+const INDICATORS = new Set(["scan", "dash", "breathe"]);
 
 function animations(): [string, number, string][] {
   return [...CSS.matchAll(/--animate-([\w-]+):\s*([\w-]+)\s+(\d+)ms([^;]*);/g)].map((m) => [
@@ -35,11 +37,15 @@ function keyframes(name: string): string {
 }
 
 describe("анимации", () => {
-  it("длительность 150-300 мс, заполнение круга и полос — 600-700 мс, без бесконечных", () => {
+  it("появление 150-500 мс, заполнение и блик 600-700 мс, бесконечные только у индикаторов", () => {
     const list = animations();
     expect(list.length).toBeGreaterThan(3);
     for (const [name, ms, rest] of list) {
-      const [low, high] = FILL.has(name) ? [600, 700] : [150, 300];
+      if (INDICATORS.has(name)) {
+        expect(rest, name).toMatch(/infinite/);
+        continue;
+      }
+      const [low, high] = LONG.has(name) ? [600, 700] : [150, 500];
       expect(ms, name).toBeGreaterThanOrEqual(low);
       expect(ms, name).toBeLessThanOrEqual(high);
       expect(rest, name).not.toMatch(/infinite/);
@@ -49,21 +55,26 @@ describe("анимации", () => {
   it("кадры меняют только прозрачность и transform (круг балла — длину обводки)", () => {
     for (const [name] of animations()) {
       const props = [...keyframes(name).matchAll(/^\s*([a-z-]+):/gm)].map((m) => m[1]);
-      const allowed = name === "ring-fill" ? ["stroke-dashoffset"] : ["opacity", "transform"];
+      // Исключения: круг балла — длина обводки, бегущий пунктир — положение фона.
+      const allowed =
+        name === "ring-fill"
+          ? ["stroke-dashoffset"]
+          : name === "dash"
+            ? ["background-position"]
+            : ["opacity", "transform"];
       for (const prop of props) expect(allowed, `${name}: ${prop}`).toContain(prop);
     }
   });
 
-  it("«меньше движения» выключает анимации, переходы и смену темы", () => {
+  it("«меньше движения» выключает анимации и переходы", () => {
     const reduced = CSS.slice(CSS.indexOf("@media (prefers-reduced-motion: reduce)"));
     expect(reduced).toContain("animation-duration: 0.01ms !important");
     expect(reduced).toContain("animation-iteration-count: 1 !important");
     expect(reduced).toContain("transition-duration: 0.01ms !important");
-    expect(reduced).toMatch(/::view-transition-new\(\*\)[\s\S]*animation: none !important/);
   });
 
-  it("поочерёдное появление: шаг 40 мс, не больше восьми с задержкой", () => {
-    expect(CSS).toContain("animation-delay: calc(min(var(--i, 0), 7) * 40ms)");
+  it("поочерёдное появление: шаг 60 мс, не больше восьми с задержкой", () => {
+    expect(CSS).toContain("animation-delay: calc(min(var(--i, 0), 7) * 60ms)");
     expect(staggerStyle(3)).toEqual({ "--i": 3 });
     expect(staggerStyle(30)).toEqual({ "--i": 7 });
   });

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
+import { Logo } from "@/components/logo";
 import { NAV_ITEMS } from "@/components/shell/nav-items";
 import { UsageMeter } from "@/components/shell/usage-meter";
 import { Button } from "@/components/ui/button";
@@ -27,13 +28,12 @@ export function Sidebar({ userId }: { userId: string }) {
       )}
     >
       <div
-        className={cn("flex h-12 items-center", collapsed ? "justify-center" : "justify-between")}
-      >
-        {collapsed ? null : (
-          <Link href="/home" className="px-2 text-lg font-semibold tracking-tight">
-            {messages.app.name}
-          </Link>
+        className={cn(
+          "flex items-center",
+          collapsed ? "flex-col gap-2 py-1" : "h-12 justify-between",
         )}
+      >
+        <Logo withName={!collapsed} className="px-1" />
         <Button
           variant="ghost"
           size="icon"

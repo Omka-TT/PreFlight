@@ -4,6 +4,7 @@ import { isOnboarded } from "@/lib/onboarding";
 import { createClient } from "@/lib/supabase/server";
 
 import { OnboardingFlow } from "./onboarding-flow";
+import { Logo } from "@/components/logo";
 
 /** Три шага после регистрации; пройденный онбординг не показывается второй раз. */
 export default async function OnboardingPage() {
@@ -14,7 +15,8 @@ export default async function OnboardingPage() {
   if (isOnboarded(claims)) redirect("/home");
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
+    <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-4">
+      <Logo />
       <OnboardingFlow />
     </main>
   );

@@ -334,12 +334,15 @@ export function Uploader() {
         className={cn(
           "group/drop rounded-card mt-6 flex flex-col items-center justify-center border-2 border-dashed px-6 py-10 text-center transition-[border-color,background-color] duration-200",
           dragActive
-            ? "border-primary bg-primary-soft"
+            ? "dash-border bg-primary-soft border-transparent"
             : "border-border hover:border-primary/50 hover:bg-primary-soft/50",
         )}
       >
-        <div className="bg-primary-soft text-primary flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-200 ease-out group-hover/drop:-translate-y-0.5 group-hover/drop:scale-105">
-          <Upload className="h-5 w-5" aria-hidden="true" />
+        <div
+          className="bg-primary-soft text-primary flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-200 ease-out group-hover/drop:-translate-y-0.5 group-hover/drop:scale-105"
+          data-drag={dragActive || undefined}
+        >
+          <Upload className={cn("h-5 w-5", dragActive && "animate-breathe")} aria-hidden="true" />
         </div>
         <p className="mt-3 text-sm font-medium">
           {isClipping ? messages.home.dropTitleAlt : messages.home.dropTitle}

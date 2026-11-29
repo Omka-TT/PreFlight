@@ -7,9 +7,9 @@ type ButtonSize = "sm" | "md" | "icon";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-linear-to-b from-primary to-primary-hover text-primary-foreground shadow-card hover:-translate-y-px hover:shadow-glow",
+    "shine bg-linear-to-b from-primary to-primary-hover text-primary-foreground shadow-card hover:-translate-y-0.5 hover:shadow-glow",
   secondary:
-    "bg-card text-foreground shadow-card hover:-translate-y-px hover:text-primary hover:shadow-raised",
+    "bg-muted text-foreground shadow-card hover:-translate-y-0.5 hover:text-primary hover:shadow-raised",
   ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",
   // Необратимое действие: мягкая красная подложка (читается в обеих темах).
   danger: "bg-danger/10 text-danger hover:bg-danger/15 hover:-translate-y-px",
@@ -37,7 +37,7 @@ export function Button({
     <button
       type={type}
       className={cn(
-        "rounded-control inline-flex cursor-pointer items-center justify-center gap-2 font-medium transition-[transform,box-shadow,background-color,color] duration-200 ease-out active:translate-y-0 active:scale-[0.98]",
+        "rounded-control inline-flex cursor-pointer items-center justify-center gap-2 font-medium transition-[transform,box-shadow,background-color,color] duration-200 ease-out active:translate-y-0 active:scale-[0.97]",
         "focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
         "disabled:pointer-events-none disabled:opacity-50",
         VARIANT_CLASSES[variant],

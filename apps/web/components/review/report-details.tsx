@@ -22,7 +22,7 @@ export function ReportDetails({ data }: { data: ReportResponse }) {
   );
   const kinds = (["measured", "estimate", "ai"] as const).filter((kind) => present.has(kind));
   return (
-    <details className="surface group">
+    <details className="surface surface-glow group">
       <summary className="rounded-card focus-visible:ring-ring flex cursor-pointer list-none items-center justify-between gap-3 p-5 focus-visible:ring-2 focus-visible:outline-none md:px-6">
         <span>
           <span className="block text-lg font-semibold">{text.more}</span>

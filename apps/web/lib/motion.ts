@@ -11,19 +11,6 @@ export function prefersReducedMotion(): boolean {
   );
 }
 
-/**
- * Смена темы: снимок «до» мягко перетекает в «после» (View Transitions, 180 мс). Без поддержки
- * в браузере и при «меньше движения» — сразу.
- */
-export function switchTheme(apply: () => void): void {
-  const doc = typeof document === "undefined" ? null : document;
-  if (!doc || prefersReducedMotion() || typeof doc.startViewTransition !== "function") {
-    apply();
-    return;
-  }
-  doc.startViewTransition(apply);
-}
-
 /** Шаг поочерёдного появления: номер элемента для утилиты stagger (не больше 8 с задержкой). */
 export function staggerStyle(index: number): React.CSSProperties {
   return { "--i": Math.min(index, 7) } as React.CSSProperties;

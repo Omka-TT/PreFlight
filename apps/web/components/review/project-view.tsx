@@ -374,9 +374,14 @@ function ProcessingPanel({ job }: { job: Job }) {
         className="bg-muted mt-4 h-2 overflow-hidden rounded-full"
       >
         <div
-          className="bg-primary h-full rounded-full transition-[width] duration-500"
+          className="bg-primary relative h-full overflow-hidden rounded-full transition-[width] duration-500"
           style={{ width: `${Math.max(job.progress, 3)}%` }}
-        />
+        >
+          <span
+            aria-hidden="true"
+            className="animate-scan absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-[var(--shine)] to-transparent"
+          />
+        </div>
       </div>
 
       <ol className="mt-5 grid gap-2 sm:grid-cols-2">

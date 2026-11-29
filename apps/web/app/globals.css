@@ -46,6 +46,8 @@
   --elevation-overlay: 0 24px 64px rgb(15 23 42 / 0.2);
   /* Мягкое синее свечение под основной кнопкой при наведении. */
   --elevation-glow: 0 8px 20px -6px rgb(37 99 235 / 0.45);
+  --glow-ring: rgb(37 99 235 / 0.35);
+  --shine: rgb(255 255 255 / 0.35);
   /* Тонкая линия сайдбара и верхней панели вместо рамки. */
   --hairline: rgb(16 24 40 / 0.06);
 }
@@ -82,7 +84,9 @@
     0 10px 24px -12px rgb(0 0 0 / 0.5);
   --elevation-raised: 0 2px 4px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.45);
   --elevation-overlay: 0 24px 64px rgb(0 0 0 / 0.6);
-  --elevation-glow: 0 8px 22px -6px rgb(96 165 250 / 0.45);
+  --elevation-glow: 0 8px 24px -6px rgb(96 165 250 / 0.5);
+  --glow-ring: rgb(96 165 250 / 0.4);
+  --shine: rgb(255 255 255 / 0.45);
   --hairline: rgb(255 255 255 / 0.06);
 }
 
@@ -124,10 +128,17 @@
      навсегда остаётся отдельным слоем, и диалоги уходят под верхнюю панель; поочерёдное
      появление задаёт fill-mode отдельно (утилита stagger). tests/motion.test.ts. */
   --animate-fade-in: fade-in 200ms ease-out;
-  --animate-rise-in: rise-in 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --animate-rise-in: rise-in 450ms cubic-bezier(0.16, 1, 0.3, 1);
   --animate-scale-in: scale-in 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
   --animate-ring-fill: ring-fill 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
   --animate-bar-fill: bar-fill 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Блик по основной кнопке при наведении — один проход. */
+  --animate-shine: shine 700ms ease-out;
+  /* Только пока идёт работа: бегущий отрезок на полосе проверки и пунктир зоны загрузки
+     во время перетаскивания (индикаторы, как вращение загрузки). */
+  --animate-scan: scan 1600ms ease-in-out infinite;
+  --animate-dash: dash 900ms linear infinite;
+  --animate-breathe: breathe 1200ms ease-in-out infinite;
 
   @keyframes fade-in {
     from {
@@ -145,7 +156,41 @@
   @keyframes rise-in {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(16px);
+    }
+  }
+
+  @keyframes shine {
+    from {
+      transform: translateX(-120%) skewX(-20deg);
+    }
+    to {
+      transform: translateX(220%) skewX(-20deg);
+    }
+  }
+
+  @keyframes scan {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(400%);
+    }
+  }
+
+  @keyframes dash {
+    to {
+      background-position:
+        24px 0,
+        -24px 100%,
+        0 -24px,
+        100% 24px;
+    }
+  }
+
+  @keyframes breathe {
+    50% {
+      transform: scale(1.08);
     }
   }
 
@@ -168,16 +213,8 @@
 /* Поочерёдное появление в списке: шаг 40 мс, не больше 8 элементов с задержкой (--i — номер
    элемента). backwards — до старта элемент невидим; после конца анимации fill не действует. */
 @utility stagger {
-  animation-delay: calc(min(var(--i, 0), 7) * 40ms);
+  animation-delay: calc(min(var(--i, 0), 7) * 60ms);
   animation-fill-mode: backwards;
-}
-
-/* Смена темы — мягкое перетекание снимков страницы (View Transitions API, только прозрачность),
-   без мигания. Браузер без поддержки меняет тему сразу. */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 180ms;
-  animation-timing-function: ease-out;
 }
 
 /* Блок на сером холсте: белая карточка с мягкой тенью вместо рамки. */
@@ -185,6 +222,55 @@
   border-radius: var(--radius-card);
   background: var(--card);
   box-shadow: var(--elevation-card);
+}
+
+/* Блок, который подсвечивает границу при наведении: тонкое синее кольцо и тень глубже. */
+@utility surface-glow {
+  transition: box-shadow 250ms ease-out;
+  &:hover {
+    box-shadow:
+      var(--elevation-raised),
+      0 0 0 1px var(--glow-ring);
+  }
+}
+
+/* Блик по кнопке: светлая полоса проходит слева направо один раз при наведении. */
+@utility shine {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, var(--shine), transparent);
+    transform: translateX(-120%) skewX(-20deg);
+    pointer-events: none;
+  }
+  &:hover::after {
+    animation: var(--animate-shine);
+  }
+}
+
+/* Пунктир, который бежит по краю зоны загрузки, пока над ней файл. */
+@utility dash-border {
+  background-image:
+    linear-gradient(90deg, var(--primary) 50%, transparent 50%),
+    linear-gradient(90deg, var(--primary) 50%, transparent 50%),
+    linear-gradient(0deg, var(--primary) 50%, transparent 50%),
+    linear-gradient(0deg, var(--primary) 50%, transparent 50%);
+  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+  background-size:
+    12px 2px,
+    12px 2px,
+    2px 12px,
+    2px 12px;
+  background-position:
+    0 0,
+    0 100%,
+    0 0,
+    100% 0;
+  animation: var(--animate-dash);
 }
 
 /* Карточка, по которой можно нажать: приподнимается и получает тень глубже. */
@@ -206,17 +292,6 @@ body {
   color: var(--foreground);
 }
 
-/* Значок переключателя темы выбирается CSS-ом: разметка сервера и браузера совпадает. */
-.theme-icon-dark {
-  display: none;
-}
-.dark .theme-icon-dark {
-  display: block;
-}
-.dark .theme-icon-light {
-  display: none;
-}
-
 /* Меньше движения: анимации и переходы мгновенные и не повторяются. Без iteration-count
    бесконечные анимации (индикатор загрузки) не останавливались бы, а мерцали. */
 @media (prefers-reduced-motion: reduce) {
@@ -227,11 +302,5 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
   }
 }

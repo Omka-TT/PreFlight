@@ -233,7 +233,7 @@ function VerdictLimit({ note }: { note: string }) {
 function ScoreCard({ data }: { data: ReportResponse }) {
   const report = data.report;
   return (
-    <section className="surface grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-4 p-5 sm:gap-y-1 md:p-6">
+    <section className="surface surface-glow grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-4 p-5 sm:gap-y-1 md:p-6">
       <div className="sm:row-span-2">
         <ScoreRing score={report.score} verdict={report.verdict} reportId={data.id} />
       </div>

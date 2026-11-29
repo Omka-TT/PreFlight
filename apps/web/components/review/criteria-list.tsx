@@ -26,7 +26,7 @@ export function CriteriaList({
   const present = new Set(criteria.map((item) => sourceKind(item.source)));
   const kinds = (["measured", "ai", "mixed"] as const).filter((kind) => present.has(kind));
   return (
-    <section className="surface p-5 md:p-6">
+    <section className="surface surface-glow p-5 md:p-6">
       <h2 className="text-lg font-semibold">{text.criteria}</h2>
       <ul className="mt-2 space-y-1">
         {criteria.map((item) => (
