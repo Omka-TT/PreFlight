@@ -332,11 +332,13 @@ export function Uploader() {
         onDragLeave={() => setDragActive(false)}
         onDrop={handleDrop}
         className={cn(
-          "rounded-card mt-6 flex flex-col items-center justify-center border-2 border-dashed px-6 py-10 text-center transition duration-200",
-          dragActive ? "border-primary bg-primary/5" : "border-border",
+          "group/drop rounded-card mt-6 flex flex-col items-center justify-center border-2 border-dashed px-6 py-10 text-center transition-[border-color,background-color] duration-200",
+          dragActive
+            ? "border-primary bg-primary-soft"
+            : "border-border hover:border-primary/50 hover:bg-primary-soft/50",
         )}
       >
-        <div className="bg-muted text-muted-foreground flex h-12 w-12 items-center justify-center rounded-full">
+        <div className="bg-primary-soft text-primary flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-200 ease-out group-hover/drop:-translate-y-0.5 group-hover/drop:scale-105">
           <Upload className="h-5 w-5" aria-hidden="true" />
         </div>
         <p className="mt-3 text-sm font-medium">

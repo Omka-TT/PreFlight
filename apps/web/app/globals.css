@@ -14,14 +14,14 @@
 :root {
   color-scheme: light;
 
-  --background: #ffffff;
+  --background: #f4f6fa;
   --foreground: #1f2937;
   --card: #ffffff;
   --card-foreground: #1f2937;
-  --sidebar: #f5f8fd;
-  --muted: #eef3fb;
+  --sidebar: #ffffff;
+  --muted: #f2f5fa;
   --muted-foreground: #566070;
-  --border: #e3e9f3;
+  --border: #e4e9f2;
   --input: #c3cede;
   --ring: #2563eb;
   --primary: #2563eb;
@@ -37,9 +37,17 @@
   --on-video: #ffffff;
   --overlay: rgb(15 23 42 / 0.4);
 
-  --elevation-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px rgb(30 64 140 / 0.07);
-  --elevation-raised: 0 2px 4px rgb(15 23 42 / 0.05), 0 10px 28px rgb(30 64 140 / 0.12);
+  --elevation-card:
+    0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.05),
+    0 10px 24px -12px rgb(30 64 140 / 0.12);
+  --elevation-raised:
+    0 2px 4px -1px rgb(16 24 40 / 0.06), 0 12px 24px -6px rgb(30 64 140 / 0.16),
+    0 24px 48px -16px rgb(30 64 140 / 0.18);
   --elevation-overlay: 0 24px 64px rgb(15 23 42 / 0.2);
+  /* Мягкое синее свечение под основной кнопкой при наведении. */
+  --elevation-glow: 0 8px 20px -6px rgb(37 99 235 / 0.45);
+  /* Тонкая линия сайдбара и верхней панели вместо рамки. */
+  --hairline: rgb(16 24 40 / 0.06);
 }
 
 /* Тёмная: глубокий сине-серый фон, карточки чуть светлее фона (рамок нет), акцент светлее,
@@ -47,11 +55,11 @@
 .dark {
   color-scheme: dark;
 
-  --background: #0e131b;
+  --background: #0b1017;
   --foreground: #e6ebf2;
-  --card: #161d28;
+  --card: #151c27;
   --card-foreground: #e6ebf2;
-  --sidebar: #121821;
+  --sidebar: #11171f;
   --muted: #1d2633;
   --muted-foreground: #9aa7b8;
   --border: #263142;
@@ -69,9 +77,13 @@
   --on-video: #ffffff;
   --overlay: rgb(0 0 0 / 0.6);
 
-  --elevation-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 4px 16px rgb(0 0 0 / 0.3);
+  --elevation-card:
+    0 1px 2px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(255 255 255 / 0.04),
+    0 10px 24px -12px rgb(0 0 0 / 0.5);
   --elevation-raised: 0 2px 4px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.45);
   --elevation-overlay: 0 24px 64px rgb(0 0 0 / 0.6);
+  --elevation-glow: 0 8px 22px -6px rgb(96 165 250 / 0.45);
+  --hairline: rgb(255 255 255 / 0.06);
 }
 
 @theme inline {
@@ -99,6 +111,8 @@
   --shadow-card: var(--elevation-card);
   --shadow-raised: var(--elevation-raised);
   --shadow-overlay: var(--elevation-overlay);
+  --shadow-glow: var(--elevation-glow);
+  --color-hairline: var(--hairline);
   --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --radius-card: 12px;
   --radius-control: 12px;
@@ -166,11 +180,25 @@
   animation-timing-function: ease-out;
 }
 
-/* Блок на белом фоне: мягкая тень вместо рамки. */
+/* Блок на сером холсте: белая карточка с мягкой тенью вместо рамки. */
 @utility surface {
   border-radius: var(--radius-card);
   background: var(--card);
   box-shadow: var(--elevation-card);
+}
+
+/* Карточка, по которой можно нажать: приподнимается и получает тень глубже. */
+@utility surface-interactive {
+  transition:
+    transform 200ms ease-out,
+    box-shadow 200ms ease-out;
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--elevation-raised);
+  }
+  &:active {
+    transform: translateY(0);
+  }
 }
 
 body {

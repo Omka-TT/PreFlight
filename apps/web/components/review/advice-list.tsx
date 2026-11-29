@@ -86,7 +86,7 @@ function AdviceRow({
     <li
       id={`advice-${item.id}`}
       className={cn(
-        "rounded-control -mx-2 flex gap-3 p-2 transition-colors duration-200",
+        "rounded-control hover:bg-muted -mx-2 flex gap-3 p-2 transition-colors duration-200",
         highlighted ? "bg-primary-soft" : "",
       )}
     >

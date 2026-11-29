@@ -11,7 +11,7 @@ interface EmptyStateProps {
 /** Пустое состояние раздела: иконка, одна строка пояснения и необязательная кнопка. */
 export function EmptyState({ icon: Icon, title, description, action }: EmptyStateProps) {
   return (
-    <div className="rounded-card bg-sidebar animate-fade-in flex flex-col items-center justify-center px-6 py-16 text-center">
+    <div className="surface animate-fade-in flex flex-col items-center justify-center px-6 py-16 text-center">
       <div className="bg-primary-soft text-primary flex h-14 w-14 items-center justify-center rounded-full">
         <Icon className="h-6 w-6" aria-hidden="true" />
       </div>

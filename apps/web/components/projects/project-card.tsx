@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Film, Link2, MoreHorizontal, Trash2 } from "lucide-react";
+import { ArrowRight, Film, Link2, MoreHorizontal, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -26,7 +26,7 @@ function statusLabel(status: string): string {
 
 /**
  * Карточка проекта: обложка (кадр ролика) или нейтральная подложка, балл кружком, название и
- * дата внизу. Вся карточка — ссылка; удаление — в меню «…».
+ * дата внизу, под ними кнопка «Открыть отчёт» — открывает только она; удаление — в меню «…».
  */
 export function ProjectCard({ project }: { project: ProjectListItem }) {
   const title = project.title || messages.home.untitled;
@@ -38,7 +38,7 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
   const date = dateFormatter.format(new Date(project.checked_at ?? project.created_at));
 
   return (
-    <article className="surface group hover:shadow-raised relative aspect-[3/4] overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 active:translate-y-0 active:duration-100">
+    <article className="surface group hover:shadow-raised relative aspect-[3/4] overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5">
       {withImage ? (
         // Подписанная ссылка Supabase на час: next/image с оптимизацией здесь не нужен.
         // eslint-disable-next-line @next/next/no-img-element
@@ -50,7 +50,7 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
         />
       ) : (
-        <div className="bg-muted text-muted-foreground absolute inset-0 flex items-center justify-center pb-16">
+        <div className="bg-muted text-muted-foreground absolute inset-0 flex items-center justify-center pb-24">
           <SourceIcon className="h-10 w-10" aria-hidden="true" />
         </div>
       )}
@@ -59,7 +59,7 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
         // Затемнение под текстом: белый текст читается на любом кадре (tests/tokens.test.ts).
         <div
           aria-hidden="true"
-          className="from-video/90 via-video/70 absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t via-50% to-transparent"
+          className="from-video/90 via-video/70 absolute inset-x-0 bottom-0 h-3/5 bg-linear-to-t via-50% to-transparent"
         />
       ) : null}
 
@@ -79,33 +79,31 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
 
       <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4">
         <h3
+          title={title}
           className={cn(
             "line-clamp-2 text-sm leading-snug font-semibold",
             withImage ? "text-on-video" : "text-foreground",
           )}
         >
-          {/* Растянутая ссылка: нажатие по всей карточке открывает проект. */}
-          <Link
-            href={`/projects/${project.id}`}
-            aria-label={formatMessage(text.open, { title })}
-            className="after:rounded-card focus-visible:after:ring-ring after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset"
-          >
-            {title}
-          </Link>
+          {title}
         </h3>
         <p className={cn("mt-1 text-xs", withImage ? "text-on-video" : "text-muted-foreground")}>
           {project.mode === "clipping" ? `${text.modes.clipping} · ` : ""}
           {date}
         </p>
+        {/* Открывает проект только эта кнопка (решение владельца 29.11.2026). */}
+        <Link
+          href={`/projects/${project.id}`}
+          aria-label={formatMessage(text.open, { title })}
+          className="group/open bg-card text-foreground shadow-card hover:shadow-raised hover:text-primary focus-visible:ring-ring mt-3 inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-[transform,box-shadow,color] duration-200 ease-out hover:-translate-y-px focus-visible:ring-2 focus-visible:outline-none active:translate-y-0 active:scale-[0.97]"
+        >
+          {checked ? text.openReport : text.openProject}
+          <ArrowRight
+            className="h-3.5 w-3.5 transition-transform duration-200 ease-out group-hover/open:translate-x-0.5"
+            aria-hidden="true"
+          />
+        </Link>
       </div>
-
-      {/* «Открыть отчёт» при наведении и фокусе; нажатие уходит в растянутую ссылку. */}
-      <span
-        aria-hidden="true"
-        className="bg-card text-primary shadow-raised pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100"
-      >
-        {checked ? text.openReport : text.openProject}
-      </span>
 
       <CardMenu projectId={project.id} title={title} />
     </article>

@@ -22,7 +22,7 @@ export function Sidebar({ userId }: { userId: string }) {
   return (
     <aside
       className={cn(
-        "bg-sidebar sticky top-0 hidden h-screen shrink-0 flex-col p-3 transition-[width] duration-250 ease-out md:flex",
+        "bg-sidebar sticky top-0 hidden h-screen shrink-0 flex-col p-3 shadow-[1px_0_0_var(--hairline)] transition-[width] duration-250 ease-out md:flex",
         collapsed ? "w-[72px]" : "w-60",
       )}
     >
@@ -60,14 +60,17 @@ export function Sidebar({ userId }: { userId: string }) {
               aria-current={active ? "page" : undefined}
               title={collapsed ? messages.nav[key] : undefined}
               className={cn(
-                "rounded-control focus-visible:ring-ring flex h-10 items-center gap-3 px-3 text-sm font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset",
+                "group/nav rounded-control focus-visible:ring-ring relative flex h-10 items-center gap-3 px-3 text-sm font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset",
                 collapsed && "justify-center px-0",
                 active
-                  ? "bg-primary-soft text-primary"
+                  ? "bg-primary-soft text-primary before:bg-primary before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r-full"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >
-              <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <Icon
+                className="h-5 w-5 shrink-0 transition-transform duration-200 ease-out group-hover/nav:scale-110"
+                aria-hidden="true"
+              />
               <span className={cn(collapsed && "sr-only")}>{messages.nav[key]}</span>
               {soon ? (
                 <span
