@@ -14,6 +14,7 @@ from app.schemas.me import (
     ConsentRequest,
     DeleteDataRequest,
     DeleteDataResponse,
+    DisplayNameRequest,
     InterestRequest,
     InterestResponse,
     MeResponse,
@@ -71,6 +72,7 @@ def read_me(user: CurrentUser, db: DbSession) -> MeResponse:
     return MeResponse(
         id=profile.id,
         email=profile.email,
+        display_name=profile.display_name,
         plan=plan,
         onboarding_completed=profile.onboarding_completed,
         terms_accepted=profile.terms_accepted_at is not None,
@@ -108,6 +110,15 @@ def complete_onboarding(
     """Согласие и ответы трёх шагов (платформа, ниша, цель) — в профиль и заметки тренера."""
     onboarding_service.complete_onboarding(db, user.id, user.email, request, clock())
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/me/name")
+def update_display_name(
+    request: DisplayNameRequest, user: CurrentUser, db: DbSession
+) -> DisplayNameRequest:
+    """Как обращаться к пользователю (только своё имя: user_id из токена)."""
+    name = onboarding_service.set_display_name(db, user.id, user.email, request.display_name)
+    return DisplayNameRequest(display_name=name)
 
 
 @router.get("/me/upsell")

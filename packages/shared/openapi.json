@@ -962,6 +962,24 @@
         "title": "DeleteDataResponse",
         "type": "object"
       },
+      "DisplayNameRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          }
+        },
+        "title": "DisplayNameRequest",
+        "type": "object"
+      },
       "GreetingRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1224,6 +1242,17 @@
           "checks": {
             "$ref": "#/components/schemas/ChecksOut"
           },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
           "email": {
             "anyOf": [
               {
@@ -1405,6 +1434,17 @@
             "default": false,
             "title": "Data Improvement Consent",
             "type": "boolean"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
           },
           "goal": {
             "enum": [
@@ -3616,6 +3656,53 @@
           }
         ],
         "summary": "Add Interest",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/name": {
+      "put": {
+        "description": "Как обращаться к пользователю (только своё имя: user_id из токена).",
+        "operationId": "update_display_name_api_v1_me_name_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplayNameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisplayNameRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Display Name",
         "tags": [
           "me"
         ]

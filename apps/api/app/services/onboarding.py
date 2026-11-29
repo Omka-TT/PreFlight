@@ -48,6 +48,16 @@ def accept_terms(db: Session, user_id: uuid.UUID, email: str | None, now: dt.dat
         db.commit()
 
 
+def set_display_name(
+    db: Session, user_id: uuid.UUID, email: str | None, name: str | None
+) -> str | None:
+    """Имя из «Настроек»; пустое — стереть (тогда показывается почта)."""
+    profile = get_or_create_profile(db, user_id, email)
+    profile.display_name = name
+    db.commit()
+    return profile.display_name
+
+
 def complete_onboarding(
     db: Session,
     user_id: uuid.UUID,
@@ -78,5 +88,7 @@ def complete_onboarding(
         else:
             note.value = value
             note.updated_at = now
+    if request.display_name:
+        profile.display_name = request.display_name
     profile.onboarding_completed = True
     db.commit()

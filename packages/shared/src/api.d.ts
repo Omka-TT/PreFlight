@@ -249,6 +249,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Display Name
+         * @description Как обращаться к пользователю (только своё имя: user_id из токена).
+         */
+        put: operations["update_display_name_api_v1_me_name_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/onboarding": {
         parameters: {
             query?: never;
@@ -1098,6 +1118,11 @@ export interface components {
             /** Projects */
             projects: number;
         };
+        /** DisplayNameRequest */
+        DisplayNameRequest: {
+            /** Display Name */
+            display_name?: string | null;
+        };
         /** GreetingRequest */
         GreetingRequest: {
             /**
@@ -1201,6 +1226,8 @@ export interface components {
         /** MeResponse */
         MeResponse: {
             checks: components["schemas"]["ChecksOut"];
+            /** Display Name */
+            display_name?: string | null;
             /** Email */
             email: string | null;
             /**
@@ -1295,6 +1322,8 @@ export interface components {
              * @default false
              */
             data_improvement_consent: boolean;
+            /** Display Name */
+            display_name?: string | null;
             /**
              * Goal
              * @enum {string}
@@ -2288,6 +2317,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InterestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_display_name_api_v1_me_name_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisplayNameRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplayNameRequest"];
                 };
             };
             /** @description Validation Error */

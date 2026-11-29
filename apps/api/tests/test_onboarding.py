@@ -108,3 +108,50 @@ def test_onboarding_rejects_missing_consent_and_unknown_values(
         response = client.post("/api/v1/me/onboarding", headers=headers, json=body)
         assert response.status_code == 422, body
     assert _notes(db, USER_A) == {}
+
+
+def test_name_from_onboarding_is_cleaned_and_shown_in_me(
+    client: TestClient, db: Session, auth_headers: AuthHeaders
+) -> None:
+    headers = auth_headers(USER_A)
+    body = {**BODY, "display_name": "  Аза​мат \n Т.  "}
+    assert client.post("/api/v1/me/onboarding", headers=headers, json=body).status_code == 204
+
+    me = client.get("/api/v1/me", headers=headers).json()
+    assert me["display_name"] == "Азамат Т."
+    # Имя не попадает в заметки тренера (они уходят модели).
+    assert "Азамат" not in str(_notes(db, USER_A))
+    assert client.get("/api/v1/me", headers=auth_headers(USER_B)).json()["display_name"] is None
+
+
+def test_onboarding_without_name_keeps_email_fallback(
+    client: TestClient, auth_headers: AuthHeaders
+) -> None:
+    headers = auth_headers(USER_A)
+    assert client.post("/api/v1/me/onboarding", headers=headers, json=BODY).status_code == 204
+    assert client.get("/api/v1/me", headers=headers).json()["display_name"] is None
+
+
+def test_name_can_be_changed_and_cleared_only_for_self(
+    client: TestClient, auth_headers: AuthHeaders
+) -> None:
+    put = client.put(
+        "/api/v1/me/name", headers=auth_headers(USER_A), json={"display_name": "Айпери"}
+    )
+    assert put.status_code == 200 and put.json() == {"display_name": "Айпери"}
+    assert client.get("/api/v1/me", headers=auth_headers(USER_B)).json()["display_name"] is None
+    # Чужой user_id в теле не принимается.
+    foreign = client.put(
+        "/api/v1/me/name",
+        headers=auth_headers(USER_A),
+        json={"display_name": "X", "user_id": str(USER_B)},
+    )
+    assert foreign.status_code == 422
+    too_long = client.put(
+        "/api/v1/me/name", headers=auth_headers(USER_A), json={"display_name": "я" * 41}
+    )
+    assert too_long.status_code == 422
+    cleared = client.put(
+        "/api/v1/me/name", headers=auth_headers(USER_A), json={"display_name": " "}
+    )
+    assert cleared.json() == {"display_name": None}

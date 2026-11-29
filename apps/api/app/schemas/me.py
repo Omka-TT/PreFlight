@@ -1,8 +1,9 @@
 import datetime as dt
+import unicodedata
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from app.core.plans import PlanName
 
@@ -40,6 +41,8 @@ class UploadLimitsOut(BaseModel):
 class MeResponse(BaseModel):
     id: uuid.UUID
     email: str | None
+    # Как обращаться (онбординг или «Настройки»); нет — интерфейс показывает почту.
+    display_name: str | None = None
     plan: PlanName
     onboarding_completed: bool
     # Согласие с условиями и политикой (дата хранится в профиле).
@@ -95,6 +98,35 @@ class ConsentRequest(BaseModel):
     accept_terms: Literal[True]
 
 
+DISPLAY_NAME_MAX = 40
+
+
+def clean_display_name(value: object) -> str | None:
+    """Имя без управляющих и невидимых символов, пробелы схлопнуты; пустое — None."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("Имя должно быть строкой")
+    visible = "".join(" " if char.isspace() else char for char in value if not _invisible(char))
+    cleaned = " ".join(visible.split())
+    if len(cleaned) > DISPLAY_NAME_MAX:
+        raise ValueError(f"Имя — не длиннее {DISPLAY_NAME_MAX} символов")
+    return cleaned or None
+
+
+def _invisible(char: str) -> bool:
+    return unicodedata.category(char) in {"Cc", "Cf", "Co", "Cs", "Cn"} and not char.isspace()
+
+
+DisplayName = Annotated[str | None, BeforeValidator(clean_display_name)]
+
+
+class DisplayNameRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: DisplayName = None
+
+
 class OnboardingRequest(BaseModel):
     """Три шага после регистрации. Согласие обязательно и здесь: вход через Google."""
 
@@ -105,6 +137,8 @@ class OnboardingRequest(BaseModel):
     platforms: list[Platform] = Field(min_length=1, max_length=3)
     niche: Niche
     goal: Goal
+    # Последний шаг «Как к тебе обращаться?» — по желанию.
+    display_name: DisplayName = None
 
 
 class DeleteDataRequest(BaseModel):

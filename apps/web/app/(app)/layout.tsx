@@ -28,7 +28,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
     <div className="flex min-h-screen">
       <Sidebar userId={userId} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar email={email} />
+        <Topbar userId={userId} email={email} />
         <main className="flex-1 p-4 pb-24 md:p-8">
           <UserProvider userId={userId}>{children}</UserProvider>
         </main>

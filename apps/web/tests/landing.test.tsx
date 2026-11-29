@@ -45,6 +45,10 @@ describe("лендинг", () => {
     }
     expect(html).toContain("Reels");
     expect(html).toContain("Пример отчёта");
+    // Плеер: свой ролик из public/videos, а до его загрузки — сцена первого таймкода.
+    expect(html).toContain("/videos/demo-reels.mp4");
+    expect(html).toContain("Первая секунда: слабый вход без результата");
+    expect(html).toContain("Всем привет, сегодня расскажу…");
     expect(html).toContain("Диагностика на основе анализа видео. Не гарантирует результат");
     expect(html).toContain("3 проверки бесплатно");
     expect(html).toContain("1000 сом");

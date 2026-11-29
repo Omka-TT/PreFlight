@@ -1,16 +1,22 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { PlanBadge, shownName } from "@/components/shell/plan-badge";
 import { Button } from "@/components/ui/button";
 import { getMessages } from "@/lib/i18n";
+import { meQueryOptions } from "@/lib/me-query";
+import { browserMeDeps } from "@/lib/me-query.browser";
 import { createClient } from "@/lib/supabase/client";
 
-export function UserMenu({ email }: { email: string | null }) {
+/** Имя (или почта, пока имени нет), статус Free/Pro и выход. */
+export function UserMenu({ userId, email }: { userId: string; email: string | null }) {
   const router = useRouter();
+  const me = useQuery(meQueryOptions(userId, browserMeDeps));
+  const name = me.data ? shownName(me.data) : email;
   const queryClient = useQueryClient();
   const messages = getMessages();
   const [pending, setPending] = useState(false);
@@ -37,11 +43,12 @@ export function UserMenu({ email }: { email: string | null }) {
           {messages.topbar.signOutError}
         </span>
       ) : null}
-      {email ? (
-        <span className="text-muted-foreground hidden max-w-[220px] truncate text-sm lg:inline">
-          {email}
+      {name ? (
+        <span className="text-foreground hidden max-w-[220px] truncate text-sm font-medium sm:inline">
+          {name}
         </span>
       ) : null}
+      {me.data ? <PlanBadge pro={me.data.checks.paid_active} /> : null}
       <Button
         variant="ghost"
         size="icon"

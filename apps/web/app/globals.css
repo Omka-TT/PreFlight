@@ -167,6 +167,8 @@
   --animate-breathe: breathe 1200ms ease-in-out infinite;
   /* Точка статуса «ждёт» или «проверяется» на карточке проекта. */
   --animate-ping-soft: ping-soft 1600ms cubic-bezier(0, 0, 0.2, 1) infinite;
+  /* Звуковая волна в демо-плеере лендинга (решение владельца 29.11.2026). */
+  --animate-wave: wave 900ms ease-in-out infinite;
 
   @keyframes fade-in {
     from {
@@ -221,6 +223,12 @@
     100% {
       transform: scale(2.4);
       opacity: 0;
+    }
+  }
+
+  @keyframes wave {
+    50% {
+      transform: scaleY(0.45);
     }
   }
 

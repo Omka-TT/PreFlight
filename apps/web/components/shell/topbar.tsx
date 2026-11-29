@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { getMessages } from "@/lib/i18n";
 
 /** Верхняя панель: поиск по проектам и профиль. */
-export function Topbar({ email }: { email: string | null }) {
+export function Topbar({ userId, email }: { userId: string; email: string | null }) {
   const messages = getMessages();
 
   return (
@@ -27,7 +27,7 @@ export function Topbar({ email }: { email: string | null }) {
         />
       </form>
       <div className="ml-auto flex items-center gap-1">
-        <UserMenu email={email} />
+        <UserMenu userId={userId} email={email} />
       </div>
     </header>
   );

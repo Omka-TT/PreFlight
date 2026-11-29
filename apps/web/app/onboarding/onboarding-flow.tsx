@@ -7,7 +7,9 @@ import { useState } from "react";
 
 import { StaggerGroup, StaggerGroupItem } from "@/components/motion";
 import { TermsText } from "@/components/terms-text";
+import { DISPLAY_NAME_MAX } from "@/components/settings/display-name";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { completeOnboarding, getMe } from "@/lib/api-client";
 import type { OnboardingRequest } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
@@ -23,15 +25,19 @@ type Platform = (typeof PLATFORMS)[number];
 type Niche = (typeof NICHES)[number];
 type Goal = (typeof GOALS)[number];
 
-const STEPS = 3;
+const STEPS = 4;
 
-/** Платформа (можно несколько), ниша, цель. Согласие — на первом шаге, если его ещё нет. */
+/**
+ * Платформа (можно несколько), ниша, цель и имя (по желанию). Согласие — на первом шаге,
+ * если его ещё нет.
+ */
 export function OnboardingFlow() {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [platforms, setPlatforms] = useState<Platform[]>([]);
   const [niche, setNiche] = useState<Niche | null>(null);
   const [goal, setGoal] = useState<Goal | null>(null);
+  const [name, setName] = useState("");
   const [terms, setTerms] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +60,9 @@ export function OnboardingFlow() {
       ? platforms.length > 0 && (!needsTerms || terms)
       : step === 1
         ? niche !== null
-        : goal !== null;
+        : step === 2
+          ? goal !== null
+          : true;
 
   async function finish() {
     if (!niche || !goal) return;
@@ -72,6 +80,7 @@ export function OnboardingFlow() {
       platforms,
       niche,
       goal,
+      display_name: name.trim() || null,
     };
     const result = await completeOnboarding(token, body);
     if (!result.ok) {
@@ -133,6 +142,27 @@ export function OnboardingFlow() {
             />
           ))}
         </Step>
+      ) : step === 3 ? (
+        <fieldset key={text.nameTitle} className="animate-rise-in mt-6">
+          <legend className="text-lg font-semibold">{text.nameTitle}</legend>
+          <p className="text-muted-foreground mt-1 text-sm">{text.nameHint}</p>
+          <label htmlFor="onboarding-name" className="sr-only">
+            {text.nameLabel}
+          </label>
+          <Input
+            id="onboarding-name"
+            value={name}
+            maxLength={DISPLAY_NAME_MAX}
+            autoComplete="given-name"
+            autoFocus
+            placeholder={text.namePlaceholder}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !pending) void finish();
+            }}
+            className="mt-4"
+          />
+        </fieldset>
       ) : (
         <Step key={text.goalTitle} title={text.goalTitle}>
           {GOALS.map((item) => (

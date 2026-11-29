@@ -3,6 +3,7 @@
 import { Play } from "lucide-react";
 import { useState } from "react";
 
+import { DemoPlayer } from "@/components/landing/demo-player";
 import { ScoreRing } from "@/components/review/score-ring";
 import { getMessages } from "@/lib/i18n";
 import { formatTimecode } from "@/lib/review-query";
@@ -10,7 +11,6 @@ import { cn } from "@/lib/utils";
 
 const messages = getMessages();
 const text = messages.landing.mock;
-const DURATION = 32;
 const SCORE = 84;
 
 /**
@@ -19,8 +19,6 @@ const SCORE = 84;
  */
 export function ReportMock() {
   const [active, setActive] = useState(0);
-  const current = text.advice[active] ?? text.advice[0];
-  const position = ((current?.sec ?? 0) / DURATION) * 100;
 
   return (
     <figure className="surface relative mx-auto w-full max-w-4xl overflow-hidden p-3 text-left sm:p-4">
@@ -32,39 +30,9 @@ export function ReportMock() {
       </figcaption>
 
       <div className="grid gap-4 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-        {/* «Плеер»: вертикальный кадр, шкала времени с отметками замечаний. */}
+        {/* Плеер: свой ролик из public/videos или сцена, которая меняется с таймкодом. */}
         <div className="mx-auto w-full max-w-40 sm:max-w-56">
-          <div className="from-cta-from/40 to-cta-to/30 relative aspect-[9/16] overflow-hidden rounded-xl bg-gradient-to-br">
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className="bg-background/60 text-on-video flex h-12 w-12 items-center justify-center rounded-full backdrop-blur">
-                <Play className="ml-0.5 h-5 w-5" aria-hidden="true" />
-              </span>
-            </div>
-            <div className="absolute inset-x-3 bottom-3">
-              <p className="text-on-video mb-2 text-xs font-medium tabular-nums">
-                {formatTimecode(current?.sec ?? 0)} / {formatTimecode(DURATION)}
-              </p>
-              <div className="bg-background/50 relative h-1.5 rounded-full">
-                <div
-                  className="bg-primary absolute inset-y-0 left-0 rounded-full transition-[width] duration-300 ease-out"
-                  style={{ width: `${position}%` }}
-                />
-                {text.advice.map((item, index) => (
-                  <span
-                    key={item.sec}
-                    aria-hidden="true"
-                    className={cn(
-                      "absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 transition-transform duration-200",
-                      index === active
-                        ? "bg-warning border-on-video scale-125"
-                        : "bg-warning/70 border-transparent",
-                    )}
-                    style={{ left: `${(item.sec / DURATION) * 100}%` }}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
+          <DemoPlayer active={active} />
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">

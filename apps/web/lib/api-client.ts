@@ -7,6 +7,7 @@ import type {
   CreatedShare,
   DeleteDataResponse,
   Feature,
+  DisplayName,
   Interest,
   Upsell,
   UpsellAction,
@@ -425,5 +426,17 @@ export function markUpsell(
     token,
     method: "POST",
     body: { action },
+  });
+}
+
+/** Как обращаться к пользователю; null — стереть (показывается почта). */
+export function updateDisplayName(
+  token: string,
+  name: string | null,
+): Promise<ApiResult<DisplayName>> {
+  return apiRequest<DisplayName>("/me/name", {
+    token,
+    method: "PUT",
+    body: { display_name: name },
   });
 }

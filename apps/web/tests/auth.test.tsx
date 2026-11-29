@@ -56,7 +56,7 @@ describe("экраны входа", () => {
     const html = render(<OnboardingFlow />, (client) =>
       client.setQueryData(["me", "onboarding"], { terms_accepted: false }),
     );
-    expect(html).toContain("Шаг 1 из 3");
+    expect(html).toContain("Шаг 1 из 4");
     expect(html).toContain("Instagram Reels");
     expect(html).toContain("политику конфиденциальности");
     const accepted = render(<OnboardingFlow />, (client) =>

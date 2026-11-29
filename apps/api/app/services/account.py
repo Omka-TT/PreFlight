@@ -18,7 +18,7 @@ from functools import lru_cache
 from typing import Protocol
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import ConfigurationError, get_settings
@@ -28,6 +28,7 @@ from app.db.models import (
     ChatMessage,
     FeatureInterest,
     Job,
+    Profile,
     Project,
     Report,
     ReportShare,
@@ -125,6 +126,8 @@ def delete_all_data(
         Project,
     ):
         db.execute(delete(model).where(model.user_id == user_id))
+    # Профиль остаётся (тариф и согласие), имя — личные данные: стирается.
+    db.execute(update(Profile).where(Profile.id == user_id).values(display_name=None))
     db.commit()
     logger.info(
         "Данные пользователя удалены",

@@ -20,6 +20,7 @@ from app.db.models import (
     FeatureInterest,
     FreeAllowance,
     Payment,
+    Profile,
     Project,
     Report,
     Transcript,
@@ -99,11 +100,17 @@ def test_delete_all_data_removes_own_data_and_files_only(
 ) -> None:
     _fill(db, storage, covers, USER_A)
     _fill(db, storage, covers, USER_B)
+    for user_id in (USER_A, USER_B):
+        client.put("/api/v1/me/name", headers=auth_headers(user_id), json={"display_name": "Имя"})
 
     response = client.post("/api/v1/me/delete-data", headers=auth_headers(USER_A), json=BODY)
 
     assert response.status_code == 200, response.text
     assert response.json() == {"projects": 1, "files": 2, "account_deleted": False}
+    # Имя — личные данные: стирается, профиль остаётся.
+    db.expire_all()
+    assert db.get(Profile, USER_A) is not None and db.get(Profile, USER_A).display_name is None  # type: ignore[union-attr]
+    assert db.get(Profile, USER_B).display_name == "Имя"  # type: ignore[union-attr]
     for model in (
         Project,
         Video,

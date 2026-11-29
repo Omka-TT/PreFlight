@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+import { UserProvider } from "@/components/shell/user-context";
 import { getMessages } from "@/lib/i18n";
 
 vi.mock("next/navigation", () => ({
@@ -12,7 +13,11 @@ vi.mock("next/navigation", () => ({
 
 function render(node: ReactNode): string {
   const client = new QueryClient();
-  return renderToStaticMarkup(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  return renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <UserProvider userId="11111111-1111-4111-8111-111111111111">{node}</UserProvider>
+    </QueryClientProvider>,
+  );
 }
 
 describe("удаление данных", () => {
@@ -22,6 +27,19 @@ describe("удаление данных", () => {
     expect(html).toContain("Удалить все мои данные");
     expect(html).toContain('href="/legal/terms"');
     expect(html).toContain('href="/legal/privacy"');
+    expect(html).toContain("Как к тебе обращаться?");
+  });
+});
+
+describe("имя и статус тарифа", () => {
+  it("имя вместо почты, без имени — почта; Pro только при оплаченном периоде", async () => {
+    const { PlanBadge, shownName } = await import("@/components/shell/plan-badge");
+    expect(shownName({ display_name: "Азамат", email: "a@example.com" })).toBe("Азамат");
+    expect(shownName({ display_name: "  ", email: "a@example.com" })).toBe("a@example.com");
+    expect(shownName({ display_name: null, email: null })).toBe("");
+    expect(render(<PlanBadge pro />)).toContain(">Pro<");
+    expect(render(<PlanBadge pro />)).toContain("cta");
+    expect(render(<PlanBadge pro={false} />)).toContain(">Free<");
   });
 });
 

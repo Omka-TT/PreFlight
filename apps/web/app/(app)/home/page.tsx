@@ -1,3 +1,4 @@
+import { HomeGreeting } from "@/components/home/greeting";
 import { Uploader } from "@/components/home/uploader";
 import { ProjectGrid } from "@/components/projects/project-grid";
 import { getMessages } from "@/lib/i18n";
@@ -9,6 +10,9 @@ export default function HomePage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl">
+      <div className="mb-4">
+        <HomeGreeting />
+      </div>
       <Uploader />
       <h2 className="mt-10 text-lg font-semibold">{messages.home.recentTitle}</h2>
       <div className="mt-4">
