@@ -1,5 +1,6 @@
 """Право на проверку: нормализация почты, временные домены, выбор тарифа по длине ролика."""
 
+import dataclasses
 import datetime as dt
 
 import pytest
@@ -68,3 +69,25 @@ def test_production_requires_salt(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     with pytest.raises(ConfigurationError):
         entitlements.email_hash("a@b.c")
+
+
+def test_free_check_needs_small_file_and_paid_period_covers_large_one() -> None:
+    from app.core.plans import BYTES_IN_MB, get_plans
+
+    plans = get_plans()
+    free_bytes = plans.billing.free.max_file_mb * BYTES_IN_MB
+    free = entitlements.Entitlement(
+        free_total=3,
+        free_used=0,
+        paid_active=False,
+        paid_left=0,
+        paid_limit=0,
+        paid_ends_at=None,
+        reserved=0,
+        disposable=False,
+    )
+    assert entitlements.choose_tier(free, 30, plans, free_bytes) == "free"
+    with pytest.raises(entitlements.PaywallError, match="бесплатно проверяются файлы"):
+        entitlements.choose_tier(free, 30, plans, free_bytes + 1)
+    paid = dataclasses.replace(free, paid_active=True, paid_left=5, paid_limit=30)
+    assert entitlements.choose_tier(paid, 30, plans, free_bytes + 1) == "paid"

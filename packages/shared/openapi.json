@@ -2789,6 +2789,11 @@
             "title": "Clipping Max File Mb",
             "type": "integer"
           },
+          "paid_max_file_mb": {
+            "default": 0,
+            "title": "Paid Max File Mb",
+            "type": "integer"
+          },
           "review_max_file_mb": {
             "title": "Review Max File Mb",
             "type": "integer"

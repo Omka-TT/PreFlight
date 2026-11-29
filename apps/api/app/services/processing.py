@@ -365,7 +365,7 @@ def _review_source(
     timings = current_timings()
     if timings is not None:
         timings.meta["video_sec"] = round(probe.duration_sec, 3)
-    _choose_tier(db, job, probe.duration_sec, deps)
+    _choose_tier(db, job, probe.duration_sec, deps, source.stat().st_size)
     job.step = "probe"
     job.progress = jobs_service.STEP_PROGRESS["probe"]
     job.heartbeat_at = deps.now()
@@ -448,9 +448,12 @@ def _mark(
         logger.warning("Шаг проверки не отмечен", extra={"error": type(exc).__name__})
 
 
-def _choose_tier(db: Session, job: Job, duration_sec: float, deps: ProcessingDeps) -> None:
-    """Чем платить за проверку (бесплатной или оплаченной) — по длине ролика из ffprobe, до
-    платных вызовов. Нет подходящей — проверка останавливается с кнопкой «Оплатить»."""
+def _choose_tier(
+    db: Session, job: Job, duration_sec: float, deps: ProcessingDeps, size_bytes: int
+) -> None:
+    """Чем платить за проверку (бесплатной или оплаченной) — по длине ролика из ffprobe и
+    настоящему размеру скачанного файла (заявленному клиентом не верим), до платных
+    вызовов. Нет подходящей — проверка останавливается с кнопкой «Оплатить»."""
     key = entitlements.load_key(job.payload)
     if key is None:
         email = db.scalar(select(Profile.email).where(Profile.id == job.user_id))
@@ -460,7 +463,7 @@ def _choose_tier(db: Session, job: Job, duration_sec: float, deps: ProcessingDep
         db, job.user_id, key, deps.plans, deps.now(), exclude_job=job.id
     )
     try:
-        tier = entitlements.choose_tier(ent, duration_sec, deps.plans)
+        tier = entitlements.choose_tier(ent, duration_sec, deps.plans, size_bytes)
     except entitlements.PaywallError as exc:
         raise VideoValidationError(entitlements.PAYWALL, exc.message) from exc
     job.payload = {

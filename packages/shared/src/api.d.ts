@@ -1817,6 +1817,11 @@ export interface components {
             allowed_content_types: string[];
             /** Clipping Max File Mb */
             clipping_max_file_mb: number;
+            /**
+             * Paid Max File Mb
+             * @default 0
+             */
+            paid_max_file_mb: number;
             /** Review Max File Mb */
             review_max_file_mb: number;
         };

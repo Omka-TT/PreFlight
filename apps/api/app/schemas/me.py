@@ -33,8 +33,11 @@ class ChecksOut(BaseModel):
 class UploadLimitsOut(BaseModel):
     """Действующие лимиты загрузки: интерфейс проверяет файл до отправки."""
 
+    # Лимит файла для этого пользователя: без оплаченного доступа — бесплатный.
     review_max_file_mb: int
     clipping_max_file_mb: int
+    # Лимит с оплаченным доступом: подсказка «с оплатой — до …» без лишнего запроса.
+    paid_max_file_mb: int = 0
     allowed_content_types: list[str]
 
 

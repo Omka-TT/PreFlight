@@ -64,6 +64,7 @@ class FreeAllowanceConfig(BaseModel):
 
     reviews_lifetime: int = Field(ge=0)
     max_video_sec: int = Field(gt=0)
+    max_file_mb: int = Field(gt=0)
 
 
 class ReceiptConfig(BaseModel):

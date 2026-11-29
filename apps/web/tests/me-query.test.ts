@@ -28,6 +28,7 @@ const ME: Me = {
   upload_limits: {
     review_max_file_mb: 50,
     clipping_max_file_mb: 50,
+    paid_max_file_mb: 200,
     allowed_content_types: ["video/mp4", "video/quicktime"],
   },
   limits_disabled: false,

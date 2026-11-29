@@ -6,7 +6,6 @@
 
 import datetime as dt
 import logging
-import math
 import uuid
 from pathlib import PurePosixPath
 from urllib.parse import parse_qs, urlparse
@@ -45,11 +44,6 @@ def storage_path_for(user_id: uuid.UUID, upload_id: uuid.UUID) -> str:
     return f"{user_id}/{upload_id}/source"
 
 
-def too_large_message(size_bytes: int, max_mb: int) -> str:
-    size_mb = math.ceil(size_bytes / BYTES_IN_MB)
-    return f"Файл слишком большой: {size_mb} МБ. Максимальный размер файла — {max_mb} МБ"
-
-
 def normalize_youtube_url(url: str) -> str | None:
     """Возвращает ссылку, если это видео YouTube, иначе None."""
     candidate = url.strip()
@@ -86,17 +80,16 @@ def sign_upload(
 ) -> SignUploadResponse:
     limits = plans.upload
     _check_file_type(request.filename, request.content_type, limits)
-    max_mb = limits.max_file_mb(request.mode)
-    if request.size_bytes > limits.max_file_bytes(request.mode):
-        raise ServiceError(413, too_large_message(request.size_bytes, max_mb))
-    entitlements.require_available(db, user.id, user.email, plans, utc_now())
+    ent = entitlements.require_available(db, user.id, user.email, plans, utc_now())
+    # Лимит по тарифу (бесплатно меньше); настоящий размер ещё раз — при регистрации и в воркере.
+    entitlements.check_file_size(ent, plans, request.mode, request.size_bytes)
 
     upload_id = uuid.uuid4()
     upload_url = storage.create_signed_upload_url(storage_path_for(user.id, upload_id))
     return SignUploadResponse(
         upload_id=upload_id,
         upload_url=upload_url,
-        max_size_bytes=limits.max_file_bytes(request.mode),
+        max_size_bytes=entitlements.file_limit_mb(ent, plans, request.mode) * BYTES_IN_MB,
     )
 
 
@@ -107,16 +100,17 @@ def create_project(
     user: AuthenticatedUser,
     request: CreateProjectRequest,
 ) -> Project:
-    entitlements.require_available(db, user.id, user.email, plans, utc_now())
+    ent = entitlements.require_available(db, user.id, user.email, plans, utc_now())
     if isinstance(request.source, UploadSource):
-        return _create_from_upload(db, storage, plans.upload, user, request, request.source)
+        return _create_from_upload(db, storage, plans, ent, user, request, request.source)
     return _create_from_youtube(db, user, request, request.source)
 
 
 def verified_upload(
     db: Session,
     storage: Storage,
-    limits: UploadLimits,
+    plans: PlansConfig,
+    ent: entitlements.Entitlement,
     user: AuthenticatedUser,
     mode: UploadMode,
     upload_id: uuid.UUID,
@@ -133,11 +127,15 @@ def verified_upload(
     if stored is None:
         raise ServiceError(409, "Файл не найден в хранилище. Загрузи его ещё раз")
 
-    max_mb = limits.max_file_mb(mode)
-    if stored.size_bytes > limits.max_file_bytes(mode):
+    try:
+        entitlements.check_file_size(ent, plans, mode, stored.size_bytes)
+    except ServiceError:
         _delete_quietly(storage, path)
-        raise ServiceError(413, too_large_message(stored.size_bytes, max_mb))
-    if stored.content_type is not None and stored.content_type not in limits.allowed_content_types:
+        raise
+    if (
+        stored.content_type is not None
+        and stored.content_type not in plans.upload.allowed_content_types
+    ):
         _delete_quietly(storage, path)
         raise ServiceError(415, "Поддерживаются только видео в форматах MP4 и MOV")
     return path, stored
@@ -146,12 +144,13 @@ def verified_upload(
 def _create_from_upload(
     db: Session,
     storage: Storage,
-    limits: UploadLimits,
+    plans: PlansConfig,
+    ent: entitlements.Entitlement,
     user: AuthenticatedUser,
     request: CreateProjectRequest,
     source: UploadSource,
 ) -> Project:
-    path, stored = verified_upload(db, storage, limits, user, request.mode, source.upload_id)
+    path, stored = verified_upload(db, storage, plans, ent, user, request.mode, source.upload_id)
 
     project = Project(
         user_id=user.id,

@@ -1,4 +1,3 @@
-import datetime as dt
 import uuid
 from typing import Annotated
 
@@ -44,10 +43,7 @@ def _plan_name(value: str) -> PlanName:
     return "free"
 
 
-def _checks(
-    db: DbSession, user_id: uuid.UUID, email: str | None, plans: PlansConfig, now: dt.datetime
-) -> ChecksOut:
-    ent = entitlements.entitlement(db, user_id, email, plans, now)
+def _checks(ent: entitlements.Entitlement, plans: PlansConfig) -> ChecksOut:
     return ChecksOut(
         free_total=ent.free_total,
         free_left=ent.free_left,
@@ -69,6 +65,7 @@ def read_me(user: CurrentUser, db: DbSession) -> MeResponse:
     plan = _plan_name(entitlements.effective_plan(db, user.id, profile.plan, now))
     period = current_period()
     plans = get_plans()
+    ent = entitlements.entitlement(db, user.id, profile.email or user.email, plans, now)
     return MeResponse(
         id=profile.id,
         email=profile.email,
@@ -81,10 +78,11 @@ def read_me(user: CurrentUser, db: DbSession) -> MeResponse:
             minutes_used=float(get_minutes_used(db, user.id, period)),
             minutes_limit=plans.limits_for(plan).minutes_per_month,
         ),
-        checks=_checks(db, user.id, profile.email or user.email, plans, now),
+        checks=_checks(ent, plans),
         upload_limits=UploadLimitsOut(
-            review_max_file_mb=plans.upload.max_file_mb("review"),
-            clipping_max_file_mb=plans.upload.max_file_mb("clipping"),
+            review_max_file_mb=entitlements.file_limit_mb(ent, plans, "review"),
+            clipping_max_file_mb=entitlements.file_limit_mb(ent, plans, "clipping"),
+            paid_max_file_mb=plans.upload.max_file_mb("review"),
             allowed_content_types=list(plans.upload.allowed_content_types),
         ),
         limits_disabled=limits_disabled(),

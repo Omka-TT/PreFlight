@@ -15,6 +15,7 @@
 
 import datetime as dt
 import hashlib
+import math
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
@@ -27,7 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import ConfigurationError, get_settings, limits_disabled
 from app.core.errors import ServiceError
-from app.core.plans import PlansConfig
+from app.core.plans import BYTES_IN_MB, PlansConfig, UploadMode
 from app.db.models import ACTIVE_JOB_STATUSES, AccessPeriod, FreeAllowance, Job, Profile
 from app.services.profiles import get_or_create_profile
 
@@ -265,11 +266,49 @@ def require_available(
     return ent
 
 
-def choose_tier(ent: Entitlement, duration_sec: float, plans: PlansConfig) -> Tier:
-    """Чем платить за проверку ролика этой длины. Нет подходящего — PaywallError."""
+def file_limit_mb(ent: Entitlement, plans: PlansConfig, mode: UploadMode = "review") -> int:
+    """Лимит файла для пользователя: с оплаченным доступом — предел хранилища, иначе меньше."""
+    full = plans.upload.max_file_mb(mode)
+    if ent.paid_active or limits_disabled():
+        return full
+    return min(full, plans.billing.free.max_file_mb)
+
+
+def check_file_size(
+    ent: Entitlement, plans: PlansConfig, mode: UploadMode, size_bytes: int
+) -> None:
+    """Файл больше предела хранилища — 413; больше бесплатного лимита без оплаты — 402
+    (интерфейс показывает «Оплатить»)."""
+    full = plans.upload.max_file_mb(mode)
+    if size_bytes > full * BYTES_IN_MB:
+        raise ServiceError(413, too_large_message(size_bytes, full))
+    limit = file_limit_mb(ent, plans, mode)
+    if size_bytes > limit * BYTES_IN_MB:
+        raise ServiceError(402, _free_file_message(size_bytes, limit, full))
+
+
+def too_large_message(size_bytes: int, max_mb: int) -> str:
+    size_mb = math.ceil(size_bytes / BYTES_IN_MB)
+    return f"Файл слишком большой: {size_mb} МБ. Максимальный размер файла — {max_mb} МБ"
+
+
+def _free_file_message(size_bytes: int, free_mb: int, paid_mb: int) -> str:
+    size_mb = math.ceil(size_bytes / BYTES_IN_MB)
+    return (
+        f"Файл {size_mb} МБ: бесплатно проверяются файлы до {free_mb} МБ. "
+        f"С оплатой — до {paid_mb} МБ. Сожми видео или оплати доступ на странице «Тариф»"
+    )
+
+
+def choose_tier(
+    ent: Entitlement, duration_sec: float, plans: PlansConfig, size_bytes: int | None = None
+) -> Tier:
+    """Чем платить за проверку ролика этой длины и размера. Нет подходящего — PaywallError."""
     free_max = plans.billing.free.max_video_sec
     paid_max = plans.billing.paid_max_video_sec
-    if ent.free_left > 0 and duration_sec <= free_max:
+    free_bytes = plans.billing.free.max_file_mb * BYTES_IN_MB
+    fits_free_size = size_bytes is None or size_bytes <= free_bytes
+    if ent.free_left > 0 and duration_sec <= free_max and fits_free_size:
         return "free"
     if ent.paid_left > 0 and duration_sec <= paid_max:
         return "paid"
@@ -279,6 +318,12 @@ def choose_tier(ent: Entitlement, duration_sec: float, plans: PlansConfig) -> Ti
         raise PaywallError(
             f"Ролик длиннее {_ru_duration(paid_max)}: такие пока не проверяем. "
             f"Сократи ролик до {_ru_duration(paid_max)}"
+        )
+    if size_bytes is not None and not fits_free_size and not ent.paid_active:
+        raise PaywallError(
+            _free_file_message(
+                size_bytes, plans.billing.free.max_file_mb, plans.upload.max_file_mb("review")
+            )
         )
     if duration_sec > free_max and ent.paid_left == 0 and not ent.paid_active:
         raise PaywallError(

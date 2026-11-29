@@ -130,6 +130,26 @@ export function Uploader() {
         maxFileMb,
         allowedContentTypes: limits.allowed_content_types,
       });
+      // Бесплатный лимит файла меньше платного: подсказка и кнопка «Оплатить».
+      const paidMb = limits.paid_max_file_mb ?? 0;
+      if (
+        !check.ok &&
+        check.reason === "size" &&
+        mode === "review" &&
+        paidMb > maxFileMb &&
+        file.size <= paidMb * 1024 * 1024
+      ) {
+        fail(
+          formatMessage(messages.home.errors.fileTooLargeFree, {
+            size: fileSizeMb(file.size),
+            limit: maxFileMb,
+            paid: paidMb,
+          }),
+          null,
+          true,
+        );
+        return;
+      }
       if (!check.ok) {
         const text =
           check.reason === "type"

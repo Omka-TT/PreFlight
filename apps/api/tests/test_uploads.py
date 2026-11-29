@@ -15,7 +15,7 @@ from app.services.cleanup import run_cleanup
 from app.services.covers import cover_path_for
 from app.services.entitlements import email_hash
 from app.services.uploads import normalize_youtube_url, storage_path_for
-from tests.conftest import AuthHeaders, FakeStorage
+from tests.conftest import AuthHeaders, FakeStorage, grant_pro
 
 USER_A = uuid.uuid4()
 USER_B = uuid.uuid4()
@@ -505,6 +505,47 @@ def test_me_reports_effective_upload_limits(client: TestClient, auth_headers: Au
     response = client.get("/api/v1/me", headers=auth_headers(USER_A))
 
     limits = response.json()["upload_limits"]
-    upload = get_plans().upload
-    assert limits["review_max_file_mb"] == upload.max_file_mb("review")
+    plans = get_plans()
+    # Без оплаты — бесплатный лимит файла, с подсказкой платного.
+    assert limits["review_max_file_mb"] == plans.billing.free.max_file_mb
+    assert limits["paid_max_file_mb"] == plans.upload.max_file_mb("review")
     assert "video/mp4" in limits["allowed_content_types"]
+
+
+def test_free_file_limit_is_lower_and_paid_access_lifts_it(
+    client: TestClient, db: Session, storage: FakeStorage, auth_headers: AuthHeaders
+) -> None:
+    plans = get_plans()
+    free_mb = plans.billing.free.max_file_mb
+    paid_mb = plans.upload.max_file_mb("review")
+    assert free_mb < paid_mb
+    body = _sign_body(size_bytes=(free_mb + 1) * MB)
+
+    refused = client.post("/api/v1/uploads/sign", json=body, headers=auth_headers(USER_A))
+    assert refused.status_code == 402
+    assert f"до {free_mb} МБ" in refused.json()["detail"]
+    assert f"до {paid_mb} МБ" in refused.json()["detail"]
+    me = client.get("/api/v1/me", headers=auth_headers(USER_A)).json()["upload_limits"]
+    assert me["review_max_file_mb"] == free_mb and me["paid_max_file_mb"] == paid_mb
+
+    grant_pro(db, USER_A)
+    signed = client.post("/api/v1/uploads/sign", json=body, headers=auth_headers(USER_A))
+    assert signed.status_code == 200
+    assert signed.json()["max_size_bytes"] == paid_mb * MB
+    me = client.get("/api/v1/me", headers=auth_headers(USER_A)).json()["upload_limits"]
+    assert me["review_max_file_mb"] == paid_mb
+
+
+def test_real_size_over_free_limit_is_refused_for_free_user(
+    client: TestClient, db: Session, storage: FakeStorage, auth_headers: AuthHeaders
+) -> None:
+    free_mb = get_plans().billing.free.max_file_mb
+    upload_id = _upload(storage, USER_A, size_bytes=(free_mb + 3) * MB)
+
+    response = client.post(
+        "/api/v1/projects", json=_project_body(upload_id), headers=auth_headers(USER_A)
+    )
+
+    assert response.status_code == 402
+    assert storage.deleted_paths == [storage_path_for(USER_A, upload_id)]
+    assert db.scalars(select(Project)).all() == []
