@@ -463,7 +463,12 @@ def _choose_tier(db: Session, job: Job, duration_sec: float, deps: ProcessingDep
         tier = entitlements.choose_tier(ent, duration_sec, deps.plans)
     except entitlements.PaywallError as exc:
         raise VideoValidationError(entitlements.PAYWALL, exc.message) from exc
-    job.payload = {**(job.payload or {}), "tier": tier}
+    job.payload = {
+        **(job.payload or {}),
+        "tier": tier,
+        # Сколько бесплатных останется после этой проверки (для подсказки о тарифе).
+        "free_left_after": ent.free_left - 1 if tier == "free" else ent.free_left,
+    }
 
 
 def _finish(
@@ -554,8 +559,10 @@ def _save_new(
     key = entitlements.load_key(job.payload) or entitlements.FreeKey(None, False)
     entitlements.charge(db, job.user_id, key, tier, deps.now())
     if not state.has_review:
-        # Момент ценности: первый полный отчёт (подсказка о тарифе — этап 11).
+        # Момент ценности: первый полный отчёт.
         usage_service.record_upsell(db, job.user_id, "first_report")
+    if tier == "free" and (job.payload or {}).get("free_left_after") == 1:
+        usage_service.record_upsell(db, job.user_id, "one_free_left")
     job.payload = {
         **(job.payload or {}),
         "billed_minutes": str(minutes),

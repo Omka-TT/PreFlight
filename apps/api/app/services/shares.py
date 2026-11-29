@@ -14,6 +14,7 @@ import uuid
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.core.config import limits_disabled
 from app.core.errors import ServiceError
 from app.core.security import AuthenticatedUser
 from app.db.models import Project, Report, ReportShare, Video
@@ -25,6 +26,7 @@ from app.schemas.versions import (
     ShareListOut,
     ShareOut,
 )
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
 from app.services.reports import parse_report
@@ -164,11 +166,19 @@ def public_report(db: Session, token: str, *, now: dt.datetime) -> PublicReportO
         expires_at=jobs_service._aware(share.expires_at) or now,
         video_duration_sec=float(video.duration) if video.duration is not None else None,
         report=public,
+        markers_available=_markers_available(db, project, now),
     )
+
+
+def _markers_available(db: Session, project: Project, now: dt.datetime) -> bool:
+    """Маркеры по ссылке — Pro-функция автора отчёта."""
+    return limits_disabled() or entitlements.has_paid_access(db, project.user_id, now)
 
 
 def public_markers(db: Session, token: str, *, now: dt.datetime) -> str:
     from app.services.reports import report_markers_csv
 
-    _share, report, _video, _project = _active_share(db, token, now)
+    _share, report, _video, project = _active_share(db, token, now)
+    if not _markers_available(db, project, now):
+        raise ServiceError(402, "Маркеры по этой ссылке недоступны")
     return report_markers_csv(parse_report(report))

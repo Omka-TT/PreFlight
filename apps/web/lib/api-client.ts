@@ -8,6 +8,8 @@ import type {
   DeleteDataResponse,
   Feature,
   Interest,
+  Upsell,
+  UpsellAction,
   PublicReport,
   ResultIn,
   ResultItem,
@@ -406,5 +408,22 @@ export function submitPayment(token: string, paymentId: string): Promise<ApiResu
     token,
     method: "POST",
     timeoutMs: 45_000,
+  });
+}
+
+/** Следующая подсказка о тарифе (или null). */
+export function getUpsell(token: string): Promise<ApiResult<{ upsell?: Upsell | null }>> {
+  return apiRequest<{ upsell?: Upsell | null }>("/me/upsell", { token });
+}
+
+export function markUpsell(
+  token: string,
+  id: string,
+  action: UpsellAction,
+): Promise<ApiResult<void>> {
+  return apiRequest<void>(`/me/upsell/${encodeURIComponent(id)}`, {
+    token,
+    method: "POST",
+    body: { action },
   });
 }

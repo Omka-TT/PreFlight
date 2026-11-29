@@ -3,9 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Target } from "lucide-react";
 
+import { PaywallMessage } from "@/components/billing/pay-link";
 import { getAccuracy } from "@/lib/api-client";
 import type { Accuracy } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { ApiQueryError } from "@/lib/review-query";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 
 const messages = getMessages();
@@ -15,11 +17,12 @@ const text = messages.accuracy;
 export function AccuracyCard() {
   const accuracy = useQuery({
     queryKey: ["accuracy"],
+    retry: (count, error) => !(error instanceof ApiQueryError && error.status === 402) && count < 2,
     queryFn: async (): Promise<Accuracy> => {
       const token = await getBrowserAccessToken();
       if (!token) throw new Error(messages.home.errors.sessionExpired);
       const result = await getAccuracy(token);
-      if (!result.ok) throw new Error(result.message);
+      if (!result.ok) throw new ApiQueryError(result.message, result.status);
       return result.data;
     },
   });
@@ -33,9 +36,13 @@ export function AccuracyCard() {
       {accuracy.isPending ? (
         <p className="text-muted-foreground mt-2 text-sm">{text.loading}</p>
       ) : accuracy.isError ? (
-        <p role="alert" className="text-danger mt-2 text-sm">
-          {text.loadError}
-        </p>
+        accuracy.error instanceof ApiQueryError && accuracy.error.status === 402 ? (
+          <PaywallMessage className="mt-2" message={accuracy.error.message} status={402} />
+        ) : (
+          <p role="alert" className="text-danger mt-2 text-sm">
+            {text.loadError}
+          </p>
+        )
       ) : (
         <div className="mt-2 space-y-1">
           <p className="text-sm">{accuracy.data.summary}</p>

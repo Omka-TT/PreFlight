@@ -44,7 +44,7 @@ from app.services.profiles import billed_minutes, current_period
 from app.services.review import ReviewDeps
 from app.services.uploads import storage_path_for
 from app.worker import Worker
-from tests.conftest import AuthHeaders, FakeStorage
+from tests.conftest import AuthHeaders, FakeStorage, grant_pro
 from tests.review_fakes import FakeTranscriber, FakeVideoModel, ai_payload, replies
 from tests.video_factory import make_video
 
@@ -882,10 +882,14 @@ def test_markers_csv_has_header_bom_and_advice_rows(
     )
     model = FakeVideoModel(replies(payload))
     _worker(session_factory, _deps(storage, clock, processing_config, model=model)).run_once()
+    url = f"/api/v1/projects/{project_id}/report/markers.csv"
 
-    response = client.get(
-        f"/api/v1/projects/{project_id}/report/markers.csv", headers=auth_headers(USER_A)
-    )
+    # Без оплаченного доступа маркеры не выгружаются.
+    refused = client.get(url, headers=auth_headers(USER_A))
+    assert refused.status_code == 402 and "Экспорт маркеров" in refused.json()["detail"]
+    with session_factory() as db:
+        grant_pro(db, USER_A)
+    response = client.get(url, headers=auth_headers(USER_A))
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
@@ -1252,3 +1256,25 @@ def test_status_poll_of_active_job_is_one_query_without_report_body(
     assert _job(status)["status"] == "queued" and status["report_id"] is not None
     assert len(statements) == 1
     assert "reports.report" not in statements[0]
+
+
+def test_second_free_check_records_one_free_left_hint(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    from app.db.models import UpsellEvent
+
+    db.add(FreeAllowance(email_hash=email_hash(_email(USER_A)), reviews_used=1))
+    db.commit()
+    project_id = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, project_id)
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+
+    kinds = sorted(item.kind for item in db.scalars(select(UpsellEvent)).all())
+    assert kinds == ["first_report", "one_free_left"]

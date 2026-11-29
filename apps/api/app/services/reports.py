@@ -1,6 +1,7 @@
 """Отчёт проверки для пользователя: JSON, ссылка на видео для плеера, маркеры CSV."""
 
 import csv
+import datetime as dt
 import io
 import uuid
 
@@ -11,6 +12,7 @@ from app.core.processing_config import PlaybackConfig
 from app.db.models import Report, Video
 from app.schemas.processing import PlaybackOut, PublicReviewReport, ReportOut
 from app.schemas.review import ReviewReport
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services import usage as usage_service
@@ -132,6 +134,7 @@ def markers_csv(
     Монтажная программа пока не выбрана, поэтому формат общий (этап 9 добавит нужный).
     """
     _video, report = _project_video_report(db, user_id, project_id, video_id)
+    entitlements.require_pro(db, user_id, "markers", dt.datetime.now(dt.UTC))
     usage_service.record_usage(
         db,
         user_id,

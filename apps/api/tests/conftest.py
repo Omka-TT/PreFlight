@@ -1,3 +1,4 @@
+import datetime as dt
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -222,3 +223,20 @@ def auth_headers(signing_key: ec.EllipticCurvePrivateKey) -> AuthHeaders:
         return {"Authorization": f"Bearer {token}"}
 
     return _headers
+
+
+def grant_pro(db: Session, user_id: uuid.UUID) -> None:
+    """Оплаченный период с запасом (сервисы Pro-функций смотрят на настоящее время)."""
+    from app.db.models import AccessPeriod
+
+    db.add(
+        AccessPeriod(
+            user_id=user_id,
+            plan="pro",
+            starts_at=dt.datetime(2000, 1, 1, tzinfo=dt.UTC),
+            ends_at=dt.datetime(2100, 1, 1, tzinfo=dt.UTC),
+            reviews_limit=30,
+            granted_by="script",
+        )
+    )
+    db.commit()

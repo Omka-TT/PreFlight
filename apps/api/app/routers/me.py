@@ -19,12 +19,16 @@ from app.schemas.me import (
     MeResponse,
     OnboardingRequest,
     UploadLimitsOut,
+    UpsellActionRequest,
+    UpsellOut,
+    UpsellResponse,
     UsageOut,
 )
 from app.services import entitlements
 from app.services import interest as interest_service
 from app.services import jobs as jobs_service
 from app.services import onboarding as onboarding_service
+from app.services import usage as usage_service
 from app.services.account import AuthAdmin, DataDeletionFailed, delete_all_data, get_auth_admin
 from app.services.profiles import current_period, get_minutes_used, get_or_create_profile
 from app.services.storage import CoverStorage, get_receipt_storage
@@ -103,6 +107,36 @@ def complete_onboarding(
 ) -> Response:
     """Согласие и ответы трёх шагов (платформа, ниша, цель) — в профиль и заметки тренера."""
     onboarding_service.complete_onboarding(db, user.id, user.email, request, clock())
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/me/upsell")
+def read_upsell(user: CurrentUser, db: DbSession, clock: ClockDep) -> UpsellResponse:
+    """Следующая подсказка о тарифе (каждая показывается один раз)."""
+    event = usage_service.next_upsell(db, user.id, clock())
+    if event is None:
+        return UpsellResponse(upsell=None)
+    delta = (event.context or {}).get("delta")
+    return UpsellResponse(
+        upsell=UpsellOut(
+            id=event.id,
+            kind=event.kind,
+            delta=float(delta) if isinstance(delta, (int, float)) else None,
+        )
+    )
+
+
+@router.post("/me/upsell/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
+def mark_upsell(
+    event_id: uuid.UUID,
+    request: UpsellActionRequest,
+    user: CurrentUser,
+    db: DbSession,
+    clock: ClockDep,
+) -> Response:
+    """Показана, закрыта или нажата. Чужая подсказка — 404."""
+    if not usage_service.mark_upsell(db, user.id, event_id, request.action, clock()):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Подсказка не найдена")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

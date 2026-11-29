@@ -96,13 +96,15 @@ export function PublicReport({ token }: { token: string }) {
             ))}
           </ol>
         )}
-        <a
-          href={publicMarkersUrl(token)}
-          className="text-primary mt-4 inline-flex items-center gap-1 text-sm underline-offset-2 hover:underline"
-        >
-          <Download className="h-4 w-4" aria-hidden="true" />
-          {text.markers}
-        </a>
+        {data.markers_available ? (
+          <a
+            href={publicMarkersUrl(token)}
+            className="text-primary mt-4 inline-flex items-center gap-1 text-sm underline-offset-2 hover:underline"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            {text.markers}
+          </a>
+        ) : null}
       </section>
       <section>
         <h2 className="font-semibold">{reportText.criteria}</h2>

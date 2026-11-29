@@ -1,11 +1,11 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, CircleCheck, CloudUpload, LoaderCircle, Sparkles } from "lucide-react";
-import Link from "next/link";
+import { CircleAlert, CircleCheck, CloudUpload, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 
+import { PayLink } from "@/components/billing/pay-link";
 import { useUserId } from "@/components/shell/user-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -555,15 +555,7 @@ function UploadStatus({
           {messages.common.retry}
         </Button>
       ) : null}
-      {phase.needsPayment ? (
-        <Link
-          href="/billing"
-          className="shine cta hover:shadow-glow focus-visible:ring-ring rounded-control inline-flex h-9 items-center gap-1.5 px-4 text-sm font-semibold transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none"
-        >
-          <Sparkles className="h-4 w-4" aria-hidden="true" />
-          {messages.review.start.payButton}
-        </Link>
-      ) : null}
+      {phase.needsPayment ? <PayLink /> : null}
     </div>
   );
 }

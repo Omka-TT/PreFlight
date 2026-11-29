@@ -174,7 +174,7 @@ export interface paths {
         };
         /**
          * Accuracy
-         * @description Личная точность: только по видео автора.
+         * @description Личная точность: только по видео автора, с оплаченным доступом (иначе 402).
          */
         get: operations["accuracy_api_v1_me_accuracy_get"];
         put?: never;
@@ -263,6 +263,46 @@ export interface paths {
          * @description Согласие и ответы трёх шагов (платформа, ниша, цель) — в профиль и заметки тренера.
          */
         post: operations["complete_onboarding_api_v1_me_onboarding_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/upsell": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Upsell
+         * @description Следующая подсказка о тарифе (каждая показывается один раз).
+         */
+        get: operations["read_upsell_api_v1_me_upsell_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/upsell/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Upsell
+         * @description Показана, закрыта или нажата. Чужая подсказка — 404.
+         */
+        post: operations["mark_upsell_api_v1_me_upsell__event_id__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1442,6 +1482,11 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+            /**
+             * Markers Available
+             * @default false
+             */
+            markers_available: boolean;
             report: components["schemas"]["PublicReviewReport"];
             /** Title */
             title: string;
@@ -1716,6 +1761,36 @@ export interface components {
              * Format: uuid
              */
             upload_id: string;
+        };
+        /** UpsellActionRequest */
+        UpsellActionRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "shown" | "dismissed" | "clicked";
+        };
+        /**
+         * UpsellOut
+         * @description Подсказка о тарифе в момент ценности; текст — в интерфейсе по виду.
+         */
+        UpsellOut: {
+            /** Delta */
+            delta?: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "first_report" | "score_improved" | "one_free_left";
+        };
+        /** UpsellResponse */
+        UpsellResponse: {
+            upsell: components["schemas"]["UpsellOut"] | null;
         };
         /** UsageOut */
         UsageOut: {
@@ -2192,6 +2267,59 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["OnboardingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_upsell_api_v1_me_upsell_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpsellResponse"];
+                };
+            };
+        };
+    };
+    mark_upsell_api_v1_me_upsell__event_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsellActionRequest"];
             };
         };
         responses: {

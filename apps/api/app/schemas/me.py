@@ -54,6 +54,25 @@ class MeResponse(BaseModel):
 Feature = Literal["calendar", "brand"]
 
 
+class UpsellOut(BaseModel):
+    """Подсказка о тарифе в момент ценности; текст — в интерфейсе по виду."""
+
+    id: uuid.UUID
+    kind: Literal["first_report", "score_improved", "one_free_left"]
+    # Для «оценка выросла» — на сколько баллов.
+    delta: float | None = None
+
+
+class UpsellResponse(BaseModel):
+    upsell: UpsellOut | None
+
+
+class UpsellActionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["shown", "dismissed", "clicked"]
+
+
 class InterestRequest(BaseModel):
     feature: Feature
 

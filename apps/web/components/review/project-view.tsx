@@ -9,7 +9,6 @@ import {
   Film,
   LoaderCircle,
   PlayCircle,
-  Sparkles,
   RotateCw,
   SearchX,
   VideoOff,
@@ -21,6 +20,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { browserReviewDeps } from "@/components/review/deps";
 import { ReportView } from "@/components/review/report-view";
+import { PayLink } from "@/components/billing/pay-link";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -432,19 +432,6 @@ export function etaText(seconds: number): string {
     return text.processing.etaMinute;
   }
   return formatMessage(text.processing.etaMinutes, { minutes: Math.round(seconds / 60) });
-}
-
-/** Кнопка на страницу «Тариф» под сообщением о том, что проверки закончились. */
-function PayLink() {
-  return (
-    <Link
-      href="/billing"
-      className="shine cta hover:shadow-glow focus-visible:ring-ring rounded-control mt-3 inline-flex h-9 items-center gap-1.5 px-4 text-sm font-semibold transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none"
-    >
-      <Sparkles className="h-4 w-4" aria-hidden="true" />
-      {text.start.payButton}
-    </Link>
-  );
 }
 
 function FailedPanel({ job }: { job: Job }) {

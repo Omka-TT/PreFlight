@@ -4,9 +4,11 @@ import { useMutation } from "@tanstack/react-query";
 import { Download, GitCompare, Share2, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { PaywallMessage } from "@/components/billing/pay-link";
 import { Button } from "@/components/ui/button";
 import { downloadMarkers } from "@/lib/api-client";
 import { getMessages } from "@/lib/i18n";
+import { ApiQueryError } from "@/lib/review-query";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 
 const messages = getMessages();
@@ -43,7 +45,9 @@ export function ReportActions({
       }
       const result = await downloadMarkers(token, projectId, videoId);
       if (!result.ok) {
-        throw new Error(text.markersError);
+        throw result.status === 402
+          ? new ApiQueryError(result.message, 402)
+          : new Error(text.markersError);
       }
       const url = URL.createObjectURL(result.data);
       const link = document.createElement("a");
@@ -97,9 +101,13 @@ export function ReportActions({
         </Button>
       </div>
       {markers.isError ? (
-        <p role="alert" className="text-danger mt-2 text-xs">
-          {markers.error.message}
-        </p>
+        markers.error instanceof ApiQueryError ? (
+          <PaywallMessage className="mt-2" message={markers.error.message} status={402} />
+        ) : (
+          <p role="alert" className="text-danger mt-2 text-xs">
+            {markers.error.message}
+          </p>
+        )
       ) : null}
     </div>
   );

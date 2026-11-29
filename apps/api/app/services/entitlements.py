@@ -200,6 +200,28 @@ def effective_plan(db: Session, user_id: uuid.UUID, profile_plan: str, now: dt.d
     return period.plan if period is not None else profile_plan
 
 
+ProFeature = Literal["compare", "markers", "accuracy"]
+PRO_MESSAGES: dict[ProFeature, str] = {
+    "compare": (
+        "Первое сравнение версий бесплатно, дальше — с оплаченным доступом. "
+        "Оплати доступ на странице «Тариф»"
+    ),
+    "markers": "Экспорт маркеров — с оплаченным доступом. Оплати доступ на странице «Тариф»",
+    "accuracy": "Личная точность — с оплаченным доступом. Оплати доступ на странице «Тариф»",
+}
+
+
+def has_paid_access(db: Session, user_id: uuid.UUID, now: dt.datetime) -> bool:
+    """Действует ли оплаченный период (Pro-функции: сравнение, маркеры, точность)."""
+    return _current_period(db, user_id, now) is not None
+
+
+def require_pro(db: Session, user_id: uuid.UUID, feature: ProFeature, now: dt.datetime) -> None:
+    if limits_disabled() or has_paid_access(db, user_id, now):
+        return
+    raise ServiceError(402, PRO_MESSAGES[feature])
+
+
 def no_checks_message(ent: Entitlement, plans: PlansConfig) -> str:
     if ent.disposable and ent.paid_left == 0:
         return (

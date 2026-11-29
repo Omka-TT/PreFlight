@@ -389,6 +389,7 @@ describe("экраны этапа 7 загружаются и рендерятс
       checked_at: NOW,
       expires_at: NOW,
       video_duration_sec: 54,
+      markers_available: true,
       report,
     };
     const html = render(<PublicReport token="abc" />, (client) =>
@@ -468,5 +469,41 @@ describe("счётчик проверок в сайдбаре", () => {
     );
     expect(html).toContain("Проверки закончились");
     expect(html).toContain("/billing");
+  });
+});
+
+describe("платная стена и подсказки о тарифе", () => {
+  it("подсказка «оценка выросла» с числом и кнопкой «Оплатить»", async () => {
+    const { UpsellBanner } = await import("@/components/billing/upsell-banner");
+    const html = render(<UpsellBanner />, (client) =>
+      client.setQueryData(["upsell"], {
+        id: "66666666-6666-4666-8666-666666666666",
+        kind: "score_improved",
+        delta: 7.4,
+      }),
+    );
+    expect(html).toContain("Оценка выросла на 7");
+    expect(html).toContain("/billing");
+  });
+
+  it("без подсказки блока нет", async () => {
+    const { UpsellBanner } = await import("@/components/billing/upsell-banner");
+    expect(render(<UpsellBanner />, (client) => client.setQueryData(["upsell"], null))).toBe("");
+  });
+
+  it("публичная страница без доступа автора — без маркеров", async () => {
+    const { PublicReport } = await import("@/components/public/public-report");
+    const html = render(<PublicReport token="abc" />, (client) =>
+      client.setQueryData(["public-report", "abc"], {
+        title: "Обзор",
+        version_number: 1,
+        checked_at: NOW,
+        expires_at: NOW,
+        video_duration_sec: 54,
+        markers_available: false,
+        report,
+      }),
+    );
+    expect(html).not.toContain("Скачать маркеры (CSV)");
   });
 });

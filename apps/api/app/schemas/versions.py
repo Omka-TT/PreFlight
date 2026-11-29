@@ -161,3 +161,5 @@ class PublicReportOut(BaseModel):
     expires_at: dt.datetime
     video_duration_sec: float | None
     report: PublicReviewReport
+    # Маркеры CSV по ссылке — только если у автора оплаченный доступ.
+    markers_available: bool = False

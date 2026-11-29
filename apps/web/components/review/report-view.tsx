@@ -5,6 +5,7 @@ import { CircleAlert, CircleHelp } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import type { CoachChatHandle, CoachRequest } from "@/components/coach/coach-chat";
+import { UpsellBanner } from "@/components/billing/upsell-banner";
 import { CoachPanel } from "@/components/coach/coach-panel";
 import { EmptyState } from "@/components/empty-state";
 import { Reveal } from "@/components/motion";
@@ -132,6 +133,8 @@ function ReportContent({
         <div className="animate-rise-in stagger" style={staggerStyle(0)}>
           <ScoreCard data={data} />
         </div>
+
+        <UpsellBanner />
 
         {/* На телефоне действия ниже отчёта: сначала балл и советы. */}
         <div
