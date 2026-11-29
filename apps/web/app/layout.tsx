@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import type { ReactNode } from "react";
 
@@ -18,6 +18,13 @@ const messages = getMessages();
 export const metadata: Metadata = {
   title: messages.app.name,
   description: messages.app.description,
+};
+
+// Телефон: env(safe-area-inset-*) у нижнего меню учитывает «полоску» iPhone.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

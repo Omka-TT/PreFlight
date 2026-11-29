@@ -254,7 +254,7 @@ export function LoginForm({
                 <button
                   type="button"
                   onClick={() => switchMode("reset")}
-                  className="text-primary focus-visible:ring-ring cursor-pointer rounded text-xs underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                  className="text-primary focus-visible:ring-ring -my-3 cursor-pointer rounded py-3 text-xs underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:outline-none"
                 >
                   {text.forgot}
                 </button>
@@ -322,7 +322,7 @@ export function LoginForm({
       <button
         type="button"
         onClick={() => switchMode(mode === "signIn" ? "signUp" : "signIn")}
-        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-4 w-full cursor-pointer rounded-md text-center text-sm transition duration-200 focus-visible:ring-2 focus-visible:outline-none"
+        className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-2 min-h-11 w-full cursor-pointer rounded-md text-center text-sm transition duration-200 focus-visible:ring-2 focus-visible:outline-none"
       >
         {mode === "signIn" ? text.switchToSignUp : text.switchToSignIn}
       </button>

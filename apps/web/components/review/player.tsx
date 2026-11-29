@@ -46,7 +46,7 @@ export function Player({
     );
   }
   return (
-    <div className="space-y-3 max-lg:mx-auto max-lg:max-w-72">
+    <div className="space-y-3 max-lg:mx-auto max-lg:max-w-72 max-sm:max-w-56">
       {playback.data ? (
         <video
           ref={videoRef}

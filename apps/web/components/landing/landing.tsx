@@ -326,7 +326,7 @@ function Footer() {
   const nav = text.nav;
   const footer = text.footer;
   const link =
-    "text-muted-foreground hover:text-foreground focus-visible:ring-ring rounded text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none";
+    "text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-10 items-center rounded text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none";
   return (
     <footer className="border-hairline border-t">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:grid-cols-[2fr_1fr_1fr] sm:px-6">
@@ -336,7 +336,7 @@ function Footer() {
         </div>
         <nav aria-label={footer.product}>
           <p className="text-sm font-semibold">{footer.product}</p>
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-2">
             <li>
               <a href="#how" className={link}>
                 {nav.how}
@@ -361,7 +361,7 @@ function Footer() {
         </nav>
         <nav aria-label={footer.legal}>
           <p className="text-sm font-semibold">{footer.legal}</p>
-          <ul className="mt-3 space-y-2">
+          <ul className="mt-2">
             <li>
               <Link href="/legal/terms" className={link}>
                 {footer.terms}

@@ -19,7 +19,7 @@ export function Logo({
       href={href}
       aria-label={name}
       className={cn(
-        "group/logo focus-visible:ring-ring inline-flex items-center gap-2.5 rounded-lg focus-visible:ring-2 focus-visible:outline-none",
+        "group/logo focus-visible:ring-ring inline-flex min-h-10 items-center gap-2.5 rounded-lg focus-visible:ring-2 focus-visible:outline-none",
         className,
       )}
     >

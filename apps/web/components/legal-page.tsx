@@ -20,7 +20,10 @@ export function LegalPage({ document }: { document: Document }) {
   };
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-10 md:py-16">
-      <Link href="/" className="text-muted-foreground hover:text-foreground text-sm">
+      <Link
+        href="/"
+        className="text-muted-foreground hover:text-foreground inline-flex min-h-10 items-center text-sm"
+      >
         ← {text.back}
       </Link>
       <article className="surface animate-rise-in mt-4 p-6 md:p-10">

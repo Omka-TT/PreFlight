@@ -52,7 +52,7 @@ export function LandingNavbar() {
             aria-controls="landing-menu"
             aria-label={open ? text.closeMenu : text.openMenu}
             onClick={() => setOpen((value) => !value)}
-            className="text-foreground focus-visible:ring-ring rounded-control inline-flex h-9 w-9 items-center justify-center focus-visible:ring-2 focus-visible:outline-none md:hidden"
+            className="text-foreground focus-visible:ring-ring rounded-control inline-flex h-11 w-11 items-center justify-center focus-visible:ring-2 focus-visible:outline-none md:hidden"
           >
             {open ? (
               <X className="h-5 w-5" aria-hidden="true" />
