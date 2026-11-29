@@ -34,6 +34,8 @@ const messages = getMessages();
 const text = messages.billing;
 
 export const BILLING_QUERY_KEY = "billing";
+// Свой QR владельца лежит в public/images/qr-payment.png вне Git.
+const QR_FALLBACK = "/images/qr-payment.example.png";
 const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
 // Статус платежа опрашивается, пока админ не нажал «Подтвердить» или «Отклонить».
@@ -346,10 +348,15 @@ function PaymentPanel({
       <div className="mt-5 grid gap-6 md:grid-cols-[240px_1fr]">
         <div>
           <div className="bg-card rounded-card shadow-raised overflow-hidden p-3">
-            {/* Статический QR банка; файл заменяет владелец (public/images/qr-payment.png). */}
+            {/* Статический QR банка: public/images/qr-payment.png (вне Git). */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/qr-payment.png"
+              // Своего QR нет (новый сервер, файл вне Git) — заглушка.
+              onError={(event) => {
+                const image = event.currentTarget;
+                if (!image.src.endsWith(QR_FALLBACK)) image.src = QR_FALLBACK;
+              }}
               alt={text.qrAlt}
               width={240}
               height={240}

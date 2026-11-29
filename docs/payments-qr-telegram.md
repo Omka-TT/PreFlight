@@ -70,7 +70,7 @@
 Запуск:
 
 1. Миграция (из `apps/api`): `alembic upgrade head --sql` — сверить, затем `alembic upgrade head`.
-2. QR из банка — заменить `apps/web/public/images/qr-payment.png` (сейчас заглушка).
+2. QR из банка — `apps/web/public/images/qr-payment.png` (вне Git, в `.gitignore`); без него показывается заглушка `qr-payment.example.png`.
 3. `.env` (в корне): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`
    (длинная случайная строка, только `A-Z a-z 0-9 _ -`).
    `chat_id`: написать боту любое сообщение и открыть

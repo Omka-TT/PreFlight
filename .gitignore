@@ -37,3 +37,5 @@ desktop.ini
 .vscode/*
 !.vscode/extensions.json
 apps/web/AGENTS.md
+# Личный QR-код оплаты владельца — вне Git (заглушка: qr-payment.example.png).
+apps/web/public/images/qr-payment.png
