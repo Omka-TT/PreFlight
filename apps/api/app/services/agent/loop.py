@@ -461,23 +461,26 @@ def _known_numbers(
 class _Hook:
     vocabulary: HookVocabulary
     morph: Any
+    # Просьба переписать хук: проверяются варианты (и пункты списка), иначе — тексты в «».
+    hook: bool
 
     def invented(self, text: str) -> list[str]:
-        return invented_in_answer(text, self.vocabulary, self.morph)
+        return invented_in_answer(text, self.vocabulary, self.morph, hook=self.hook)
 
     def rejects(self, text: str) -> bool:
         return bool(self.invented(text))
 
 
 def _hook_vocabulary(ctx: ToolContext, setup: AnswerSetup) -> _Hook | None:
-    """Словарь для проверки вариантов хука; None — вопрос не про хук или нет данных."""
-    if not setup.hook_request or setup.project_id is None:
+    """Словарь речи и темы ролика для проверки новых формулировок (хук, текст на экране,
+    призыв): выдуманные названия и бренды. None — разговор не о проекте или нет отчёта."""
+    if setup.project_id is None:
+        return None
+    source = hook_source(ctx, setup.project_id)
+    if source is None:
         return None
     morph = wordcheck.analyzer()
-    source = hook_source(ctx, setup.project_id)
-    if morph is None or source is None or not source[0]:
-        return None
-    return _Hook(build_vocabulary(source[0], source[1], morph), morph)
+    return _Hook(build_vocabulary(source[0], source[1], morph), morph, setup.hook_request)
 
 
 def _problems(

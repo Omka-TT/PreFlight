@@ -3,6 +3,7 @@
 import pytest
 
 from app.services.agent.answer_format import (
+    NEXT_STEP_OFFER,
     is_what_else,
     polish,
     step_violations,
@@ -153,7 +154,7 @@ def test_nothing_left_is_not_called_no_problems(refs: KnownRefs) -> None:
 
     assert polish(text, refs, question="Что ещё можно улучшить?", advised=advised).text == (
         "Остальное я уже назвал: призыв к действию, хук, громкость. Других замечаний в отчёте "
-        "нет. [совет:ai-cta] [совет:ai-hook] [совет:measured-loudness]"
+        "нет. [совет:ai-cta] [совет:ai-hook] [совет:measured-loudness]\n\n" + NEXT_STEP_OFFER
     )
 
 

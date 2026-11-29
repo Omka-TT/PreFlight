@@ -16,6 +16,9 @@ from app.services.agent.tools import report_priorities
 
 PLAN_ITEMS = 3
 CODE_MODEL = "code"
+GREETING_OFFER = (
+    "С чего начнём: перепишу первую фразу — дам 3 варианта — или разберём первый пункт подробно?"
+)
 
 
 def greeting_text(parsed: ReviewReport, threshold: int, refs: KnownRefs) -> str:
@@ -35,5 +38,6 @@ def greeting_text(parsed: ReviewReport, threshold: int, refs: KnownRefs) -> str:
     lines = [head]
     for number, item in enumerate(priorities, start=1):
         lines.append(f"{number}) {item['text']} [совет:{item['advice_id']}]")
-    lines.append("Спроси про любой пункт — разберём подробнее.")
+    # Как в ответах модели (промпт v10): последней строкой — предложение следующего шага.
+    lines.append(GREETING_OFFER)
     return polish("\n".join(lines), refs).text

@@ -1,9 +1,13 @@
-"""Варианты хука: каждое существительное — из речи первых 30 секунд или из темы ролика.
+"""Новые формулировки тренера (хук, текст на экране, призыв): без выдуманных названий.
 
-До 25.11.2026 такая проверка была только в coach_eval.py (на примерном отчёте); в приложении
-варианты не проверялись. Слова сравниваются по начальной форме (pymorphy3): «автосалоном» и
-«автосалон» — одно слово. Латиница (Mazda, Carbon) и числа — по написанию. Нет словаря —
-проверка выключена.
+С 29.11.2026 (промпт v10, решение владельца) формулировки свободные: код не требует, чтобы
+каждое существительное было из речи. Запрещены только выдуманные факты:
+- числа — общая проверка чисел (answer_format.unknown_numbers);
+- обещания результата — фильтр обещаний (forbidden_phrases);
+- названия, имена и бренды — здесь: слово с заглавной буквы не в начале предложения или
+  латиницей, которого нет в речи ролика и теме из отчёта.
+Сравнение — по написанию и, если есть словарь pymorphy3, по начальной форме («Бишкеке» и
+«Бишкек» — одно слово). До 29.11.2026 проверялись все существительные вариантов хука.
 """
 
 import re
@@ -11,7 +15,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-HOOK_SPEECH_SEC = 30.0
+# Сколько речи читается для проверки формулировок: вся речь ролика (до 3 минут).
+HOOK_SPEECH_SEC = 600.0
 _HOOK = re.compile(r"хук|перв\w+ фраз|начал\w+ ролик", re.IGNORECASE)
 # Просьба написать варианты, а не вопрос «почему хук слабый» (там пункты — шаги, не варианты).
 _REWRITE = re.compile(r"перепи[шс]|вариант|придума|предлож|напиш|сформулир", re.IGNORECASE)
@@ -19,11 +24,27 @@ _QUOTED = re.compile(r"«([^»]+)»|[\"“„]([^\"“”„]+)[\"“”]")
 _ITEM = re.compile(r"\s*\d{1,2}\)\s+")
 _ADVICE = re.compile(r"\[совет:([a-z0-9_-]{1,40})\]")
 HOOK_ADVICE = "ai-hook"
-# Слова о самой правке, а не о ролике: «перезапиши первую фразу: …».
-_EDITING = frozenset(
-    {"хук", "фраза", "вариант", "начало", "ролик", "видео", "акцент", "секунда", "вопрос", "речь"}
-)
 _TOKEN = re.compile(r"[A-Za-zА-Яа-яЁё]+(?:-[A-Za-zА-Яа-яЁё]+)*|\d+")
+_SENTENCE = re.compile(r"(?<=[.!?…])\s+")
+# Платформы и сам сервис — не выдуманные названия: «Подпишись, если смотришь в TikTok».
+_KNOWN_NAMES = frozenset(
+    {
+        "tiktok",
+        "тикток",
+        "тиктоке",
+        "reels",
+        "рилс",
+        "shorts",
+        "шортс",
+        "youtube",
+        "ютуб",
+        "ютубе",
+        "instagram",
+        "инстаграм",
+        "инстаграме",
+        "preflight",
+    }
+)
 
 
 def is_hook_request(text: str) -> bool:
@@ -39,26 +60,35 @@ class HookVocabulary:
 def build_vocabulary(speech: Iterable[str], topic: str, morph: Any) -> HookVocabulary:
     tokens = {token.lower() for text in (*speech, topic) for token in _TOKEN.findall(str(text))}
     lemmas: set[str] = set()
-    for token in tokens:
-        if re.search(r"[а-яё]", token):
-            lemmas |= {parse.normal_form for parse in morph.parse(token)}
+    if morph is not None:
+        for token in tokens:
+            if re.search(r"[а-яё]", token):
+                lemmas |= {parse.normal_form for parse in morph.parse(token)}
     return HookVocabulary(frozenset(lemmas), frozenset(tokens))
 
 
-def invented_nouns(variant: str, vocabulary: HookVocabulary, morph: Any) -> list[str]:
-    """Существительные, имена и числа варианта, которых нет в речи и теме."""
+def _known(lower: str, vocabulary: HookVocabulary, morph: Any) -> bool:
+    if lower in vocabulary.tokens or lower in _KNOWN_NAMES:
+        return True
+    if morph is not None and re.search(r"[а-яё]", lower):
+        return any(parse.normal_form in vocabulary.lemmas for parse in morph.parse(lower))
+    return False
+
+
+def invented_names(text: str, vocabulary: HookVocabulary, morph: Any) -> list[str]:
+    """Названия, имена и бренды формулировки, которых нет в речи и теме ролика."""
     found: list[str] = []
-    for token in _TOKEN.findall(variant):
-        lower = token.lower()
-        if lower in vocabulary.tokens or lower in found:
-            continue
-        if re.search(r"[а-яё]", lower):
-            parses = morph.parse(lower)
-            if not parses or str(parses[0].tag.POS) != "NOUN":
+    for sentence in _SENTENCE.split(text.strip()):
+        tokens = _TOKEN.findall(sentence)
+        for index, token in enumerate(tokens):
+            if token.isdigit():
                 continue
-            if any(p.normal_form in vocabulary.lemmas | _EDITING for p in parses):
+            latin = bool(re.search(r"[A-Za-z]", token))
+            capital = token[:1].isupper() and index > 0
+            lower = token.lower()
+            if not (latin or capital) or lower in found or _known(lower, vocabulary, morph):
                 continue
-        found.append(lower)
+            found.append(lower)
     return found
 
 
@@ -67,8 +97,7 @@ def quoted(text: str) -> list[str]:
 
 
 def variants(text: str) -> list[str]:
-    """Варианты хука: всё в кавычках, а пункт списка без кавычек — целиком (до 25.11.2026
-    варианты без «» не проверялись)."""
+    """Варианты хука: всё в кавычках, а пункт списка без кавычек — целиком."""
     found = quoted(text)
     for line in text.split("\n"):
         item = _ITEM.match(line)
@@ -79,8 +108,11 @@ def variants(text: str) -> list[str]:
     return found
 
 
-def invented_in_answer(text: str, vocabulary: HookVocabulary, morph: Any) -> list[str]:
+def invented_in_answer(
+    text: str, vocabulary: HookVocabulary, morph: Any, *, hook: bool = True
+) -> list[str]:
+    """Выдуманные названия в новых формулировках: варианты хука (hook) или любые тексты в «»."""
     found: list[str] = []
-    for variant in variants(text):
-        found += [word for word in invented_nouns(variant, vocabulary, morph) if word not in found]
+    for variant in variants(text) if hook else quoted(text):
+        found += [word for word in invented_names(variant, vocabulary, morph) if word not in found]
     return found

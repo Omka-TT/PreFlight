@@ -33,6 +33,7 @@ from app.services.agent.model import ToolCall, ToolResult, ToolSpec
 from app.services.agent.report_facts import (
     REPORT_LABELS,
     build_facts,
+    numbers_in,
     report_numbers,
     sourced_values,
     strong_criteria,
@@ -92,6 +93,11 @@ class LogResultArgs(ProjectArgs):
 class NoteArgs(_Args):
     key: Literal["platform", "niche", "goal", "style", "frequent_mistakes"]
     value: str = Field(min_length=1, max_length=500)
+
+
+# Речь в контексте тренера: фраза до паузы, знака конца предложения или 14 слов.
+SPEECH_PAUSE_SEC = 0.8
+SPEECH_SEGMENT_WORDS = 14
 
 
 def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -277,6 +283,16 @@ def report_priorities(parsed: ReviewReport) -> list[dict[str, Any]]:
 def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
     project = _own_project(ctx, args.project_id)
     video, report = _report_of(ctx, project)
+    data, refs = report_payload(project, video, report)
+    ctx.refs.merge(refs)
+    return data
+
+
+def report_payload(
+    project: Project, video: Video, report: Report
+) -> tuple[dict[str, Any], KnownRefs]:
+    """Отчёт для тренера (инструмент get_report и контекст разговора о проекте) и то, на что
+    тренер может ссылаться: советы, секунды, числа."""
     parsed = parse_report(report)
     duration = float(video.duration) if video.duration is not None else None
     refs = report_refs(parsed, duration)
@@ -344,8 +360,48 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
             {"title": c.title, "score": c.score} for c in strong_criteria(parsed, threshold)
         ],
     }
-    ctx.refs.merge(refs)
-    return data
+    return data, refs
+
+
+def speech_segments(words: list[Any], *, max_words: int = 1500) -> list[dict[str, Any]]:
+    """Вся речь ролика фразами с секундой начала: короче, чем слово за словом (ролик до
+    3 минут — около тысячи токенов). Фраза заканчивается на паузе от 0,8 с, на знаке конца
+    предложения или через 14 слов."""
+    segments: list[dict[str, Any]] = []
+    current: list[str] = []
+    start: float | None = None
+    last_end: float | None = None
+    for word in words[:max_words]:
+        if not isinstance(word, dict) or not isinstance(word.get("start"), int | float):
+            continue
+        text = clean_text(str(word.get("word", "")), 60).strip()
+        if not text:
+            continue
+        begin = float(word["start"])
+        pause = last_end is not None and begin - last_end >= SPEECH_PAUSE_SEC
+        if current and (pause or len(current) >= SPEECH_SEGMENT_WORDS):
+            segments.append({"start": round(start or 0.0, 1), "text": " ".join(current)})
+            current, start = [], None
+        if start is None:
+            start = begin
+        current.append(text)
+        end = word.get("end")
+        last_end = float(end) if isinstance(end, int | float) else begin
+        if text.endswith((".", "!", "?", "…")):
+            segments.append({"start": round(start, 1), "text": " ".join(current)})
+            current, start = [], None
+    if current:
+        segments.append({"start": round(start or 0.0, 1), "text": " ".join(current)})
+    return segments
+
+
+def speech_refs(segments: list[dict[str, Any]], duration: float | None) -> KnownRefs:
+    """Секунды фраз и числа, произнесённые в ролике: на них тренер может ссылаться."""
+    refs = KnownRefs(duration_sec=duration)
+    for segment in segments:
+        refs.seconds.add(float(segment["start"]))
+        refs.numbers |= numbers_in(str(segment["text"]))
+    return refs
 
 
 def get_transcript_excerpt(ctx: ToolContext, args: TranscriptArgs) -> dict[str, Any]:

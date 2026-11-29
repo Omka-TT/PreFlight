@@ -1,11 +1,12 @@
-"""Варианты хука: существительные только из речи 0-30 с и темы."""
+"""Новые формулировки тренера: свободные слова можно, выдуманные названия и бренды — нет
+(решение владельца 29.11.2026, промпт v10)."""
 
 import pytest
 
 from app.services.agent.hook_facts import (
     build_vocabulary,
     invented_in_answer,
-    invented_nouns,
+    invented_names,
     is_hook_request,
 )
 
@@ -20,26 +21,42 @@ TOPIC = "Секретный автосалон Mazda в Need for Speed Carbon"
 VOCABULARY = build_vocabulary(SPEECH, TOPIC, MORPH)
 
 
-def test_words_of_speech_and_topic_in_any_form_are_allowed() -> None:
-    variant = "Как открыть секретный автосалон Mazda в Need for Speed Carbon с помощью чит-кода"
+def test_free_wording_with_names_from_the_video_is_allowed() -> None:
+    # Новые слова («тайный», «гараж», «знают») — можно; Mazda и NFS есть в речи.
+    variant = "Только один из ста фанатов NFS знает про тайный гараж Mazda"
 
-    assert invented_nouns(variant, VOCABULARY, MORPH) == []
+    assert invented_names(variant, VOCABULARY, MORPH) == []
 
 
-def test_invented_nouns_names_and_numbers_are_found() -> None:
-    assert invented_nouns("Тайна гаража Porsche за 5 минут", VOCABULARY, MORPH) == [
-        "тайна",
-        "гаража",
+def test_invented_brands_and_names_are_found() -> None:
+    assert invented_names("Тайный гараж Porsche, о котором молчит Илон", VOCABULARY, MORPH) == [
         "porsche",
-        "5",
-        "минут",
+        "илон",
     ]
 
 
-def test_only_quoted_variants_are_checked() -> None:
-    answer = "Сделай акцент на тайне: «Секретный салон Mazda». Или: «Гараж Mazda»."
+def test_first_word_of_sentence_and_platforms_are_not_names() -> None:
+    variant = "Смотри до конца. Сохрани, чтобы найти в TikTok"
 
-    assert invented_in_answer(answer, VOCABULARY, MORPH) == ["гараж"]
+    assert invented_names(variant, VOCABULARY, MORPH) == []
+
+
+def test_name_in_another_form_is_the_same_name() -> None:
+    vocabulary = build_vocabulary(["Я живу в Бишкеке"], "", MORPH)
+
+    assert invented_names("Лучший вид на Бишкек", vocabulary, MORPH) == []
+
+
+def test_without_dictionary_names_are_compared_by_spelling() -> None:
+    vocabulary = build_vocabulary(SPEECH, TOPIC, None)
+
+    assert invented_names("Секрет Mazda и BMW", vocabulary, None) == ["bmw"]
+
+
+def test_any_quoted_wording_is_checked_outside_hook_requests() -> None:
+    answer = "На экран поставь «Секрет Mazda», а в финал — «Подпишись на канал Ferrari»."
+
+    assert invented_in_answer(answer, VOCABULARY, MORPH, hook=False) == ["ferrari"]
 
 
 def test_hook_question_is_recognized() -> None:
@@ -56,13 +73,11 @@ def test_step_of_another_advice_is_not_a_variant() -> None:
     assert invented_in_answer(answer, VOCABULARY, MORPH) == []
 
 
-def test_variants_without_guillemets_are_checked_too() -> None:
-    # Ответ 25.11.2026: первая фраза в прямых кавычках, варианты — пунктами без кавычек.
+def test_list_variants_without_guillemets_are_checked_for_hook() -> None:
     answer = (
         'Сейчас: "Наверняка заядлые фанаты серии NFS".\n\n'
-        "1) В Need for Speed Carbon есть секретный салон Mazda, который открывается через "
-        "чит-код.\n"
-        "2) Перезапиши фразу: тайный гараж Mazda на 0:01. [совет:ai-hook]"
+        "1) В Need for Speed Carbon есть секретный салон Mazda.\n"
+        "2) Тайный гараж Lamborghini открывается чит-кодом. [совет:ai-hook]"
     )
 
-    assert invented_in_answer(answer, VOCABULARY, MORPH) == ["гараж"]
+    assert invented_in_answer(answer, VOCABULARY, MORPH) == ["lamborghini"]

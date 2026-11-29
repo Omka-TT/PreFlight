@@ -4,6 +4,7 @@ import datetime as dt
 import logging
 import uuid
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import ColumnElement, delete, select
 from sqlalchemy.exc import IntegrityError
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import ServiceError
 from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
-from app.db.models import AgentRun, ChatMessage, Project, Report, UserNote, Video
+from app.db.models import AgentRun, ChatMessage, Project, Report, Transcript, UserNote, Video
 from app.schemas.agent import (
     ChatMessageOut,
     ChatRequest,
@@ -23,7 +24,7 @@ from app.schemas.agent import (
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services.agent.greeting import CODE_MODEL, greeting_text
-from app.services.agent.guard import KnownRefs, check_links, clean_text
+from app.services.agent.guard import KnownRefs, check_links, clean_data, clean_text
 from app.services.agent.hook_facts import is_hook_request
 from app.services.agent.limits import conversation_tokens, daily_usage, reserve_run
 from app.services.agent.loop import AnswerSetup, CoachDeps
@@ -33,7 +34,7 @@ from app.services.agent.prompts import (
     QUICK_ACTIONS,
     build_system_prompt,
 )
-from app.services.agent.tools import report_refs
+from app.services.agent.tools import DATA_MAX_CHARS, report_payload, speech_refs, speech_segments
 from app.services.reports import parse_report
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,9 @@ class ProjectContext:
     project: Project | None
     report: Report | None
     refs: KnownRefs
+    # Отчёт и вся речь ролика — в системный промпт сразу (с 29.11.2026, промпт v10): модель
+    # видит всё без вызова инструментов, ответ глубже и на один запрос короче.
+    data: dict[str, Any] | None = None
 
 
 def _project_context(
@@ -60,10 +64,21 @@ def _project_context(
     video = jobs_service.current_video(db, user.id, project.id)
     report = jobs_service.latest_report(db, user.id, video.id) if video is not None else None
     refs = KnownRefs()
+    data: dict[str, Any] | None = None
     if video is not None and report is not None and report.report is not None:
         duration = float(video.duration) if video.duration is not None else None
-        refs = report_refs(parse_report(report), duration)
-    return ProjectContext(project=project, report=report, refs=refs)
+        payload, refs = report_payload(project, video, report)
+        words = db.get(Transcript, video.id)
+        segments = (
+            speech_segments(list(words.words or []))
+            if words is not None and words.user_id == user.id
+            else []
+        )
+        refs.merge(speech_refs(segments, duration))
+        # Та же чистка, что у результатов инструментов: без управляющих и невидимых символов
+        # (название проекта и речь — данные пользователя).
+        data = clean_data({"report": payload, "speech": segments}, DATA_MAX_CHARS)
+    return ProjectContext(project=project, report=report, refs=refs, data=data)
 
 
 def _conversation_filter(
@@ -136,6 +151,7 @@ def _system(db: Session, user: AuthenticatedUser, context: ProjectContext, deps:
             context.project.id if context.project else None,
             deps.config.limits.history_messages,
         ),
+        project_data=context.data,
     )
 
 

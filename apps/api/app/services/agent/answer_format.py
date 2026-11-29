@@ -301,6 +301,12 @@ def is_what_else(question: str) -> bool:
     return bool(_WHAT_ELSE.search(question))
 
 
+# Ответ кодом (без модели) тоже заканчивается предложением следующего шага (промпт v10).
+NEXT_STEP_OFFER = (
+    "Хочешь, перепишу сценарий первых 10 секунд целиком или подберём призыв к действию для финала?"
+)
+
+
 def what_else_answer(facts: ReportFacts, advised: Sequence[str]) -> str:
     """Ответ на «что ещё улучшить?» по отчёту: ещё не названные советы по порядку, а если
     названы все — честный список без «критичных проблем нет» (названо — не исправлено)."""
@@ -314,7 +320,7 @@ def what_else_answer(facts: ReportFacts, advised: Sequence[str]) -> str:
         return f"Замечаний в отчёте нет.{strong}"
     titles = ", ".join(_lower_first(facts.advice_titles[a]) for a in facts.priority)
     text = f"Остальное я уже назвал: {titles}. Других замечаний в отчёте нет."
-    return _with_markers(_Node(text, markers=list(facts.priority)))
+    return _with_markers(_Node(text, markers=list(facts.priority))) + "\n\n" + NEXT_STEP_OFFER
 
 
 def _lower_first(text: str) -> str:

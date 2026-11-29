@@ -140,14 +140,15 @@ AI-студия и тренер для авторов коротких виде�
 
    ```
    AGENT_PROVIDER=gemini
-   AGENT_MODEL=gemini-3.5-flash-lite
-   AGENT_FALLBACK_MODELS=gemini-3.1-flash-lite
+   AGENT_MODEL=gemini-3.6-flash
+   AGENT_FALLBACK_MODELS=gemini-3.5-flash-lite
    ```
 
-   Для Claude вместо этого: `AGENT_PROVIDER=anthropic`, `AGENT_MODEL=claude-haiku-5-5`,
-   `ANTHROPIC_API_KEY=` (ключ из Claude Console), `AGENT_FALLBACK_MODELS` пустой.
-   Квота бесплатного уровня Gemini общая на проект: тренер и проверка видео тратят одни
-   и те же запросы, поэтому для тренера — flash-lite.
+   Решение владельца 29.11.2026 (промпт v10): основная — `gemini-3.6-flash`, облегчённая —
+   только запасная. Нужен платный уровень Gemini API: на бесплатном у `gemini-3.6-flash`
+   20 запросов в сутки на проект, и их же тратят проверки видео. Для Claude вместо этого:
+   `AGENT_PROVIDER=anthropic`, `AGENT_MODEL=claude-sonnet-5-5`, `ANTHROPIC_API_KEY=`,
+   `AGENT_FALLBACK_MODELS` пустой.
 
 2. Проверка модели на вымышленных данных (каталог `apps\api`, venv активирован; 3-4 запроса):
 
