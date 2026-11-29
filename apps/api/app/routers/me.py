@@ -23,6 +23,7 @@ from app.services import jobs as jobs_service
 from app.services import onboarding as onboarding_service
 from app.services.account import AuthAdmin, DataDeletionFailed, delete_all_data, get_auth_admin
 from app.services.profiles import current_period, get_minutes_used, get_or_create_profile
+from app.services.storage import CoverStorage, get_receipt_storage
 
 router = APIRouter(tags=["me"])
 
@@ -96,6 +97,7 @@ def add_interest(request: InterestRequest, user: CurrentUser, db: DbSession) -> 
 
 
 AuthAdminDep = Annotated[AuthAdmin, Depends(get_auth_admin)]
+ReceiptStorageDep = Annotated[CoverStorage, Depends(get_receipt_storage)]
 
 DELETE_FAILED_DETAIL = (
     "Не удалось удалить данные: хранилище не ответило. Попробуй ещё раз через минуту"
@@ -113,10 +115,11 @@ def delete_my_data(
     storage: StorageDep,
     covers: CoverStorageDep,
     auth_admin: AuthAdminDep,
+    receipts: ReceiptStorageDep,
 ) -> DeleteDataResponse:
     """Удаляет все данные пользователя, по желанию — и аккаунт. Повтор безопасен."""
     try:
-        summary = delete_all_data(db, storage, covers, user.id)
+        summary = delete_all_data(db, storage, covers, user.id, receipts)
     except DataDeletionFailed as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, DELETE_FAILED_DETAIL) from exc
     if request.delete_account:

@@ -14,10 +14,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    AccessPeriod,
     AgentRun,
     ChatMessage,
     FeatureInterest,
     FreeAllowance,
+    Payment,
     Project,
     Report,
     Transcript,
@@ -207,3 +209,47 @@ def test_supabase_admin_deletes_user_and_treats_missing_user_as_done() -> None:
     assert seen[0].method == "DELETE"
     assert seen[0].url.path == f"/auth/v1/admin/users/{USER_A}"
     assert seen[0].headers["authorization"] == "Bearer service"
+
+
+def test_delete_all_data_removes_receipt_files_but_keeps_payments(
+    client: TestClient,
+    db: Session,
+    receipts: FakeStorage,
+    auth_headers: AuthHeaders,
+    auth_admin: FakeAuthAdmin,
+) -> None:
+    payment = Payment(
+        user_id=USER_A,
+        amount=Decimal("1000"),
+        currency="KGS",
+        plan="pro",
+        days=30,
+        reviews=30,
+        payment_code="PAY-ABC234",
+        status="approved",
+        decided_at=dt.datetime(2026, 11, 29, tzinfo=dt.UTC),
+        receipt_path=f"{USER_A}/receipt.png",
+    )
+    db.add(payment)
+    db.add(
+        AccessPeriod(
+            user_id=USER_A,
+            plan="pro",
+            starts_at=dt.datetime(2026, 11, 29, tzinfo=dt.UTC),
+            ends_at=dt.datetime(2026, 12, 29, tzinfo=dt.UTC),
+            reviews_limit=30,
+            granted_by="telegram",
+        )
+    )
+    db.commit()
+    receipts.put(f"{USER_A}/receipt.png", 10, "image/png")
+
+    response = client.post("/api/v1/me/delete-data", headers=auth_headers(USER_A), json=BODY)
+
+    assert response.status_code == 200
+    assert receipts.objects == {}
+    db.expire_all()
+    kept = db.scalars(select(Payment)).one()
+    assert (kept.payment_code, kept.status, kept.receipt_path) == ("PAY-ABC234", "approved", None)
+    # Оплаченный доступ сохраняется.
+    assert _count(db, AccessPeriod, USER_A) == 1

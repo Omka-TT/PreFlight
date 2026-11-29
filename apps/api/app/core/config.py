@@ -47,6 +47,15 @@ class Settings(BaseSettings):
     storage_bucket: str = "videos"
     # Обложки проектов (миграция 0007): отдельный приватный бакет.
     covers_bucket: str = "covers"
+    # Чеки об оплате (миграция 0008): приватный бакет.
+    receipts_bucket: str = "receipts"
+    # Оплата: сейчас только QR с подтверждением админа в Telegram (docs/payments-qr-telegram.md).
+    billing_provider: Literal["manual_qr"] = "manual_qr"
+    telegram_bot_token: SecretStr | None = None
+    # Кому бот пишет о платежах и чьи нажатия «Подтвердить»/«Отклонить» принимаются.
+    telegram_admin_chat_id: int | None = None
+    # Секрет вебхука: Telegram присылает его в заголовке X-Telegram-Bot-Api-Secret-Token.
+    telegram_webhook_secret: SecretStr | None = None
     # Распознавание речи (Groq) и оценка видео (Gemini). Названия моделей только из .env.
     groq_api_key: SecretStr | None = None
     whisper_model: str | None = None

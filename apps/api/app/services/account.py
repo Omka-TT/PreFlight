@@ -38,6 +38,7 @@ from app.db.models import (
     UserNote,
     Video,
 )
+from app.services.billing import delete_receipts
 from app.services.storage import CoverStorage, Storage, StorageError
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,7 @@ def delete_all_data(
     storage: Storage,
     covers: CoverStorage,
     user_id: uuid.UUID,
+    receipts: CoverStorage | None = None,
 ) -> DeletionSummary:
     videos = db.execute(
         select(Video.storage_path, Video.cover_path).where(Video.user_id == user_id)
@@ -99,6 +101,8 @@ def delete_all_data(
             storage.delete_object(path)
         if cover_paths:
             covers.delete_objects(cover_paths)
+        # Чеки об оплате: файлы удаляются, сами записи об оплатах остаются (учёт).
+        receipt_count = delete_receipts(db, receipts, user_id) if receipts is not None else 0
     except StorageError as exc:
         logger.warning("Удаление данных: хранилище не ответило", extra={"files": len(sources)})
         raise DataDeletionFailed("Хранилище не ответило") from exc
@@ -126,7 +130,7 @@ def delete_all_data(
         "Данные пользователя удалены",
         extra={"projects": projects, "files": len(sources) + len(cover_paths)},
     )
-    return DeletionSummary(projects=projects, files=len(sources) + len(cover_paths))
+    return DeletionSummary(projects=projects, files=len(sources) + len(cover_paths) + receipt_count)
 
 
 @lru_cache

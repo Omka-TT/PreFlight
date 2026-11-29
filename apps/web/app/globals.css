@@ -61,6 +61,8 @@
   --glow-ai: rgb(79 70 229 / 0.35);
   /* Фоновая дорожка круга балла. */
   --ring-track: rgb(16 24 40 / 0.08);
+  /* Подложка QR-кода оплаты: белая в обеих темах, иначе банк не считает код. */
+  --qr: #ffffff;
 }
 
 /* Тёмная: глубокий сине-серый фон, карточки чуть светлее фона (рамок нет), акцент светлее,
@@ -107,6 +109,7 @@
   --glow-top: rgb(59 130 246 / 0.14);
   --glow-ai: rgb(99 102 241 / 0.45);
   --ring-track: rgb(255 255 255 / 0.08);
+  --qr: #ffffff;
 }
 
 @theme inline {
@@ -133,6 +136,7 @@
   --color-cta-from: var(--cta-from);
   --color-cta-to: var(--cta-to);
   --color-on-cta: var(--on-cta);
+  --color-qr: var(--qr);
   --color-overlay: var(--overlay);
   --shadow-card: var(--elevation-card);
   --shadow-raised: var(--elevation-raised);

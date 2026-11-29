@@ -312,6 +312,20 @@ def get_cover_storage() -> CoverStorage:
 
 
 @lru_cache
+def get_receipt_storage() -> SupabaseStorage:
+    """Бакет чеков об оплате (миграция 0008)."""
+    settings = get_settings()
+    key = settings.supabase_service_role_key
+    if key is None:
+        raise ConfigurationError("Не задана переменная SUPABASE_SERVICE_ROLE_KEY")
+    return SupabaseStorage(
+        base_url=settings.supabase_base_url,
+        service_key=key.get_secret_value(),
+        bucket=settings.receipts_bucket,
+    )
+
+
+@lru_cache
 def get_storage() -> Storage:
     settings = get_settings()
     key = settings.supabase_service_role_key

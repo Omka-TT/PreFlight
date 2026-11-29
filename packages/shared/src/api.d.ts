@@ -105,6 +105,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Billing
+         * @description Предложение, текущий доступ и платёж «на проверке» (если есть).
+         */
+        get: operations["read_billing_api_v1_billing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -243,6 +263,83 @@ export interface paths {
          * @description Согласие и ответы трёх шагов (платформа, ниша, цель) — в профиль и заметки тренера.
          */
         post: operations["complete_onboarding_api_v1_me_onboarding_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Payment
+         * @description Платёж «на проверке» с кодом для комментария к переводу (повтор вернёт тот же).
+         */
+        post: operations["open_payment_api_v1_payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Payment */
+        get: operations["read_payment_api_v1_payments__payment_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/{payment_id}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receipt Upload
+         * @description Подписанная ссылка на загрузку чека (путь формирует бэкенд).
+         */
+        post: operations["receipt_upload_api_v1_payments__payment_id__receipt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/{payment_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Payment
+         * @description «Я оплатил»: сообщение админу в Telegram с чеком и кнопками.
+         */
+        post: operations["submit_payment_api_v1_payments__payment_id__submit_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -544,6 +641,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/telegram/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Telegram Webhook
+         * @description Нажатия «Подтвердить» / «Отклонить». Без верного секрета — 401; чужие нажатия
+         *     отклоняются внутри (handle_update проверяет отправителя).
+         */
+        post: operations["telegram_webhook_api_v1_telegram_webhook_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads/sign": {
         parameters: {
             query?: never;
@@ -568,6 +686,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessOut */
+        AccessOut: {
+            /** Active */
+            active: boolean;
+            /** Ends At */
+            ends_at: string | null;
+            /** Reviews Left */
+            reviews_left: number;
+            /** Reviews Limit */
+            reviews_limit: number;
+        };
         /** AccuracyOut */
         AccuracyOut: {
             /** Baseline Note */
@@ -643,6 +772,12 @@ export interface components {
             text: string;
             /** Title */
             title: string;
+        };
+        /** BillingOut */
+        BillingOut: {
+            access: components["schemas"]["AccessOut"];
+            offer: components["schemas"]["OfferOut"];
+            payment: components["schemas"]["PaymentOut"] | null;
         };
         /** ChatMessageOut */
         ChatMessageOut: {
@@ -1039,6 +1174,28 @@ export interface components {
             value: string;
         };
         /**
+         * OfferOut
+         * @description Что даёт оплата (из config/plans.yaml).
+         */
+        OfferOut: {
+            /** Coach Messages Per Day */
+            coach_messages_per_day: number;
+            /** Currency */
+            currency: string;
+            /** Days */
+            days: number;
+            /** Free Max Video Sec */
+            free_max_video_sec: number;
+            /** Free Reviews */
+            free_reviews: number;
+            /** Max Video Sec */
+            max_video_sec: number;
+            /** Price */
+            price: number;
+            /** Reviews */
+            reviews: number;
+        };
+        /**
          * OnboardingRequest
          * @description Три шага после регистрации. Согласие обязательно и здесь: вход через Google.
          */
@@ -1065,6 +1222,40 @@ export interface components {
             niche: "games" | "education" | "beauty" | "business" | "humor" | "travel" | "food" | "sport" | "other";
             /** Platforms */
             platforms: ("tiktok" | "youtube_shorts" | "instagram_reels")[];
+        };
+        /** PaymentOut */
+        PaymentOut: {
+            /** Amount */
+            amount: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Days */
+            days: number;
+            /** Decided At */
+            decided_at: string | null;
+            /** Has Receipt */
+            has_receipt: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Payment Code */
+            payment_code: string;
+            /** Reviews */
+            reviews: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "rejected";
+            /** Submitted */
+            submitted: boolean;
         };
         /** PlatformAccuracy */
         PlatformAccuracy: {
@@ -1273,6 +1464,18 @@ export interface components {
             verdict_note?: string | null;
             /** Verdict Title */
             verdict_title: string;
+        };
+        /** ReceiptUploadOut */
+        ReceiptUploadOut: {
+            /** Upload Url */
+            upload_url: string;
+        };
+        /** ReceiptUploadRequest */
+        ReceiptUploadRequest: {
+            /** Content Type */
+            content_type: string;
+            /** Size Bytes */
+            size_bytes: number;
         };
         /**
          * RecheckEstimate
@@ -1761,6 +1964,26 @@ export interface operations {
             };
         };
     };
+    read_billing_api_v1_billing_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingOut"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -1957,6 +2180,123 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_payment_api_v1_payments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+        };
+    };
+    read_payment_api_v1_payments__payment_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    receipt_upload_api_v1_payments__payment_id__receipt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceiptUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptUploadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_payment_api_v1_payments__payment_id__submit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -2602,6 +2942,39 @@ export interface operations {
                 };
                 content: {
                     "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    telegram_webhook_api_v1_telegram_webhook_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Telegram-Bot-Api-Secret-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
             /** @description Validation Error */

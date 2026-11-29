@@ -23,6 +23,7 @@ from app.services.storage import (
     StorageObjectMissing,
     StoredObject,
     get_cover_storage,
+    get_receipt_storage,
     get_storage,
 )
 from tests.agent_fakes import agent_config, use_model  # noqa: F401 — общие фикстуры тренера
@@ -173,11 +174,18 @@ def covers() -> FakeStorage:
 
 
 @pytest.fixture
+def receipts() -> FakeStorage:
+    """Бакет чеков об оплате."""
+    return FakeStorage()
+
+
+@pytest.fixture
 def client(
     session_factory: sessionmaker[Session],
     signing_key: ec.EllipticCurvePrivateKey,
     storage: FakeStorage,
     covers: FakeStorage,
+    receipts: FakeStorage,
 ) -> Iterator[TestClient]:
     public_key = signing_key.public_key()
     verifier = TokenVerifier(
@@ -196,6 +204,7 @@ def client(
     app.dependency_overrides[get_token_verifier] = lambda: verifier
     app.dependency_overrides[get_storage] = lambda: storage
     app.dependency_overrides[get_cover_storage] = lambda: covers
+    app.dependency_overrides[get_receipt_storage] = lambda: receipts
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

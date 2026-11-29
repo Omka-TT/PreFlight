@@ -1,6 +1,42 @@
 {
   "components": {
     "schemas": {
+      "AccessOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "reviews_left": {
+            "title": "Reviews Left",
+            "type": "integer"
+          },
+          "reviews_limit": {
+            "title": "Reviews Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "ends_at",
+          "reviews_left",
+          "reviews_limit"
+        ],
+        "title": "AccessOut",
+        "type": "object"
+      },
       "AccuracyOut": {
         "properties": {
           "baseline_note": {
@@ -200,6 +236,33 @@
           "source"
         ],
         "title": "AdviceMove",
+        "type": "object"
+      },
+      "BillingOut": {
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/AccessOut"
+          },
+          "offer": {
+            "$ref": "#/components/schemas/OfferOut"
+          },
+          "payment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "offer",
+          "access",
+          "payment"
+        ],
+        "title": "BillingOut",
         "type": "object"
       },
       "ChatMessageOut": {
@@ -1211,6 +1274,55 @@
         "title": "ObservationReport",
         "type": "object"
       },
+      "OfferOut": {
+        "description": "Что даёт оплата (из config/plans.yaml).",
+        "properties": {
+          "coach_messages_per_day": {
+            "title": "Coach Messages Per Day",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "free_max_video_sec": {
+            "title": "Free Max Video Sec",
+            "type": "integer"
+          },
+          "free_reviews": {
+            "title": "Free Reviews",
+            "type": "integer"
+          },
+          "max_video_sec": {
+            "title": "Max Video Sec",
+            "type": "integer"
+          },
+          "price": {
+            "title": "Price",
+            "type": "integer"
+          },
+          "reviews": {
+            "title": "Reviews",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "price",
+          "currency",
+          "days",
+          "reviews",
+          "max_video_sec",
+          "coach_messages_per_day",
+          "free_reviews",
+          "free_max_video_sec"
+        ],
+        "title": "OfferOut",
+        "type": "object"
+      },
       "OnboardingRequest": {
         "additionalProperties": false,
         "description": "Три шага после регистрации. Согласие обязательно и здесь: вход через Google.",
@@ -1273,6 +1385,84 @@
           "goal"
         ],
         "title": "OnboardingRequest",
+        "type": "object"
+      },
+      "PaymentOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "has_receipt": {
+            "title": "Has Receipt",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "payment_code": {
+            "title": "Payment Code",
+            "type": "string"
+          },
+          "reviews": {
+            "title": "Reviews",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "payment_code",
+          "amount",
+          "currency",
+          "days",
+          "reviews",
+          "status",
+          "submitted",
+          "has_receipt",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "PaymentOut",
         "type": "object"
       },
       "PlatformAccuracy": {
@@ -1872,6 +2062,40 @@
           "model_versions"
         ],
         "title": "PublicReviewReport",
+        "type": "object"
+      },
+      "ReceiptUploadOut": {
+        "properties": {
+          "upload_url": {
+            "title": "Upload Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_url"
+        ],
+        "title": "ReceiptUploadOut",
+        "type": "object"
+      },
+      "ReceiptUploadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "content_type": {
+            "maxLength": 100,
+            "title": "Content Type",
+            "type": "string"
+          },
+          "size_bytes": {
+            "exclusiveMinimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "ReceiptUploadRequest",
         "type": "object"
       },
       "RecheckEstimate": {
@@ -2943,6 +3167,33 @@
         ]
       }
     },
+    "/api/v1/billing": {
+      "get": {
+        "description": "Предложение, текущий доступ и платёж «на проверке» (если есть).",
+        "operationId": "read_billing_api_v1_billing_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Billing",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "description": "Проверка, что API запущен.",
@@ -3215,6 +3466,189 @@
         "summary": "Complete Onboarding",
         "tags": [
           "me"
+        ]
+      }
+    },
+    "/api/v1/payments": {
+      "post": {
+        "description": "Платёж «на проверке» с кодом для комментария к переводу (повтор вернёт тот же).",
+        "operationId": "open_payment_api_v1_payments_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Open Payment",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/payments/{payment_id}": {
+      "get": {
+        "operationId": "read_payment_api_v1_payments__payment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Payment",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/payments/{payment_id}/receipt": {
+      "post": {
+        "description": "Подписанная ссылка на загрузку чека (путь формирует бэкенд).",
+        "operationId": "receipt_upload_api_v1_payments__payment_id__receipt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptUploadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Receipt Upload",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/payments/{payment_id}/submit": {
+      "post": {
+        "description": "«Я оплатил»: сообщение админу в Telegram с чеком и кнопками.",
+        "operationId": "submit_payment_api_v1_payments__payment_id__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Submit Payment",
+        "tags": [
+          "billing"
         ]
       }
     },
@@ -4308,6 +4742,60 @@
         "summary": "Public Markers",
         "tags": [
           "public"
+        ]
+      }
+    },
+    "/api/v1/telegram/webhook": {
+      "post": {
+        "description": "Нажатия «Подтвердить» / «Отклонить». Без верного секрета — 401; чужие нажатия\nотклоняются внутри (handle_update проверяет отправителя).",
+        "operationId": "telegram_webhook_api_v1_telegram_webhook_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Telegram-Bot-Api-Secret-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Telegram-Bot-Api-Secret-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Telegram Webhook Api V1 Telegram Webhook Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Telegram Webhook",
+        "tags": [
+          "billing"
         ]
       }
     },

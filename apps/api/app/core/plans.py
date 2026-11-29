@@ -49,11 +49,49 @@ class UploadLimits(BaseModel):
         return self.max_file_mb(mode) * BYTES_IN_MB
 
 
+class BillingOffer(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    plan: PlanName
+    price: int = Field(gt=0)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    days: int = Field(gt=0)
+    reviews: int = Field(gt=0)
+
+
+class FreeAllowanceConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    reviews_lifetime: int = Field(ge=0)
+    max_video_sec: int = Field(gt=0)
+
+
+class ReceiptConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_mb: int = Field(gt=0)
+    content_types: tuple[str, ...] = Field(min_length=1)
+
+    @property
+    def max_bytes(self) -> int:
+        return self.max_mb * BYTES_IN_MB
+
+
+class BillingConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    offer: BillingOffer
+    free: FreeAllowanceConfig
+    paid_max_video_sec: int = Field(gt=0)
+    receipt: ReceiptConfig
+
+
 class PlansConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     plans: dict[PlanName, PlanLimits]
     upload: UploadLimits
+    billing: BillingConfig
 
     @model_validator(mode="after")
     def _all_plans_present(self) -> "PlansConfig":

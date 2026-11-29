@@ -56,3 +56,28 @@
 - Вебхук регистрируется после выкладки (день 7-8), на публичный HTTPS-адрес:
   `curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" -d "url=https://<домен>/api/v1/telegram/webhook" -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>" -d 'allowed_updates=["callback_query"]'`.
   До выкладки (локально) — режим опроса `getUpdates` скриптом или временный туннель.
+
+## Сделано (29.11.2026) и как запустить
+
+- Миграция `0008_payments_access.py` (SQL согласован), модели `Payment`, `AccessPeriod`.
+- API: `GET /billing`, `POST /payments`, `GET /payments/{id}`, `POST /payments/{id}/receipt`,
+  `POST /payments/{id}/submit`, `POST /telegram/webhook` (`app/routers/payments.py`,
+  `app/services/billing.py`, `app/services/telegram.py`).
+- Страница «Тариф» (`components/billing/billing-view.tsx`): предложение, QR, код, чек,
+  «Я оплатил», ожидание с опросом раз в 4 с, «Оплата подтверждена!».
+- «Удалить все мои данные» удаляет файлы чеков, записи об оплатах и периоды остаются.
+
+Запуск:
+
+1. Миграция (из `apps/api`): `alembic upgrade head --sql` — сверить, затем `alembic upgrade head`.
+2. QR из банка — заменить `apps/web/public/images/qr-payment.png` (сейчас заглушка).
+3. `.env` (в корне): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`
+   (длинная случайная строка, только `A-Z a-z 0-9 _ -`).
+   `chat_id`: написать боту любое сообщение и открыть
+   `https://api.telegram.org/bot<TOKEN>/getUpdates` — поле `message.from.id`.
+4. Локально, пока нет публичного адреса: `python ../../scripts/telegram_poll.py` (из `apps/api`)
+   — принимает нажатия кнопок вместо вебхука.
+5. После выкладки (дни 7-8) — вебхук:
+   `curl -X POST "https://api.telegram.org/bot<TOKEN>/setWebhook" -d "url=https://<домен>/api/v1/telegram/webhook" -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>" -d 'allowed_updates=["callback_query"]'`
+6. Запасной путь без Telegram: `python ../../scripts/grant_access.py --list | --approve PAY-XXXXXX |
+--reject PAY-XXXXXX | --email почта --ref "пометка"`.

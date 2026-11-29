@@ -85,3 +85,63 @@ describe("плашки режима разработки", () => {
     else process.env.NEXT_PUBLIC_SHOW_DEV_BADGES = before;
   });
 });
+
+describe("тариф и оплата", () => {
+  const offer = {
+    price: 1000,
+    currency: "KGS",
+    days: 30,
+    reviews: 30,
+    max_video_sec: 180,
+    coach_messages_per_day: 50,
+    free_reviews: 3,
+    free_max_video_sec: 90,
+  };
+  const access = { active: false, ends_at: null, reviews_left: 0, reviews_limit: 0 };
+  const payment = {
+    id: "11111111-1111-4111-8111-111111111111",
+    payment_code: "PAY-7K2Q9M",
+    amount: 1000,
+    currency: "KGS",
+    days: 30,
+    reviews: 30,
+    status: "pending" as const,
+    submitted: false,
+    has_receipt: false,
+    created_at: "2026-11-29T12:00:00Z",
+    decided_at: null,
+  };
+
+  async function page(data: object): Promise<string> {
+    const { BillingView, BILLING_QUERY_KEY } = await import("@/components/billing/billing-view");
+    const client = new QueryClient();
+    client.setQueryData([BILLING_QUERY_KEY], data);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <BillingView />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("предложение из plans.yaml и кнопка «Оплатить»", async () => {
+    const html = await page({ offer, access, payment: null });
+    expect(html).toContain("Оплатить");
+    expect(html).toContain("До 30 проверок роликов");
+    expect(html).toContain("Ролики до 3 минут");
+    expect(html).toContain("Без автопродления");
+  });
+
+  it("оплата: QR, сумма, код с подсказкой и «Я оплатил»", async () => {
+    const html = await page({ offer, access, payment });
+    expect(html).toContain('src="/images/qr-payment.png"');
+    expect(html).toContain("PAY-7K2Q9M");
+    expect(html).toContain("Укажите этот код в комментарии к переводу или просто прикрепите чек.");
+    expect(html).toContain("Я оплатил");
+  });
+
+  it("после отправки — экран ожидания", async () => {
+    const html = await page({ offer, access, payment: { ...payment, submitted: true } });
+    expect(html).toContain("Платёж отправлен на проверку");
+    expect(html).toContain("Обычно это занимает 1–5 минут");
+  });
+});

@@ -408,7 +408,7 @@ class UsageEvent(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('review', 'review_cached', 'compare_versions', 'export_markers', "
-            "'share_link')",
+            "'share_link', 'payment_submitted', 'access_granted')",
             name="kind",
         ),
         CheckConstraint(PLAN_CHECK, name="plan"),
@@ -586,3 +586,83 @@ class UsageCounter(Base):
     period: Mapped[dt.date] = mapped_column(Date, primary_key=True)
     minutes_used: Mapped[Decimal] = mapped_column(Numeric(10, 2), server_default="0")
     messages_used: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+PAYMENT_STATUSES = ("pending", "approved", "rejected")
+
+
+class Payment(Base):
+    """Оплата по QR (миграция 0008). user_id обнуляется при удалении аккаунта: сумма, дата,
+    код и статус остаются для учёта."""
+
+    __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="amount"),
+        CheckConstraint("days > 0", name="days"),
+        CheckConstraint("reviews > 0", name="reviews"),
+        CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="status"),
+        CheckConstraint("provider IN ('manual_qr', 'script')", name="provider"),
+        CheckConstraint("(status = 'pending') = (decided_at IS NULL)", name="decided"),
+        UniqueConstraint("payment_code", name="uq_payments_payment_code"),
+        Index(
+            "uq_payments_one_pending",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+        Index("ix_payments_user_id_created_at", "user_id", "created_at"),
+        Index("ix_payments_status_created_at", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey(_USER_FK, ondelete="SET NULL")
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(Text, server_default="KGS")
+    plan: Mapped[str] = mapped_column(Text)
+    days: Mapped[int] = mapped_column(Integer)
+    reviews: Mapped[int] = mapped_column(Integer)
+    payment_code: Mapped[str] = mapped_column(Text)
+    receipt_path: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    provider: Mapped[str] = mapped_column(Text, server_default="manual_qr")
+    telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()
+
+
+class AccessPeriod(Base):
+    """Оплаченный доступ на срок с лимитом проверок (миграция 0008)."""
+
+    __tablename__ = "access_periods"
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="dates"),
+        CheckConstraint("reviews_limit > 0", name="limit"),
+        CheckConstraint("reviews_used >= 0 AND reviews_used <= reviews_limit", name="used"),
+        CheckConstraint("granted_by IN ('telegram', 'script')", name="granted_by"),
+        Index(
+            "uq_access_periods_payment_id",
+            "payment_id",
+            unique=True,
+            postgresql_where=text("payment_id IS NOT NULL"),
+            sqlite_where=text("payment_id IS NOT NULL"),
+        ),
+        Index("ix_access_periods_user_id_ends_at", "user_id", "ends_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"))
+    plan: Mapped[str] = mapped_column(Text)
+    starts_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    reviews_limit: Mapped[int] = mapped_column(Integer)
+    reviews_used: Mapped[int] = mapped_column(Integer, server_default="0")
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("payments.id", ondelete="SET NULL")
+    )
+    granted_by: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = _created_at()

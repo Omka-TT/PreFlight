@@ -3,6 +3,7 @@ import type {
   Accuracy,
   ActionResult,
   Compare,
+  Billing,
   CreatedShare,
   DeleteDataResponse,
   Feature,
@@ -17,6 +18,7 @@ import type {
   CreateProjectRequest,
   Me,
   OnboardingRequest,
+  Payment,
   Playback,
   Project,
   ProjectList,
@@ -368,5 +370,41 @@ export function deleteMyData(
     method: "POST",
     body: { confirm: "delete", delete_account: deleteAccount },
     timeoutMs: 60_000,
+  });
+}
+
+/** «Тариф»: предложение, текущий доступ и платёж на проверке. */
+export function getBilling(token: string): Promise<ApiResult<Billing>> {
+  return apiRequest<Billing>("/billing", { token });
+}
+
+/** Платёж «на проверке» с кодом (повтор вернёт тот же). */
+export function openPayment(token: string): Promise<ApiResult<Payment>> {
+  return apiRequest<Payment>("/payments", { token, method: "POST" });
+}
+
+export function getPayment(token: string, paymentId: string): Promise<ApiResult<Payment>> {
+  return apiRequest<Payment>(`/payments/${encodeURIComponent(paymentId)}`, { token });
+}
+
+export function requestReceiptUpload(
+  token: string,
+  paymentId: string,
+  contentType: string,
+  sizeBytes: number,
+): Promise<ApiResult<{ upload_url: string }>> {
+  return apiRequest<{ upload_url: string }>(`/payments/${encodeURIComponent(paymentId)}/receipt`, {
+    token,
+    method: "POST",
+    body: { content_type: contentType, size_bytes: sizeBytes },
+  });
+}
+
+/** «Я оплатил»: сообщение админу в Telegram. */
+export function submitPayment(token: string, paymentId: string): Promise<ApiResult<Payment>> {
+  return apiRequest<Payment>(`/payments/${encodeURIComponent(paymentId)}/submit`, {
+    token,
+    method: "POST",
+    timeoutMs: 45_000,
   });
 }

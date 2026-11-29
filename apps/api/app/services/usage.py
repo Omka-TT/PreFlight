@@ -17,7 +17,15 @@ from app.db.models import Profile, UpsellEvent, UsageEvent
 
 logger = logging.getLogger(__name__)
 
-UsageKind = Literal["review", "review_cached", "compare_versions", "export_markers", "share_link"]
+UsageKind = Literal[
+    "review",
+    "review_cached",
+    "compare_versions",
+    "export_markers",
+    "share_link",
+    "payment_submitted",
+    "access_granted",
+]
 UpsellKind = Literal["first_report", "score_improved", "one_free_left", "paywall"]
 
 

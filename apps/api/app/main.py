@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.core.errors import ServiceError
 from app.core.logging import configure_logging
 from app.db.session import dispose_engines
-from app.routers import agent, health, me, projects, public, reviews, uploads, versions
+from app.routers import agent, health, me, payments, projects, public, reviews, uploads, versions
 from app.services.storage import StorageError
 
 API_PREFIX = "/api/v1"
@@ -111,6 +111,7 @@ def create_app() -> FastAPI:
     app.include_router(agent.router, prefix=API_PREFIX)
     app.include_router(versions.router, prefix=API_PREFIX)
     app.include_router(public.router, prefix=API_PREFIX)
+    app.include_router(payments.router, prefix=API_PREFIX)
     app.add_exception_handler(ServiceError, _service_error_handler)
     app.add_exception_handler(StorageError, _storage_error_handler)
     app.add_exception_handler(PoolTimeoutError, _database_busy_handler)
