@@ -31,12 +31,42 @@ def clean_data(value: Any, max_chars: int = 2000) -> Any:
     return value
 
 
+_LIST_ITEM = re.compile(r"\s*\d{1,2}\)\s+")
+_SENTENCE_END = re.compile(r"(?<=[.!?…»])\s+")
+# Короче этого после вырезания обещаний ответ теряет смысл: тогда безопасный текст.
+MIN_STRIPPED_CHARS = 120
+
+
 class PromiseFilter:
     def __init__(self, patterns: Iterable[str]) -> None:
         self._compiled = [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
 
     def violates(self, text: str) -> bool:
         return any(regex.search(text) for regex in self._compiled)
+
+    def first_match(self, text: str) -> str | None:
+        """Какое правило сработало (для диагностики: шаблон, без текста ответа)."""
+        return next((regex.pattern for regex in self._compiled if regex.search(text)), None)
+
+    def strip(self, text: str) -> tuple[str, int]:
+        """Ответ без предложений с обещаниями (пункт списка без текста убирается целиком).
+        Возвращает текст и число убранных предложений."""
+        removed = 0
+        lines: list[str] = []
+        for line in text.split("\n"):
+            item = _LIST_ITEM.match(line)
+            prefix, body = (line[: item.end()], line[item.end() :]) if item else ("", line)
+            kept = []
+            for sentence in _SENTENCE_END.split(body):
+                if sentence.strip() and self.violates(sentence):
+                    removed += 1
+                else:
+                    kept.append(sentence)
+            rest = " ".join(part for part in kept if part.strip()).strip()
+            if rest or not body.strip():
+                lines.append(prefix + rest if rest else ("" if item else line))
+        result = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+        return result, removed
 
 
 @dataclass

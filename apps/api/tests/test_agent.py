@@ -1377,3 +1377,22 @@ def test_speech_is_split_into_phrases_by_pause_and_sentence_end() -> None:
         {"start": 0.5, "text": "Смотри сюда"},
         {"start": 3.0, "text": "дальше"},
     ]
+
+
+def test_promise_in_second_variant_removes_only_that_sentence(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, _ = _project_with_report(db)
+    promise = "Этот вариант точно залетит в рекомендации."
+    good = (
+        "Сейчас первая фраза слишком длинная.\n1) «Секретный салон, который почти никто не "
+        "открывал».\n2) «Смотри, что прячется в меню». " + promise + "\nСделать ещё варианты?"
+    )
+    use_model(Turn(text=good), Turn(text=good))
+
+    content = _done(
+        _events(_chat(client, auth_headers, project_id=project.id, quick_action="rewrite_hook"))
+    )["message"]["content"]
+
+    assert "залетит" not in content
+    assert "Секретный салон" in content and "Смотри, что прячется в меню" in content

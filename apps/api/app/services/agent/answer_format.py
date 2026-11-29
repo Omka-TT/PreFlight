@@ -337,7 +337,13 @@ def _add_loudness(nodes: list[_Node], facts: ReportFacts) -> None:
         return
     last = max((index for index, node in enumerate(nodes) if node.item), default=None)
     if last is None:
-        nodes += [_Node(""), step]
+        # Вопрос о следующем шаге (промпт v10) остаётся последней строкой.
+        texts = [index for index, node in enumerate(nodes) if node.text]
+        offer = texts[-1] if texts and nodes[texts[-1]].text.rstrip().endswith("?") else None
+        if offer is not None:
+            nodes[offer:offer] = [_Node(""), step, _Node("")]
+        else:
+            nodes += [_Node(""), step]
     else:
         step.item = True
         nodes.insert(last + 1, step)

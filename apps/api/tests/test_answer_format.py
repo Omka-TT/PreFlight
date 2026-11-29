@@ -180,3 +180,12 @@ def test_letter_after_dash_in_step_is_lowercase(refs: KnownRefs) -> None:
     assert text == "1) На 0:14 — добавь призыв. [совет:ai-cta]"
     keep = "Формат — Reels. Автор — Mazda."
     assert polish(keep, refs).text == keep
+
+
+def test_loudness_step_goes_before_the_next_step_question(refs: KnownRefs) -> None:
+    text = "Громкость ниже нормы.\n\nХочешь, подскажу, как поправить звук перед публикацией?"
+
+    polished = polish(text, refs).text
+
+    assert polished.endswith("Хочешь, подскажу, как поправить звук перед публикацией?")
+    assert polished.index(LOUDNESS) < polished.index("Хочешь")

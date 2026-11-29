@@ -35,7 +35,7 @@ from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
 from app.services import jobs as jobs_service
 from app.services.agent import answer_format, labels, wordcheck
 from app.services.agent.greeting import CODE_MODEL
-from app.services.agent.guard import KnownRefs, PromiseFilter, check_links
+from app.services.agent.guard import MIN_STRIPPED_CHARS, KnownRefs, PromiseFilter, check_links
 from app.services.agent.hook_facts import HookVocabulary, build_vocabulary, invented_in_answer
 from app.services.agent.limits import daily_usage
 from app.services.agent.model import (
@@ -600,8 +600,16 @@ def _regenerate(deps: CoachDeps, system: str, messages: list[Message], totals: _
         return SAFE_FALLBACK
     totals.add(end, deps.config)
     text = end.message.text.strip()
-    if not text or deps.promise_filter.violates(text):
+    if not text:
         return SAFE_FALLBACK
+    if deps.promise_filter.violates(text):
+        # Второй вариант тоже с обещанием: убираем только такие предложения (с v10 цепкие
+        # формулировки хука чаще съезжают в «точно залетит»), а не весь ответ.
+        stripped, removed = deps.promise_filter.strip(text)
+        logger.info("Из ответа тренера убраны обещания", extra={"sentences": removed})
+        if len(stripped) < MIN_STRIPPED_CHARS or deps.promise_filter.violates(stripped):
+            return SAFE_FALLBACK
+        return stripped
     return text
 
 
