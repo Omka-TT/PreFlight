@@ -58,14 +58,15 @@ export function ScoreRing({
           strokeLinecap="round"
           strokeDasharray={LENGTH}
           strokeDashoffset={LENGTH * (1 - Math.min(Math.max(score, 0), 100) / 100)}
-          className={cn("animate-ring-fill stroke-current", VERDICT_TEXT[verdict])}
+          className={cn(
+            "animate-ring-fill stroke-current [filter:drop-shadow(0_0_6px_currentColor)_drop-shadow(0_0_14px_currentColor)]",
+            VERDICT_TEXT[verdict],
+          )}
         />
       </svg>
       <p className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="sr-only">{text.scoreLabel}: </span>
-        <span className="text-4xl leading-none font-semibold tracking-tight tabular-nums">
-          {shown}
-        </span>
+        <span className="text-5xl leading-none font-bold tracking-tight tabular-nums">{shown}</span>
         <span className="text-muted-foreground mt-1 text-xs"> {text.outOf}</span>
       </p>
     </div>

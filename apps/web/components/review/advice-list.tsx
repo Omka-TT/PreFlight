@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, MessageCircle } from "lucide-react";
+import { ChevronDown, Sparkles } from "lucide-react";
 
 import { StaggerItem, StaggerList } from "@/components/motion";
 import { TimedText, type Seek } from "@/components/review/time-button";
@@ -117,9 +117,9 @@ function AdviceRow({
         <button
           type="button"
           onClick={() => onCoach(item.id)}
-          className="text-primary focus-visible:ring-ring mt-2 inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded text-sm font-medium underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:outline-none"
+          className="ai-action focus-visible:ring-ring text-foreground mt-2 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none"
         >
-          <MessageCircle className="h-4 w-4" aria-hidden="true" />
+          <Sparkles className="text-primary h-3.5 w-3.5" aria-hidden="true" />
           {text.coach}
         </button>
       </div>

@@ -50,8 +50,12 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
           className="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
         />
       ) : (
-        <div className="bg-muted text-muted-foreground absolute inset-0 flex items-center justify-center pb-24">
-          <SourceIcon className="h-10 w-10" aria-hidden="true" />
+        // Нет кадра: мягкий сине-индиго градиент вместо серой подложки.
+        <div className="absolute inset-0 bg-[radial-gradient(120%_80%_at_30%_10%,color-mix(in_srgb,var(--cta-from)_35%,transparent),transparent_60%),radial-gradient(100%_70%_at_90%_80%,color-mix(in_srgb,var(--cta-to)_30%,transparent),transparent_60%)]">
+          <SourceIcon
+            className="text-primary/40 absolute top-1/3 left-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2"
+            aria-hidden="true"
+          />
         </div>
       )}
 
@@ -70,9 +74,10 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
         ) : (
           <span
             title={statusLabel(project.status)}
-            className="bg-card text-foreground shadow-card block min-w-0 truncate rounded-full px-2.5 py-1 text-xs font-medium"
+            className="bg-card/80 text-foreground shadow-card flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium backdrop-blur-md"
           >
-            {statusLabel(project.status)}
+            <StatusDot status={project.status} />
+            <span className="truncate">{statusLabel(project.status)}</span>
           </span>
         )}
       </div>
@@ -107,6 +112,20 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
 
       <CardMenu projectId={project.id} title={title} />
     </article>
+  );
+}
+
+/** Точка статуса: пульсирует, пока проект ждёт или проходит проверку. */
+function StatusDot({ status }: { status: string }) {
+  const waiting = ["uploaded", "queued", "processing", "pending_download"].includes(status);
+  const tone = status === "failed" ? "bg-danger" : status === "ready" ? "bg-success" : "bg-primary";
+  return (
+    <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+      {waiting ? (
+        <span className={cn("animate-ping-soft absolute inset-0 rounded-full", tone)} />
+      ) : null}
+      <span className={cn("relative h-2 w-2 rounded-full", tone)} />
+    </span>
   );
 }
 

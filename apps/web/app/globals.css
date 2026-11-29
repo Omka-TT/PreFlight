@@ -50,6 +50,15 @@
   --shine: rgb(255 255 255 / 0.35);
   /* Тонкая линия сайдбара и верхней панели вместо рамки. */
   --hairline: rgb(16 24 40 / 0.06);
+  /* Главные действия: градиент синий → индиго (решение владельца 29.11.2026), белый текст. */
+  --cta-from: #2563eb;
+  --cta-to: #4f46e5;
+  --on-cta: #ffffff;
+  /* Стекло карточек и свечение сверху рабочей области. */
+  --card-glass: rgb(255 255 255 / 0.8);
+  --card-edge: rgb(255 255 255 / 0.9);
+  --glow-top: rgb(59 130 246 / 0.1);
+  --glow-ai: rgb(79 70 229 / 0.35);
 }
 
 /* Тёмная: глубокий сине-серый фон, карточки чуть светлее фона (рамок нет), акцент светлее,
@@ -57,12 +66,12 @@
 .dark {
   color-scheme: dark;
 
-  --background: #0b1017;
+  --background: #090d16;
   --foreground: #e6ebf2;
-  --card: #151c27;
+  --card: #111827;
   --card-foreground: #e6ebf2;
-  --sidebar: #11171f;
-  --muted: #1d2633;
+  --sidebar: #0b111c;
+  --muted: #1a2333;
   --muted-foreground: #9aa7b8;
   --border: #263142;
   --input: #364356;
@@ -88,6 +97,13 @@
   --glow-ring: rgb(96 165 250 / 0.4);
   --shine: rgb(255 255 255 / 0.45);
   --hairline: rgb(255 255 255 / 0.06);
+  --cta-from: #2563eb;
+  --cta-to: #4f46e5;
+  --on-cta: #ffffff;
+  --card-glass: rgb(17 24 39 / 0.6);
+  --card-edge: rgb(255 255 255 / 0.08);
+  --glow-top: rgb(59 130 246 / 0.14);
+  --glow-ai: rgb(99 102 241 / 0.45);
 }
 
 @theme inline {
@@ -111,6 +127,9 @@
   --color-danger: var(--danger);
   --color-video: var(--video);
   --color-on-video: var(--on-video);
+  --color-cta-from: var(--cta-from);
+  --color-cta-to: var(--cta-to);
+  --color-on-cta: var(--on-cta);
   --color-overlay: var(--overlay);
   --shadow-card: var(--elevation-card);
   --shadow-raised: var(--elevation-raised);
@@ -139,6 +158,8 @@
   --animate-scan: scan 1600ms ease-in-out infinite;
   --animate-dash: dash 900ms linear infinite;
   --animate-breathe: breathe 1200ms ease-in-out infinite;
+  /* Точка статуса «ждёт» или «проверяется» на карточке проекта. */
+  --animate-ping-soft: ping-soft 1600ms cubic-bezier(0, 0, 0.2, 1) infinite;
 
   @keyframes fade-in {
     from {
@@ -188,6 +209,14 @@
     }
   }
 
+  @keyframes ping-soft {
+    75%,
+    100% {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+  }
+
   @keyframes breathe {
     50% {
       transform: scale(1.08);
@@ -217,11 +246,38 @@
   animation-fill-mode: backwards;
 }
 
-/* Блок на сером холсте: белая карточка с мягкой тенью вместо рамки. */
+/* Карточка — матовое стекло: полупрозрачный фон, размытие под ним, светлая кромка сверху и
+   едва заметный контур вместо рамки. */
 @utility surface {
   border-radius: var(--radius-card);
-  background: var(--card);
-  box-shadow: var(--elevation-card);
+  background: var(--card-glass);
+  backdrop-filter: blur(12px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 var(--card-edge),
+    0 0 0 1px var(--hairline),
+    var(--elevation-card);
+}
+
+/* Главное действие: градиент синий → индиго, свечение при наведении. */
+@utility cta {
+  background-image: linear-gradient(135deg, var(--cta-from), var(--cta-to));
+  color: var(--on-cta);
+  box-shadow: 0 10px 24px -10px var(--glow-ai);
+}
+
+/* Действие ИИ (тренер): мягкий градиентный фон и свечение при наведении. */
+@utility ai-action {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cta-from) 22%, transparent),
+    color-mix(in srgb, var(--cta-to) 22%, transparent)
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cta-to) 45%, transparent);
+  &:hover {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--cta-from) 70%, transparent),
+      0 8px 24px -8px var(--glow-ai);
+  }
 }
 
 /* Блок, который подсвечивает границу при наведении: тонкое синее кольцо и тень глубже. */
@@ -287,8 +343,12 @@
   }
 }
 
+/* Глубокий фон и мягкое сине-фиолетовое свечение сверху по центру рабочей области. */
 body {
-  background: var(--background);
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -10%, var(--glow-top), transparent 60%),
+    var(--background);
+  background-attachment: fixed;
   color: var(--foreground);
 }
 

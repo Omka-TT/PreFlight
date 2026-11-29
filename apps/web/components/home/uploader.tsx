@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, CircleCheck, LoaderCircle, Upload } from "lucide-react";
+import { CircleAlert, CircleCheck, CloudUpload, LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
 
@@ -280,7 +280,7 @@ export function Uploader() {
             className={cn(
               "focus-visible:ring-ring h-9 cursor-pointer rounded-[10px] px-4 text-sm font-medium transition duration-200 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed",
               mode === value
-                ? "bg-card text-foreground shadow-sm"
+                ? "bg-card text-foreground shadow-[0_0_0_1px_var(--glow-ring),0_6px_20px_-6px_var(--glow-ai)]"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -334,17 +334,22 @@ export function Uploader() {
         className={cn(
           "group/drop rounded-card mt-6 flex flex-col items-center justify-center border-2 border-dashed px-6 py-10 text-center transition-[border-color,background-color] duration-200",
           dragActive
-            ? "dash-border bg-primary-soft border-transparent"
-            : "border-border hover:border-primary/50 hover:bg-primary-soft/50",
+            ? "dash-border bg-primary-soft border-transparent shadow-[0_0_40px_-8px_var(--glow-ai)]"
+            : "border-border hover:border-primary/50 hover:bg-primary-soft/40 hover:shadow-[0_0_36px_-12px_var(--glow-ai)]",
         )}
       >
+        {/* Значок в синем круге со свечением: приподнимается при наведении, «дышит» при
+            перетаскивании. */}
         <div
-          className="bg-primary-soft text-primary flex h-12 w-12 items-center justify-center rounded-full transition-transform duration-200 ease-out group-hover/drop:-translate-y-0.5 group-hover/drop:scale-105"
+          className="cta flex h-16 w-16 items-center justify-center rounded-full shadow-[0_0_0_8px_var(--primary-soft),0_12px_32px_-8px_var(--glow-ai)] transition-transform duration-300 ease-out group-hover/drop:-translate-y-1 group-hover/drop:scale-105"
           data-drag={dragActive || undefined}
         >
-          <Upload className={cn("h-5 w-5", dragActive && "animate-breathe")} aria-hidden="true" />
+          <CloudUpload
+            className={cn("h-7 w-7", dragActive && "animate-breathe")}
+            aria-hidden="true"
+          />
         </div>
-        <p className="mt-3 text-sm font-medium">
+        <p className="mt-5 text-base font-semibold">
           {isClipping ? messages.home.dropTitleAlt : messages.home.dropTitle}
         </p>
         <p className="text-muted-foreground mt-1 text-xs">
@@ -365,13 +370,7 @@ export function Uploader() {
             event.target.value = "";
           }}
         />
-        <Button
-          variant="secondary"
-          size="sm"
-          className="mt-4"
-          disabled={busy}
-          onClick={() => fileInputRef.current?.click()}
-        >
+        <Button className="mt-5" disabled={busy} onClick={() => fileInputRef.current?.click()}>
           {messages.home.dropButton}
         </Button>
       </div>

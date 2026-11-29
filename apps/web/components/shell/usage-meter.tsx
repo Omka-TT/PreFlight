@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle } from "lucide-react";
+import { LoaderCircle, Sparkles } from "lucide-react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -97,8 +97,9 @@ export function UsageMeter({ userId, collapsed }: { userId: string; collapsed: b
       </p>
       <Link
         href="/billing"
-        className="rounded-control bg-primary-soft text-primary hover:bg-primary-soft-hover hover:text-primary-hover focus-visible:ring-ring mt-3 flex h-9 items-center justify-center text-sm font-medium transition duration-150 focus-visible:ring-2 focus-visible:outline-none"
+        className="rounded-control shine cta hover:shadow-glow focus-visible:ring-ring mt-3 flex h-9 items-center justify-center gap-1.5 text-sm font-semibold transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none active:scale-[0.97]"
       >
+        <Sparkles className="h-4 w-4" aria-hidden="true" />
         {messages.usage.upgrade}
       </Link>
     </div>

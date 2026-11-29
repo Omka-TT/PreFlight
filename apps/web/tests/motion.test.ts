@@ -14,7 +14,7 @@ import { passwordStrength } from "@/lib/password";
 
 const CSS = readFileSync(join(__dirname, "../app/globals.css"), "utf8");
 const LONG = new Set(["ring-fill", "bar-fill", "shine"]);
-const INDICATORS = new Set(["scan", "dash", "breathe"]);
+const INDICATORS = new Set(["scan", "dash", "breathe", "ping-soft"]);
 
 function animations(): [string, number, string][] {
   return [...CSS.matchAll(/--animate-([\w-]+):\s*([\w-]+)\s+(\d+)ms([^;]*);/g)].map((m) => [

@@ -10,10 +10,13 @@ import { cn } from "@/lib/utils";
 
 const text = getMessages().review.report;
 
+/** Цвет шкалы по баллу — плавный градиент слева направо и лёгкое свечение. */
 export function scoreTone(score: number): string {
-  if (score >= 80) return "bg-success";
-  if (score >= 60) return "bg-warning";
-  return "bg-danger";
+  if (score >= 80)
+    return "bg-linear-to-r from-success/50 to-success shadow-[0_0_10px_-2px_var(--success)]";
+  if (score >= 60)
+    return "bg-linear-to-r from-warning/50 to-warning shadow-[0_0_10px_-2px_var(--warning)]";
+  return "bg-linear-to-r from-danger/50 to-danger shadow-[0_0_10px_-2px_var(--danger)]";
 }
 
 /** Критерии строками: название, полоска, балл; обоснование — по нажатию. */

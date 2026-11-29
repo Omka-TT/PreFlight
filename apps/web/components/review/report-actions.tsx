@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { Download, GitCompare, MessageCircle, Share2 } from "lucide-react";
+import { Download, GitCompare, Share2, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -57,8 +57,8 @@ export function ReportActions({
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
-        <Button size="sm" className="mr-1" onClick={onOpenCoach}>
-          <MessageCircle className="h-4 w-4" aria-hidden="true" />
+        <Button variant="ai" size="sm" className="mr-1" onClick={onOpenCoach}>
+          <Sparkles className="text-primary h-4 w-4" aria-hidden="true" />
           {text.openCoach}
         </Button>
         {children}

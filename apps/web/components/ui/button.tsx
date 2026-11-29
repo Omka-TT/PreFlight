@@ -4,17 +4,18 @@ import { motion, type HTMLMotionProps } from "framer-motion";
 
 import { cn } from "@/lib/utils";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "ai";
 type ButtonSize = "sm" | "md" | "icon";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary:
-    "shine bg-linear-to-b from-primary to-primary-hover text-primary-foreground shadow-card hover:-translate-y-0.5 hover:shadow-glow",
+  primary: "shine cta hover:-translate-y-0.5 hover:shadow-glow",
   secondary:
     "bg-muted text-foreground shadow-card hover:-translate-y-0.5 hover:text-primary hover:shadow-raised",
   ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",
   // Необратимое действие: мягкая красная подложка (читается в обеих темах).
   danger: "bg-danger/10 text-danger hover:bg-danger/15 hover:-translate-y-px",
+  // Действия ИИ-тренера: «Спросить тренера», «Исправить с тренером».
+  ai: "ai-action text-foreground hover:-translate-y-0.5",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

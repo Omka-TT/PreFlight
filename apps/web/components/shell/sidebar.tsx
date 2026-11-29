@@ -63,7 +63,7 @@ export function Sidebar({ userId }: { userId: string }) {
                 "group/nav rounded-control focus-visible:ring-ring relative flex h-10 items-center gap-3 px-3 text-sm font-medium transition-colors duration-200 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset",
                 collapsed && "justify-center px-0",
                 active
-                  ? "bg-primary-soft text-primary before:bg-primary before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r-full"
+                  ? "from-primary/20 text-primary before:bg-primary bg-linear-to-r to-transparent before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r-full before:shadow-[0_0_12px_2px_var(--glow-ring)]"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
             >

@@ -1,7 +1,16 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Lightbulb, LoaderCircle, RotateCcw, Send, Square } from "lucide-react";
+import {
+  CircleAlert,
+  Lightbulb,
+  LoaderCircle,
+  MessageCircle,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Square,
+} from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
@@ -12,6 +21,7 @@ import {
   type Ref,
 } from "react";
 
+import { StaggerGroup, StaggerGroupItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clearConversation, decideAction, getConversation } from "@/lib/api-client";
@@ -294,13 +304,16 @@ export function CoachChat({
         ) : (
           <>
             {conversation.data.items.length === 0 && !live ? (
-              <p className="text-muted-foreground text-sm">
-                {conversation.data.greeting === "pending"
-                  ? text.greetingWriting
-                  : projectId
-                    ? text.empty
-                    : text.emptyGeneral}
-              </p>
+              projectId || conversation.data.greeting === "pending" ? (
+                <p className="text-muted-foreground text-sm">
+                  {conversation.data.greeting === "pending" ? text.greetingWriting : text.empty}
+                </p>
+              ) : (
+                <CoachWelcome
+                  disabled={busy || outOfMessages}
+                  onPick={(prompt) => send({ project_id: null, message: prompt }, prompt)}
+                />
+              )
             ) : null}
             {conversation.data.items.map((item) => (
               <MessageBubble
@@ -695,6 +708,47 @@ function ActionCardView({ card, projectKey }: { card: ActionCard; projectKey: re
           {formatMessage(text.action.error, { message: decide.error.message })}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** Пустой общий чат: приветствие и карточки с быстрыми вопросами (нажатие сразу отправляет). */
+function CoachWelcome({
+  disabled,
+  onPick,
+}: {
+  disabled: boolean;
+  onPick: (prompt: string) => void;
+}) {
+  return (
+    <div className="flex flex-col items-center py-6 text-center">
+      <div className="cta animate-rise-in flex h-16 w-16 items-center justify-center rounded-2xl shadow-[0_0_0_8px_var(--primary-soft),0_16px_40px_-8px_var(--glow-ai)]">
+        <Sparkles className="h-7 w-7" aria-hidden="true" />
+      </div>
+      <h2 className="animate-rise-in mt-5 text-xl font-semibold tracking-tight">
+        {text.welcome.title}
+      </h2>
+      <p className="text-muted-foreground animate-rise-in mt-2 max-w-md text-sm">
+        {text.welcome.subtitle}
+      </p>
+      <StaggerGroup className="mt-6 grid w-full max-w-xl gap-3 sm:grid-cols-2">
+        {text.welcome.prompts.map((prompt) => (
+          <StaggerGroupItem key={prompt}>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onPick(prompt)}
+              className="surface surface-glow group/prompt focus-visible:ring-ring flex h-full w-full cursor-pointer items-start gap-2 p-4 text-left text-sm transition-transform duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <MessageCircle
+                className="text-primary mt-0.5 h-4 w-4 shrink-0 transition-transform duration-200 group-hover/prompt:scale-110"
+                aria-hidden="true"
+              />
+              {prompt}
+            </button>
+          </StaggerGroupItem>
+        ))}
+      </StaggerGroup>
     </div>
   );
 }

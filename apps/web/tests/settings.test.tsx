@@ -46,3 +46,29 @@ describe("условия и политика", () => {
     }
   });
 });
+
+describe("тренер", () => {
+  it("пустой общий чат: приветствие и четыре карточки-подсказки", async () => {
+    const { CoachChat } = await import("@/components/coach/coach-chat");
+    const client = new QueryClient();
+    client.setQueryData(["coach-conversation", "general"], {
+      items: [],
+      usage: {
+        used_today: 0,
+        limit_today: 10,
+        left_today: 10,
+        unlimited: false,
+        conversation_tokens: 0,
+        conversation_limit: 1000,
+      },
+      greeting: "none",
+    });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <CoachChat projectId={null} />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain("Твой персональный AI-продюсер");
+    for (const prompt of getMessages().coach.welcome.prompts) expect(html).toContain(prompt);
+  });
+});
