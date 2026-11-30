@@ -1,5 +1,6 @@
 "use client";
 
+import { dateFormat } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, Download, VideoOff } from "lucide-react";
 
@@ -13,7 +14,7 @@ import { ApiQueryError, formatTimecode } from "@/lib/review-query";
 const messages = getMessages();
 const text = messages.publicReport;
 const reportText = messages.review.report;
-const dateFormatter = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium" });
+const dateFormatter = dateFormat({ dateStyle: "medium" });
 
 /** Отчёт по публичной ссылке: только чтение, без видео, тренера и расходов. */
 export function PublicReport({ token }: { token: string }) {

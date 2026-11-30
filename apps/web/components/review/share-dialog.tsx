@@ -1,5 +1,6 @@
 "use client";
 
+import { dateFormat } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, X } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
@@ -13,7 +14,7 @@ import { getBrowserAccessToken } from "@/lib/supabase/token";
 const messages = getMessages();
 const text = messages.share;
 const DAYS = [1, 7, 30] as const;
-const dateFormatter = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" });
+const dateFormatter = dateFormat({ dateStyle: "medium", timeStyle: "short" });
 
 async function token(): Promise<string> {
   const value = await getBrowserAccessToken();

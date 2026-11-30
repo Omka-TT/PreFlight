@@ -1,5 +1,6 @@
 "use client";
 
+import { dateFormat } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle, Sparkles } from "lucide-react";
 import Link from "next/link";
@@ -12,7 +13,7 @@ import { browserMeDeps } from "@/lib/me-query.browser";
 import { showDevBadges } from "@/lib/dev-badges";
 import { cn } from "@/lib/utils";
 
-const dateFormatter = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
+const dateFormatter = dateFormat({ day: "numeric", month: "short" });
 
 /**
  * Остаток проверок (бесплатных за всё время или оплаченных за период) и кнопка «Улучшить тариф».

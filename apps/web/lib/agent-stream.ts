@@ -5,7 +5,7 @@
 import { currentLocale } from "@/lib/i18n";
 import {
   getApiBaseUrl,
-  NETWORK_ERROR_MESSAGE,
+  networkErrorMessage,
   readErrorDetail,
   type ApiResult,
 } from "@/lib/api-client";
@@ -139,7 +139,7 @@ async function postStream(
       return { ok: false, status: response.status, message: await readErrorDetail(response) };
     }
     if (!response.body) {
-      return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
+      return { ok: false, status: null, message: networkErrorMessage() };
     }
     await readNdjson(response.body, options.onEvent);
     return { ok: true, data: undefined };
@@ -147,7 +147,7 @@ async function postStream(
     if (error instanceof DOMException && error.name === "AbortError") {
       return { ok: false, status: null, message: "aborted" };
     }
-    return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
+    return { ok: false, status: null, message: networkErrorMessage() };
   }
 }
 

@@ -118,7 +118,7 @@ function AdviceRow({
         <button
           type="button"
           onClick={() => onCoach(item.id)}
-          className="ai-action focus-visible:ring-ring text-foreground mt-2 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none"
+          className="ai-action focus-visible:ring-ring text-foreground mt-2 inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold md:h-8 transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none"
         >
           <Sparkles className="text-primary h-3.5 w-3.5" aria-hidden="true" />
           {text.coach}

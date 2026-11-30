@@ -24,6 +24,7 @@ export function TermsText() {
       >
         {text.privacyLink}
       </Link>
+      {text.termsAfter}
     </span>
   );
 }

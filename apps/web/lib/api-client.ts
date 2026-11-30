@@ -30,14 +30,16 @@ import type {
   SignUploadRequest,
   SignUploadResponse,
 } from "@/lib/api-types";
-import { currentLocale, type Locale } from "@/lib/i18n";
+import { currentLocale, getMessages, type Locale } from "@/lib/i18n";
 
 const DEFAULT_API_URL = "http://localhost:8000";
 const API_PREFIX = "/api/v1";
 const DEFAULT_TIMEOUT_MS = 15_000;
 
-export const NETWORK_ERROR_MESSAGE = "Не удалось связаться с сервером. Проверь соединение";
-export const VALIDATION_ERROR_MESSAGE = "Проверь введённые данные и попробуй ещё раз";
+// Строки — на языке пользователя в момент обращения (ленивый словарь).
+const common = getMessages().common;
+export const networkErrorMessage = (): string => common.networkError;
+const validationErrorMessage = (): string => common.validationError;
 
 export type ApiResult<T> =
   { ok: true; data: T } | { ok: false; status: number | null; message: string };
@@ -97,7 +99,7 @@ export async function apiRequest<T>(
     }
     return { ok: true, data: (await response.json()) as T };
   } catch {
-    return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
+    return { ok: false, status: null, message: networkErrorMessage() };
   }
 }
 
@@ -111,7 +113,7 @@ export async function readErrorDetail(response: Response): Promise<string> {
         return detail;
       }
       if (Array.isArray(detail)) {
-        return VALIDATION_ERROR_MESSAGE;
+        return validationErrorMessage();
       }
     }
   } catch {
@@ -210,7 +212,7 @@ export async function downloadMarkers(
     }
     return { ok: true, data: await response.blob() };
   } catch {
-    return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
+    return { ok: false, status: null, message: networkErrorMessage() };
   }
 }
 

@@ -137,7 +137,7 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
             <select
               value={platform}
               onChange={(event) => setPlatform(event.target.value as Platform)}
-              className="rounded-control border-input bg-background mt-1 h-9 w-full border px-2"
+              className="rounded-control border-input bg-background mt-1 h-10 w-full border px-2 md:h-9"
             >
               {PLATFORMS.map((item) => (
                 <option key={item} value={item}>
@@ -154,7 +154,7 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
               type="date"
               value={publishedAt}
               onChange={(event) => setPublishedAt(event.target.value)}
-              className="rounded-control border-input bg-background mt-1 h-9 w-full border px-2"
+              className="rounded-control border-input bg-background mt-1 h-10 w-full border px-2 md:h-9"
             />
           </label>
           <div className="flex items-center gap-3 sm:col-span-2 lg:col-span-4">
@@ -190,7 +190,7 @@ function NumberField({
         inputMode="numeric"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="rounded-control border-input bg-background mt-1 h-9 w-full border px-2"
+        className="rounded-control border-input bg-background mt-1 h-10 w-full border px-2 md:h-9"
       />
     </label>
   );

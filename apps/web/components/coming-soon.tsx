@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, LoaderCircle, type LucideIcon } from "lucide-react";
+import { CalendarDays, Check, LoaderCircle, Palette } from "lucide-react";
 
 import { StaggerItem, StaggerList } from "@/components/motion";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,6 @@ async function token(): Promise<string> {
 interface ComingSoonProps {
   feature: Feature;
   title: string;
-  icon: LucideIcon;
   description: string;
   points: readonly string[];
 }
@@ -33,7 +32,11 @@ interface ComingSoonProps {
  * Раздел, которого ещё нет: что в нём будет и «Хочу, сообщите». Никакой имитации работы:
  * ни кнопок-пустышек, ни выдуманных данных. Нажатие пишется в feature_interest.
  */
-export function ComingSoon({ feature, title, icon: Icon, description, points }: ComingSoonProps) {
+// Иконка — по разделу здесь: функцию-компонент нельзя передать из серверной страницы.
+const ICONS = { calendar: CalendarDays, brand: Palette } as const;
+
+export function ComingSoon({ feature, title, description, points }: ComingSoonProps) {
+  const Icon = ICONS[feature];
   const queryClient = useQueryClient();
   const interest = useQuery({
     queryKey: [INTEREST_QUERY_KEY],

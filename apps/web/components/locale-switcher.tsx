@@ -51,7 +51,7 @@ export function LocaleSwitcher({
         className,
       )}
     >
-      <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <Globe className="pointer-events-none h-4 w-4 shrink-0" aria-hidden="true" />
       <span className="sr-only">{label}</span>
       <select
         value={value}
@@ -63,7 +63,7 @@ export function LocaleSwitcher({
           setPending(true);
           void chooseLocale(next, persist);
         }}
-        className="cursor-pointer appearance-none bg-transparent pr-1 font-medium outline-none disabled:cursor-wait"
+        className="-ml-6 min-h-10 cursor-pointer appearance-none bg-transparent pr-1 pl-6 font-medium outline-none disabled:cursor-wait"
       >
         {LOCALES.map((locale) => (
           <option key={locale} value={locale} className="bg-card text-foreground">

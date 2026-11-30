@@ -363,13 +363,11 @@ describe("экраны этапа 7 загружаются и рендерятс
 
   it("раздел «Скоро»: что будет и «Хочу, сообщите», без имитации работы", async () => {
     const { ComingSoon, INTEREST_QUERY_KEY } = await import("@/components/coming-soon");
-    const { CalendarDays } = await import("lucide-react");
     const page = (features: ("calendar" | "brand")[]) =>
       render(
         <ComingSoon
           feature="calendar"
           title="Календарь"
-          icon={CalendarDays}
           description="Раздел ещё не работает."
           points={["Календарь публикаций"]}
         />,

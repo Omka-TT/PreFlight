@@ -3,7 +3,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
 
-import { getMessages } from "@/lib/i18n";
+import { currentLocale, getMessages } from "@/lib/i18n";
 
 // Корневой layout при этой ошибке не отрисовывается: стили подключаются здесь.
 import "./globals.css";
@@ -23,7 +23,7 @@ export default function GlobalError({
   }, [error]);
 
   return (
-    <html lang="ru" className="dark">
+    <html lang={currentLocale()} className="dark">
       <body>
         <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
           <h1 className="text-2xl font-semibold">{text.title}</h1>

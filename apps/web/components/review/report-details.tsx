@@ -1,3 +1,4 @@
+import { dateFormat } from "@/lib/format";
 import { ChevronDown } from "lucide-react";
 
 import { scoreTone } from "@/components/review/criteria-list";
@@ -9,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 const text = getMessages().review.report;
 
-const dateTimeFormatter = new Intl.DateTimeFormat("ru-RU", {
+const dateTimeFormatter = dateFormat({
   dateStyle: "medium",
   timeStyle: "short",
 });

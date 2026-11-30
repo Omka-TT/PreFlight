@@ -1,5 +1,6 @@
 "use client";
 
+import { dateFormat } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { VideoOff } from "lucide-react";
 import { useState, type RefObject } from "react";
@@ -14,7 +15,7 @@ import { cn } from "@/lib/utils";
 
 const text = getMessages().review.report;
 
-const dateTimeFormatter = new Intl.DateTimeFormat("ru-RU", {
+const dateTimeFormatter = dateFormat({
   dateStyle: "medium",
   timeStyle: "short",
 });
@@ -90,7 +91,7 @@ function Timeline({ data, onSeek }: { data: ReportResponse; onSeek: Seek }) {
               type="button"
               aria-label={`${formatMessage(text.seekTo, { time: formatTimecode(marker.seconds) })}: ${marker.label}`}
               onClick={() => onSeek?.(marker.seconds)}
-              className="group/marker focus-visible:ring-ring absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-none"
+              className="group/marker touch-target focus-visible:ring-ring absolute top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full focus-visible:ring-2 focus-visible:outline-none"
               style={{ left: `${marker.percent}%` }}
             >
               <span

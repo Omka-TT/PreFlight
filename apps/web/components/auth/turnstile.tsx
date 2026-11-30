@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { getMessages } from "@/lib/i18n";
+import { currentLocale, getMessages } from "@/lib/i18n";
 
 /**
  * Cloudflare Turnstile — проверка «не робот» на входе, регистрации и сбросе пароля.
@@ -85,7 +85,7 @@ export function Turnstile({
         widgetId.current = window.turnstile.render(container.current, {
           sitekey: siteKey,
           theme: "dark",
-          language: "ru",
+          language: currentLocale() === "en" ? "en" : "ru",
           size: "flexible",
           callback: (token: string) => onTokenRef.current(token),
           "expired-callback": () => onTokenRef.current(null),

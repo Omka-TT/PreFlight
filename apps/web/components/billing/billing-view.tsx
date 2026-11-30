@@ -1,5 +1,6 @@
 "use client";
 
+import { dateFormat, numberFormat } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -41,8 +42,8 @@ const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
 // Статус платежа опрашивается, пока админ не нажал «Подтвердить» или «Отклонить».
 const STATUS_POLL_MS = 4_000;
 
-const dateFormatter = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long" });
-const priceFormatter = new Intl.NumberFormat("ru-RU");
+const dateFormatter = dateFormat({ dateStyle: "long" });
+const priceFormatter = numberFormat();
 
 async function token(): Promise<string> {
   const value = await getBrowserAccessToken();

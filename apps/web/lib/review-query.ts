@@ -1,3 +1,5 @@
+import { getMessages } from "@/lib/i18n";
+import { numberFormat } from "@/lib/format";
 import { queryOptions } from "@tanstack/react-query";
 
 import type { ApiResult } from "@/lib/api-client";
@@ -62,7 +64,7 @@ async function load<T>(
 ): Promise<T> {
   const token = await deps.getAccessToken();
   if (!token) {
-    throw new Error("Сессия истекла. Войди снова");
+    throw new Error(getMessages().home.errors.sessionExpired);
   }
   // Без версии — прежний вызов (последняя версия), версия передаётся, только если выбрана.
   const result =
@@ -185,21 +187,21 @@ export function timelineMarkers(
   return markers.sort((a, b) => a.seconds - b.seconds);
 }
 
-const minutesFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+const minutesFormatter = numberFormat({ maximumFractionDigits: 2 });
 
 /** 0.9 → «0,9», 59.1 → «59,1». */
 export function formatMinutes(value: number): string {
   return minutesFormatter.format(Math.max(value, 0));
 }
 
-const signedNumber = new Intl.NumberFormat("ru-RU", { signDisplay: "exceptZero" });
+const signedNumber = numberFormat({ signDisplay: "exceptZero" });
 
 /** Разница баллов со знаком: «+5», «−3», «0». */
 export function formatDelta(delta: number): string {
   return signedNumber.format(delta).replace("-", "−");
 }
 
-const viewsFormatter = new Intl.NumberFormat("ru-RU");
+const viewsFormatter = numberFormat();
 
 export function formatViews(value: number | null | undefined): string | null {
   return value === null || value === undefined ? null : viewsFormatter.format(value);

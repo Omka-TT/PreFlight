@@ -16,7 +16,8 @@ function keys(value: unknown, prefix = ""): string[] {
 
 describe("языки", () => {
   it("у ky и en те же ключи, что у ru (кроме документов: они только на русском)", () => {
-    const { legal: _legal, ...ruWithoutLegal } = ru;
+    const { legal, ...ruWithoutLegal } = ru;
+    expect(legal).toBeDefined();
     expect(keys(en).sort()).toEqual(keys(ruWithoutLegal).sort());
     expect(keys(ky).sort()).toEqual(keys(ruWithoutLegal).sort());
   });
@@ -42,5 +43,22 @@ describe("языки", () => {
     expect(localeFromAcceptLanguage("en-US,en;q=0.9")).toBe("en");
     expect(localeFromAcceptLanguage("de-DE")).toBeNull();
     expect(localeFromAcceptLanguage(null)).toBeNull();
+  });
+});
+
+describe("склонение по языку", () => {
+  it("ru, en и ky", async () => {
+    const { countRu, durationRu } = await import("@/lib/plural");
+    const forms = ["проверка", "проверки", "проверок"];
+    expect(countRu(21, forms, "ru")).toBe("21 проверка");
+    expect(countRu(3, ["check", "checks", "checks"], "en")).toBe("3 checks");
+    expect(countRu(1, ["check", "checks", "checks"], "en")).toBe("1 check");
+    expect(countRu(3, ["текшерүү", "текшерүү", "текшерүү"], "ky")).toBe("3 текшерүү");
+    const en = {
+      seconds: ["second", "seconds", "seconds"],
+      minutes: ["minute", "minutes", "minutes"],
+    };
+    expect(durationRu(180, en, "en")).toBe("3 minutes");
+    expect(durationRu(90, en, "en")).toBe("90 seconds");
   });
 });

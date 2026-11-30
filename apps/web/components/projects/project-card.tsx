@@ -1,5 +1,6 @@
 "use client";
 
+import { dateFormat } from "@/lib/format";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Film, Link2, MoreHorizontal, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -16,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 const messages = getMessages();
 const text = messages.projects;
-const dateFormatter = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium" });
+const dateFormatter = dateFormat({ dateStyle: "medium" });
 
 type KnownStatus = Exclude<keyof typeof text.status, "unknown">;
 

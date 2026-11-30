@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n";
 import { queryOptions } from "@tanstack/react-query";
 
 import type { ApiResult } from "@/lib/api-client";
@@ -36,7 +37,7 @@ export function meQueryOptions(
     queryFn: async (): Promise<Me> => {
       const token = await deps.getAccessToken();
       if (!token) {
-        throw new Error("Сессия ещё не готова");
+        throw new Error(getMessages().home.errors.sessionExpired);
       }
       const result = await deps.fetchMe(token);
       if (!result.ok) {

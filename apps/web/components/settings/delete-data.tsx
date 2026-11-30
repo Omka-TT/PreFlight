@@ -1,5 +1,6 @@
 "use client";
 
+import { intlLocale } from "@/lib/format";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -29,7 +30,7 @@ export function DeleteData() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
-  const confirmed = word.trim().toLocaleLowerCase("ru") === text.word;
+  const confirmed = word.trim().toLocaleLowerCase(intlLocale()) === text.word;
 
   async function remove() {
     setPending(true);
