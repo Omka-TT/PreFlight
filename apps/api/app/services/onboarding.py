@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import UserNote
 from app.schemas.me import Goal, Niche, OnboardingRequest, Platform
+from app.services import brand as brand_service
 from app.services.profiles import get_or_create_profile
 
 PLATFORM_LABELS: dict[Platform, str] = {
@@ -88,6 +89,10 @@ def complete_onboarding(
         else:
             note.value = value
             note.updated_at = now
+    # Профиль канала («Бренд») — из тех же ответов, если его ещё нет.
+    brand_service.prefill_from_onboarding(
+        db, user_id, niche=request.niche, goal=request.goal, platforms=list(request.platforms)
+    )
     if request.display_name:
         profile.display_name = request.display_name
     profile.onboarding_completed = True

@@ -794,5 +794,51 @@
     "label": "Interface language",
     "settingsTitle": "Language",
     "settingsHint": "Your interface, video breakdowns and coach answers will be in this language. Reports you already have stay in the language they were made in."
+  },
+  "brandPage": {
+    "subtitle": "Tell us about your channel — reviews and the coach will take your niche, audience and style into account. Scores are calculated the same way for everyone; only the wording of the tips changes.",
+    "nicheTitle": "Niche",
+    "nicheDetails": "Describe it in your own words",
+    "nicheDetailsPlaceholder": "For example: physics for high school students",
+    "audienceTitle": "Target audience",
+    "audienceHint": "Who your viewer is: age, interests, what they care about.",
+    "audiencePlaceholder": "For example: students 18–24 who want to learn English fast",
+    "toneTitle": "Style and tone",
+    "toneDetails": "How you talk to your audience",
+    "toneDetailsPlaceholder": "For example: casual, with memes",
+    "goalTitle": "Main goal of your videos",
+    "platformsTitle": "Platforms",
+    "save": "Save",
+    "saved": "Saved. Your next reviews and the coach will use this profile.",
+    "loadError": "Couldn't load your channel profile",
+    "usedBy": "Only reviews and the coach see this profile — nobody else.",
+    "counter": "{count} of {max}",
+    "niches": {
+      "games": "Gaming",
+      "education": "Education",
+      "beauty": "Beauty and style",
+      "business": "Business",
+      "humor": "Comedy",
+      "travel": "Travel",
+      "food": "Food",
+      "sport": "Sports",
+      "lifestyle": "Lifestyle",
+      "expert": "Expert blog",
+      "other": "Other"
+    },
+    "tones": {
+      "friendly": "Friendly",
+      "provocative": "Provocative",
+      "calm_expert": "Calm and expert",
+      "energetic": "Energetic",
+      "humorous": "Funny",
+      "other": "Other"
+    },
+    "goals": {
+      "followers": "Grow followers",
+      "sales": "Sales and leads",
+      "reach": "Reach",
+      "other": "Other"
+    }
   }
 }

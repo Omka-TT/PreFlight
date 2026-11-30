@@ -265,6 +265,207 @@
         "title": "BillingOut",
         "type": "object"
       },
+      "BrandProfileIn": {
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Audience",
+            "type": "string"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "followers",
+                  "sales",
+                  "reach",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "niche": {
+            "anyOf": [
+              {
+                "enum": [
+                  "games",
+                  "education",
+                  "beauty",
+                  "business",
+                  "humor",
+                  "travel",
+                  "food",
+                  "sport",
+                  "lifestyle",
+                  "expert",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Niche"
+          },
+          "niche_details": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Niche Details",
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "enum": [
+                "tiktok",
+                "instagram_reels",
+                "youtube_shorts"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Platforms",
+            "type": "array"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "friendly",
+                  "provocative",
+                  "calm_expert",
+                  "energetic",
+                  "humorous",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
+          },
+          "tone_details": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Tone Details",
+            "type": "string"
+          }
+        },
+        "title": "BrandProfileIn",
+        "type": "object"
+      },
+      "BrandProfileOut": {
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Audience",
+            "type": "string"
+          },
+          "filled": {
+            "default": false,
+            "title": "Filled",
+            "type": "boolean"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "followers",
+                  "sales",
+                  "reach",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "niche": {
+            "anyOf": [
+              {
+                "enum": [
+                  "games",
+                  "education",
+                  "beauty",
+                  "business",
+                  "humor",
+                  "travel",
+                  "food",
+                  "sport",
+                  "lifestyle",
+                  "expert",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Niche"
+          },
+          "niche_details": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Niche Details",
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "enum": [
+                "tiktok",
+                "instagram_reels",
+                "youtube_shorts"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Platforms",
+            "type": "array"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "friendly",
+                  "provocative",
+                  "calm_expert",
+                  "energetic",
+                  "humorous",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
+          },
+          "tone_details": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Tone Details",
+            "type": "string"
+          }
+        },
+        "title": "BrandProfileOut",
+        "type": "object"
+      },
       "ChatMessageOut": {
         "properties": {
           "content": {
@@ -3527,6 +3728,78 @@
         "summary": "Accuracy",
         "tags": [
           "versions"
+        ]
+      }
+    },
+    "/api/v1/me/brand": {
+      "get": {
+        "description": "Профиль канала («Бренд»): свой, user_id из токена. Нет строки — пустой профиль.",
+        "operationId": "read_brand_api_v1_me_brand_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Brand",
+        "tags": [
+          "me"
+        ]
+      },
+      "put": {
+        "description": "Профиль канала целиком. Учитывается в следующих разборах и в тренере.",
+        "operationId": "update_brand_api_v1_me_brand_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Brand",
+        "tags": [
+          "me"
         ]
       }
     },

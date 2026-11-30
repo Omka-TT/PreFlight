@@ -53,3 +53,5 @@ export type ShareList = Schemas["ShareListOut"];
 export type PublicReport = Schemas["PublicReportOut"];
 export type Billing = Schemas["BillingOut"];
 export type Payment = Schemas["PaymentOut"];
+export type BrandProfile = Schemas["BrandProfileOut"];
+export type BrandProfileInput = Schemas["BrandProfileIn"];

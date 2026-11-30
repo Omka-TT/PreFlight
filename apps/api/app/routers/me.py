@@ -9,6 +9,7 @@ from app.core.plans import PLAN_NAMES, PlanName, PlansConfig, get_plans
 from app.core.security import CurrentUser
 from app.db.session import DbSession
 from app.routers.uploads import CoverStorageDep, StorageDep
+from app.schemas.brand import BrandProfileIn, BrandProfileOut
 from app.schemas.me import (
     ChecksOut,
     ConsentRequest,
@@ -26,6 +27,7 @@ from app.schemas.me import (
     UpsellResponse,
     UsageOut,
 )
+from app.services import brand as brand_service
 from app.services import entitlements
 from app.services import interest as interest_service
 from app.services import jobs as jobs_service
@@ -120,6 +122,18 @@ def update_locale(request: LocaleRequest, user: CurrentUser, db: DbSession) -> R
     profile.locale = request.locale
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/me/brand")
+def read_brand(user: CurrentUser, db: DbSession) -> BrandProfileOut:
+    """Профиль канала («Бренд»): свой, user_id из токена. Нет строки — пустой профиль."""
+    return brand_service.brand_out(brand_service.get_brand(db, user.id))
+
+
+@router.put("/me/brand")
+def update_brand(request: BrandProfileIn, user: CurrentUser, db: DbSession) -> BrandProfileOut:
+    """Профиль канала целиком. Учитывается в следующих разборах и в тренере."""
+    return brand_service.save_brand(db, user.id, request)
 
 
 @router.put("/me/name")

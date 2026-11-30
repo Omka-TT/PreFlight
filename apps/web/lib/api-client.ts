@@ -8,6 +8,8 @@ import type {
   DeleteDataResponse,
   Feature,
   DisplayName,
+  BrandProfile,
+  BrandProfileInput,
   Interest,
   Upsell,
   UpsellAction,
@@ -450,4 +452,16 @@ export function updateDisplayName(
 /** Язык интерфейса, разборов и тренера — в профиль (на других устройствах тот же). */
 export function updateLocale(token: string, locale: Locale): Promise<ApiResult<void>> {
   return apiRequest<void>("/me/locale", { token, method: "PUT", body: { locale } });
+}
+
+/** Профиль канала («Бренд»): свой, по токену. */
+export function getBrand(token: string): Promise<ApiResult<BrandProfile>> {
+  return apiRequest<BrandProfile>("/me/brand", { token });
+}
+
+export function updateBrand(
+  token: string,
+  body: BrandProfileInput,
+): Promise<ApiResult<BrandProfile>> {
+  return apiRequest<BrandProfile>("/me/brand", { token, method: "PUT", body });
 }

@@ -185,6 +185,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/brand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Brand
+         * @description Профиль канала («Бренд»): свой, user_id из токена. Нет строки — пустой профиль.
+         */
+        get: operations["read_brand_api_v1_me_brand_get"];
+        /**
+         * Update Brand
+         * @description Профиль канала целиком. Учитывается в следующих разборах и в тренере.
+         */
+        put: operations["update_brand_api_v1_me_brand_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/consent": {
         parameters: {
             query?: never;
@@ -878,6 +902,63 @@ export interface components {
             access: components["schemas"]["AccessOut"];
             offer: components["schemas"]["OfferOut"];
             payment: components["schemas"]["PaymentOut"] | null;
+        };
+        /** BrandProfileIn */
+        BrandProfileIn: {
+            /**
+             * Audience
+             * @default
+             */
+            audience: string;
+            /** Goal */
+            goal?: ("followers" | "sales" | "reach" | "other") | null;
+            /** Niche */
+            niche?: ("games" | "education" | "beauty" | "business" | "humor" | "travel" | "food" | "sport" | "lifestyle" | "expert" | "other") | null;
+            /**
+             * Niche Details
+             * @default
+             */
+            niche_details: string;
+            /** Platforms */
+            platforms?: ("tiktok" | "instagram_reels" | "youtube_shorts")[];
+            /** Tone */
+            tone?: ("friendly" | "provocative" | "calm_expert" | "energetic" | "humorous" | "other") | null;
+            /**
+             * Tone Details
+             * @default
+             */
+            tone_details: string;
+        };
+        /** BrandProfileOut */
+        BrandProfileOut: {
+            /**
+             * Audience
+             * @default
+             */
+            audience: string;
+            /**
+             * Filled
+             * @default false
+             */
+            filled: boolean;
+            /** Goal */
+            goal?: ("followers" | "sales" | "reach" | "other") | null;
+            /** Niche */
+            niche?: ("games" | "education" | "beauty" | "business" | "humor" | "travel" | "food" | "sport" | "lifestyle" | "expert" | "other") | null;
+            /**
+             * Niche Details
+             * @default
+             */
+            niche_details: string;
+            /** Platforms */
+            platforms?: ("tiktok" | "instagram_reels" | "youtube_shorts")[];
+            /** Tone */
+            tone?: ("friendly" | "provocative" | "calm_expert" | "energetic" | "humorous" | "other") | null;
+            /**
+             * Tone Details
+             * @default
+             */
+            tone_details: string;
         };
         /** ChatMessageOut */
         ChatMessageOut: {
@@ -2246,6 +2327,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccuracyOut"];
+                };
+            };
+        };
+    };
+    read_brand_api_v1_me_brand_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandProfileOut"];
+                };
+            };
+        };
+    };
+    update_brand_api_v1_me_brand_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
