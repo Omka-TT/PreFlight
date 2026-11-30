@@ -21,6 +21,8 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 
+from app.core.locale import Locale
+from app.services.agent.coach_texts import coach_texts
 from app.services.agent.guard import TIMECODE, KnownRefs
 from app.services.agent.labels import label_sentence, strip_labels
 from app.services.agent.report_facts import (
@@ -37,29 +39,38 @@ NOTHING_CONFIRMED = (
 )
 # Пункт списка: «1) ».
 _ITEM = re.compile(r"(?:^|(?<=\s))(\d{1,2})\)\s+")
-_LOUDNESS = re.compile(r"LUFS|громкост", re.IGNORECASE)
+_LOUDNESS = re.compile(r"LUFS|громкост|loudness|катуулу", re.IGNORECASE)
 _WHAT_ELSE = re.compile(
     r"^\W*(?:а\s+)?что\s+(?:ещ[её]|дальше|осталось)\W*$"
     r"|ещ[её]\s+(?:\w+\s+)?(?:улучш|исправ|доработ|подправ)"
     r"|(?:улучш|исправ|доработ|подправ)\w*\s+(?:\w+\s+)?ещ[её]\b"
     r"|что\s+осталось\s+(?:улучш|исправ|доработ)"
-    r"|ещ[её]\s+(?:\w+\s+)?(?:замечани|совет|проблем|ошибк)",
+    r"|ещ[её]\s+(?:\w+\s+)?(?:замечани|совет|проблем|ошибк)"
+    # Английский и кыргызский (этап 3).
+    r"|^\W*(?:and\s+)?what\s+(?:else|next|is\s+left|now)\W*$"
+    r"|(?:anything|what)\s+else\s+(?:to\s+|should\s+i\s+|can\s+i\s+)?(?:improve|fix|change)"
+    r"|(?:improve|fix|change)\s+(?:\w+\s+)?(?:else|more)\b"
+    r"|дагы\s+эмне|андан\s+кийин\s+эмне|эмне\s+калды|дагы\s+(?:\w+\s+)?(?:оңдо|жакшырт)",
     re.IGNORECASE,
 )
 # «На 0:53 — Добавь» → «На 0:53 — добавь» (в отчёте совет после тире с заглавной).
 _CAPITAL_AFTER_DASH = re.compile(
-    r"^((?:На|С|До|От)\s+\d{1,2}:[0-5]\d\s+—\s+|В конце ролика[^—\n]{0,30}—\s+)([А-ЯЁ])(?=[а-яё])"
+    r"^((?:На|С|До|От|At|From|Around)\s+\d{1,2}:[0-5]\d\s+—\s+|\d{1,2}:[0-5]\d\s+убагында\s+—\s+"
+    r"|(?:В конце ролика|At the end|Роликтин аягында)[^—\n]{0,30}—\s+)"
+    r"([А-ЯЁA-ZҢӨҮ])(?=[а-яёa-zңөү])"
 )
 # Формат кадра — не тайм-код.
 _ASPECT = re.compile(r"(?<![\d:])(?:9:16|16:9|1:1|4:5|3:4)(?![\d:])")
 _DROP_TIMECODE = re.compile(
-    r"(?:\b(?:на|с|со|до|от|около|после|в|к|ко)\s+)?(?<![\d:])(\d{1,2}):([0-5]\d)(?![\d:])"
+    r"(?:\b(?:на|с|со|до|от|около|после|в|к|ко|at|around|from|by|after)\s+)?(?<![\d:])(\d{1,2}):([0-5]\d)(?![\d:])"
     r"(?:\s*[—–-]\s+)?",
     re.IGNORECASE,
 )
 # Числа до десяти без единицы — счёт («2 варианта», «первые 3 секунды»), а не данные отчёта.
 _UNIT_AFTER = re.compile(
-    r"\s*(?:LUFS|LU\b|dB|дБ|%|балл|из\s+\d|слов|просмотр|склеек|склейк)", re.IGNORECASE
+    r"\s*(?:LUFS|LU\b|dB|дБ|%|балл|из\s+\d|слов|просмотр|склеек|склейк|points?\b|out\s+of\s+\d"
+    r"|words|views|cuts|упай|сөз|көрүү|кесинди)",
+    re.IGNORECASE,
 )
 _SMALL = 10
 _STEPS = 3
@@ -104,7 +115,7 @@ def _sentences(text: str) -> list[str]:
 
 def step_starts(text: str) -> list[str]:
     """Первые слова пунктов списка, в нижнем регистре."""
-    starts = (re.match(r"[А-ЯЁа-яё]+", node.text) for node in _parse(text) if node.item)
+    starts = (re.match(r"[А-ЯЁа-яёA-Za-zҢңӨөҮү]+", node.text) for node in _parse(text) if node.item)
     return [match.group(0).lower() for match in starts if match]
 
 
@@ -235,6 +246,7 @@ def polish(
     advised: Sequence[str] = (),
     known_numbers: Collection[str] | None = None,
     drop_item: Callable[[str], bool] | None = None,
+    locale: Locale = "ru",
 ) -> Polished:
     """Правка готового ответа. known_numbers — убрать предложения с прочими числами;
     drop_item — убрать пункты, не прошедшие проверку (варианты хука)."""
@@ -277,7 +289,7 @@ def polish(
     for node in nodes:
         parts = []
         for sentence in _sentences(node.text):
-            labelled = label_sentence(sentence, refs.sources)
+            labelled = label_sentence(sentence, refs.sources, locale)
             changes["labels_mixed"] += labelled.mixed
             changes["labels_added"] += labelled.label is not None
             parts.append(labelled.text)
@@ -291,7 +303,7 @@ def polish(
         named = {marker for node in nodes for marker in node.markers}
         if not rest or rest[0] not in named:
             changes["what_else"] += 1
-            result.text = what_else_answer(facts, advised)
+            result.text = what_else_answer(facts, advised, locale)
             return result
     result.text = _render(nodes) or NOTHING_CONFIRMED
     return result
@@ -302,25 +314,24 @@ def is_what_else(question: str) -> bool:
 
 
 # Ответ кодом (без модели) тоже заканчивается предложением следующего шага (промпт v10).
-NEXT_STEP_OFFER = (
-    "Хочешь, перепишу сценарий первых 10 секунд целиком или подберём призыв к действию для финала?"
-)
+NEXT_STEP_OFFER = coach_texts("ru").next_step_offer
 
 
-def what_else_answer(facts: ReportFacts, advised: Sequence[str]) -> str:
+def what_else_answer(facts: ReportFacts, advised: Sequence[str], locale: Locale = "ru") -> str:
     """Ответ на «что ещё улучшить?» по отчёту: ещё не названные советы по порядку, а если
     названы все — честный список без «критичных проблем нет» (названо — не исправлено)."""
+    t = coach_texts(locale)
     rest = [item for item in facts.priority if item not in advised]
     if rest:
-        nodes = [_Node("Следующее по отчёту:")]
+        nodes = [_Node(t.what_else_next)]
         nodes += [_Node(facts.advice_texts[a], item=True, markers=[a]) for a in rest[:_STEPS]]
         return _render(nodes)
     if not facts.priority:
-        strong = f" Сильные стороны: {', '.join(facts.strong)}." if facts.strong else ""
-        return f"Замечаний в отчёте нет.{strong}"
+        strong = t.strong_tail.format(strong=", ".join(facts.strong)) if facts.strong else ""
+        return t.what_else_none.format(strong=strong)
     titles = ", ".join(_lower_first(facts.advice_titles[a]) for a in facts.priority)
-    text = f"Остальное я уже назвал: {titles}. Других замечаний в отчёте нет."
-    return _with_markers(_Node(text, markers=list(facts.priority))) + "\n\n" + NEXT_STEP_OFFER
+    text = t.what_else_all.format(titles=titles)
+    return _with_markers(_Node(text, markers=list(facts.priority))) + "\n\n" + t.next_step_offer
 
 
 def _lower_first(text: str) -> str:

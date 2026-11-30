@@ -36,6 +36,7 @@ from app.db.models import (
 )
 from app.services.agent import actions as actions_service
 from app.services.agent.answer_format import NEXT_STEP_OFFER
+from app.services.agent.coach_texts import coach_texts
 from app.services.agent.greeting import GREETING_OFFER
 from app.services.agent.guard import KnownRefs, check_links
 from app.services.agent.limits import reserve_run
@@ -1396,3 +1397,97 @@ def test_promise_in_second_variant_removes_only_that_sentence(
 
     assert "залетит" not in content
     assert "Секретный салон" in content and "Смотри, что прячется в меню" in content
+
+
+# ---------- Язык тренера (этап 3) ----------
+
+
+def test_coach_prompt_follows_language(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, _ = _project_with_report(db)
+    model = use_model(Turn(text="Start with the result in the first second."))
+    response = client.post(
+        "/api/v1/agent/chat",
+        headers={**auth_headers(USER_A), "Accept-Language": "en"},
+        json={"project_id": str(project.id), "quick_action": "priorities"},
+    )
+    events = _events(response)
+    system = model.systems[0]
+    assert "Пиши по-английски" in system and "Пиши по-русски" not in system
+    assert "Отвечай только по-английски" in system
+    assert _done(events)["message"]["meta"]["prompt"].endswith("-en")
+    user = db.scalars(select(ChatMessage).where(ChatMessage.role == "user")).one()
+    assert user.content == "What should I fix first?"
+
+
+def test_coach_prompt_in_russian_is_unchanged(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, _ = _project_with_report(db)
+    model = use_model(Turn(text="Начни с результата в первую секунду."))
+    _done(_events(_chat(client, auth_headers, project_id=str(project.id), message="Что главное?")))
+    assert SYSTEM_RULES in model.systems[0]
+
+
+def test_greeting_in_english_and_kyrgyz(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, _ = _project_with_report(db)
+    use_model(Turn(text="не должно быть вызова"))
+    response = client.post(
+        "/api/v1/agent/greeting",
+        headers={**auth_headers(USER_A), "Accept-Language": "en"},
+        json={"project_id": str(project.id)},
+    )
+    content = _done(_events(response))["message"]["content"]
+    assert content.startswith("Main weakness: хук. What to fix, in order:")
+    assert content.endswith(coach_texts("en").greeting_offer)
+
+
+def test_stream_errors_follow_language(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, _ = _project_with_report(db)
+    use_model(Turn(error=ExternalServiceError("Тренер", "Ответ оборвался", retryable=True)))
+    response = client.post(
+        "/api/v1/agent/chat",
+        headers={**auth_headers(USER_A), "Accept-Language": "ky"},
+        json={"project_id": str(project.id), "message": "Хукту кантип оңдойм?"},
+    )
+    errors = [event for event in _events(response) if event["type"] == "error"]
+    assert errors and errors[-1]["message"] == "Жооп үзүлүп калды"
+
+
+def test_code_answers_and_checks_in_other_languages() -> None:
+    from app.services.agent import answer_format
+    from app.services.agent.hook_facts import build_vocabulary, invented_names, is_hook_request
+    from app.services.agent.labels import label_sentence
+    from app.services.agent.report_facts import ReportFacts, SourcedValue
+
+    assert answer_format.is_what_else("What else?")
+    assert answer_format.is_what_else("anything else to improve")
+    assert answer_format.is_what_else("Дагы эмне?")
+    assert not answer_format.is_what_else("What is the hook?")
+    facts = ReportFacts(
+        priority=("ai-hook",),
+        advice_texts={"ai-hook": "At 0:01 — show the result."},
+        advice_titles={"ai-hook": "Hook"},
+    )
+    assert answer_format.what_else_answer(facts, [], "en").startswith("Next from the report:")
+    done = answer_format.what_else_answer(facts, ["ai-hook"], "ky")
+    assert done.startswith("Калганын мен айтып койдум: hook.")
+    assert answer_format.step_violations("1) Check the sound.\n2) Cut the pause.", ["check"]) == [
+        "check"
+    ]
+
+    value = SourcedValue(frozenset({"23.9"}), ("loudn",), ("LUFS",), "измерено")
+    assert label_sentence("Loudness is -23.9 LUFS.", [value], "en").text == (
+        "Loudness is -23.9 LUFS (measured)."
+    )
+
+    assert is_hook_request("Rewrite the hook, give me options")
+    assert is_hook_request("Хукту кайра жаз")
+    vocabulary = build_vocabulary(["today I show my morning routine"], "morning routine", None)
+    assert invented_names("I show you my morning routine in 30 seconds", vocabulary, None) == []
+    assert invented_names("My morning with Starbucks", vocabulary, None) == ["starbucks"]

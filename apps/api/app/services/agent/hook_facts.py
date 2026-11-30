@@ -17,14 +17,22 @@ from typing import Any
 
 # Сколько речи читается для проверки формулировок: вся речь ролика (до 3 минут).
 HOOK_SPEECH_SEC = 600.0
-_HOOK = re.compile(r"хук|перв\w+ фраз|начал\w+ ролик", re.IGNORECASE)
+_HOOK = re.compile(
+    r"хук|перв\w+ фраз|начал\w+ ролик|\bhook|first\s+(?:line|sentence|phrase)|opening\s+line"
+    r"|биринчи\s+сүйлөм|алгачкы\s+сөз|баштал\w+",
+    re.IGNORECASE,
+)
 # Просьба написать варианты, а не вопрос «почему хук слабый» (там пункты — шаги, не варианты).
-_REWRITE = re.compile(r"перепи[шс]|вариант|придума|предлож|напиш|сформулир", re.IGNORECASE)
+_REWRITE = re.compile(
+    r"перепи[шс]|вариант|придума|предлож|напиш|сформулир"
+    r"|rewrite|re-write|option|variant|come\s+up|suggest|write|кайра\s+жаз|жазып\s+бер|сунуш|ойлоп",
+    re.IGNORECASE,
+)
 _QUOTED = re.compile(r"«([^»]+)»|[\"“„]([^\"“”„]+)[\"“”]")
 _ITEM = re.compile(r"\s*\d{1,2}\)\s+")
 _ADVICE = re.compile(r"\[совет:([a-z0-9_-]{1,40})\]")
 HOOK_ADVICE = "ai-hook"
-_TOKEN = re.compile(r"[A-Za-zА-Яа-яЁё]+(?:-[A-Za-zА-Яа-яЁё]+)*|\d+")
+_TOKEN = re.compile(r"[A-Za-zА-Яа-яЁёҢңӨөҮү]+(?:-[A-Za-zА-Яа-яЁёҢңӨөҮү]+)*|\d+")
 _SENTENCE = re.compile(r"(?<=[.!?…])\s+")
 # Платформы и сам сервис — не выдуманные названия: «Подпишись, если смотришь в TikTok».
 _KNOWN_NAMES = frozenset(
@@ -43,6 +51,8 @@ _KNOWN_NAMES = frozenset(
         "инстаграм",
         "инстаграме",
         "preflight",
+        # «I» в английском — не имя.
+        "i",
     }
 )
 
@@ -78,12 +88,15 @@ def _known(lower: str, vocabulary: HookVocabulary, morph: Any) -> bool:
 def invented_names(text: str, vocabulary: HookVocabulary, morph: Any) -> list[str]:
     """Названия, имена и бренды формулировки, которых нет в речи и теме ролика."""
     found: list[str] = []
+    # Латиница — признак названия только в кириллическом тексте; английская формулировка
+    # вся латиницей, там признак — только заглавная буква не в начале предложения.
+    cyrillic = bool(re.search(r"[А-Яа-яЁёҢңӨөҮү]", text))
     for sentence in _SENTENCE.split(text.strip()):
         tokens = _TOKEN.findall(sentence)
         for index, token in enumerate(tokens):
             if token.isdigit():
                 continue
-            latin = bool(re.search(r"[A-Za-z]", token))
+            latin = cyrillic and bool(re.search(r"[A-Za-z]", token))
             capital = token[:1].isupper() and index > 0
             lower = token.lower()
             if not (latin or capital) or lower in found or _known(lower, vocabulary, morph):

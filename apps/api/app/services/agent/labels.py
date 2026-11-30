@@ -18,11 +18,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from app.core.locale import Locale
+from app.services.agent.coach_texts import coach_texts
 from app.services.agent.report_facts import NUMBER, SourcedValue, normal_number, numbers_in
 
 _WORDS = (
     r"(?:по\s+измерениям\s+и\s+оценке\s+ИИ|измерено(?:\s+приблизительно)?"
-    r"|по\s+оценке\s+ИИ|по\s+измерени(?:ю|ям)|оценка)"
+    r"|по\s+оценке\s+ИИ|по\s+измерени(?:ю|ям)|оценка"
+    # Метки на английском и кыргызском (этап 3): код ставит свои, модельные убираются.
+    r"|measured(?:\s+roughly)?|AI\s+estimate|өлчөндү|болжолдуу\s+өлчөндү|ЖИ\s+баасы\s+боюнча"
+    r"|өлчөө\s+жана\s+ЖИ\s+баасы\s+боюнча)"
 )
 # Метка модели в любых скобках: [измерено], (по оценке ИИ), [измерено + по оценке ИИ].
 _BRACKETED = re.compile(
@@ -30,7 +35,8 @@ _BRACKETED = re.compile(
 )
 # Без скобок, но как метка: в конце фразы или сразу после тайм-кода.
 _BARE = re.compile(
-    r"[ \t]*,?[ \t]*\b(?:по\s+оценке\s+ИИ|по\s+измерени(?:ю|ям))\b(?=\s*(?:[.,;!?)]|$))|"
+    r"[ \t]*,?[ \t]*\b(?:по\s+оценке\s+ИИ|по\s+измерени(?:ю|ям)|AI\s+estimate|ЖИ\s+баасы\s+боюнча)"
+    r"\b(?=\s*(?:[.,;!?)]|$))|"
     r"(?<=[а-яё\d])[ \t]+по\s+измерени(?:ю|ям)\b",
     re.IGNORECASE | re.MULTILINE,
 )
@@ -40,7 +46,9 @@ _INSIDE = re.compile(rf"\s*,\s*{_WORDS}(?:\s*[+;,/и&]\s*{_WORDS})*(?=\s*\))", r
 # Остатки: «[]», «[+]», «()».
 _EMPTY = re.compile(r"[ \t]*(?:\[[\s+;,]*\]|\([\s+;,]*\))")
 _TIMECODE = re.compile(r"(?<![\d:])\d{1,2}:[0-5]\d(?![\d:])")
-_UNIT = re.compile(r"\s*(?:LUFS|LU\b|dBTP|слов/мин|%|с\b|сек\w*|из\s+\d+|балл\w*)")
+_UNIT = re.compile(
+    r"\s*(?:LUFS|LU\b|dBTP|слов/мин|words/min|%|с\b|s\b|сек\w*|из\s+\d+|out\s+of\s+\d+|балл\w*)"
+)
 _VERB_PAIR = re.compile(r"\b([а-яё]{4,})\s+(или|и)\s+([а-яё]{4,})\b", re.IGNORECASE)
 
 
@@ -60,7 +68,9 @@ class Labelled:
     mixed: bool = False
 
 
-def label_sentence(sentence: str, values: Sequence[SourcedValue]) -> Labelled:
+def label_sentence(
+    sentence: str, values: Sequence[SourcedValue], locale: Locale = "ru"
+) -> Labelled:
     """Метка к предложению с числом отчёта — или без метки, если число не узнано."""
     numbers = numbers_in(_TIMECODE.sub(" ", sentence))
     if not numbers:
@@ -79,7 +89,8 @@ def label_sentence(sentence: str, values: Sequence[SourcedValue]) -> Labelled:
     if len(labels) != 1:
         return Labelled(sentence, mixed=len(labels) > 1)
     (label,) = labels
-    return Labelled(_attach(sentence, matched, label), label)
+    shown = coach_texts(locale).labels.get(label, label)
+    return Labelled(_attach(sentence, matched, shown), label)
 
 
 def _attach(sentence: str, numbers: set[str], label: str) -> str:

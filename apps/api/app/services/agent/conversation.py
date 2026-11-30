@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ServiceError
+from app.core.locale import Locale
 from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
 from app.db.models import AgentRun, ChatMessage, Project, Report, Transcript, UserNote, Video
@@ -23,6 +24,7 @@ from app.schemas.agent import (
 )
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
+from app.services.agent.coach_texts import coach_texts
 from app.services.agent.greeting import CODE_MODEL, greeting_text
 from app.services.agent.guard import KnownRefs, check_links, clean_data, clean_text
 from app.services.agent.hook_facts import is_hook_request
@@ -30,7 +32,6 @@ from app.services.agent.limits import conversation_tokens, daily_usage, reserve_
 from app.services.agent.loop import AnswerSetup, CoachDeps
 from app.services.agent.model import AssistantMessage, Message, UserMessage
 from app.services.agent.prompts import (
-    QUICK_ACTION_TITLES,
     QUICK_ACTIONS,
     build_system_prompt,
 )
@@ -139,7 +140,13 @@ def user_notes(db: Session, user_id: uuid.UUID) -> dict[str, str]:
     return {row.key: clean_text(row.value, 500) for row in rows}
 
 
-def _system(db: Session, user: AuthenticatedUser, context: ProjectContext, deps: CoachDeps) -> str:
+def _system(
+    db: Session,
+    user: AuthenticatedUser,
+    context: ProjectContext,
+    deps: CoachDeps,
+    locale: Locale = "ru",
+) -> str:
     return build_system_prompt(
         project_id=context.project.id if context.project else None,
         project_title=clean_text(context.project.title, 200) if context.project else None,
@@ -152,18 +159,25 @@ def _system(db: Session, user: AuthenticatedUser, context: ProjectContext, deps:
             deps.config.limits.history_messages,
         ),
         project_data=context.data,
+        locale=locale,
     )
 
 
 def prepare_chat(
-    db: Session, user: AuthenticatedUser, deps: CoachDeps, request: ChatRequest
+    db: Session,
+    user: AuthenticatedUser,
+    deps: CoachDeps,
+    request: ChatRequest,
+    locale: Locale = "ru",
 ) -> AnswerSetup:
     """Проверки, резерв запуска в лимите и сообщение пользователя — одна транзакция."""
     context = _project_context(db, user, request.project_id)
     text = clean_text((request.message or "").strip(), deps.config.limits.message_max_chars)
     shown, for_model = text, text
     if request.quick_action is not None:
-        shown = QUICK_ACTION_TITLES[request.quick_action] + (f"\n{text}" if text else "")
+        shown = coach_texts(locale).quick_titles[request.quick_action] + (
+            f"\n{text}" if text else ""
+        )
         for_model = QUICK_ACTIONS[request.quick_action] + (f"\n{text}" if text else "")
     if request.advice_id is not None:
         if context.report is None or context.report.report is None:
@@ -174,7 +188,9 @@ def prepare_chat(
         )
         if advice is None:
             raise ServiceError(404, "Совет не найден в отчёте")
-        shown = f"Как исправить: {advice.title}" + (f"\n{text}" if text else "")
+        shown = coach_texts(locale).how_to_fix.format(title=advice.title) + (
+            f"\n{text}" if text else ""
+        )
         for_model = (
             f"Как исправить совет [совет:{advice.id}] «{advice.title}» "
             f"({advice.source}): {advice.text}" + (f"\nМой вопрос: {text}" if text else "")
@@ -212,7 +228,7 @@ def prepare_chat(
         run_id=run.id,
         project_id=request.project_id,
         report_id=context.report.id if context.report else None,
-        system=_system(db, user, context, deps),
+        system=_system(db, user, context, deps, locale),
         history=history,
         request_text=for_model,
         user_message_id=message.id,
@@ -221,6 +237,7 @@ def prepare_chat(
             db, user.id, request.project_id, deps.config.limits.history_messages
         ),
         hook_request=request.quick_action == "rewrite_hook" or is_hook_request(text),
+        locale=locale,
     )
 
 
@@ -261,7 +278,11 @@ def report_project_id(db: Session, report: Report) -> uuid.UUID | None:
 
 
 def prepare_greeting(
-    db: Session, user: AuthenticatedUser, deps: CoachDeps, project_id: uuid.UUID
+    db: Session,
+    user: AuthenticatedUser,
+    deps: CoachDeps,
+    project_id: uuid.UUID,
+    locale: Locale = "ru",
 ) -> ChatMessage:
     """Первое сообщение с планом — кодом по отчёту, без вызова модели (greeting.py).
 
@@ -279,7 +300,7 @@ def prepare_greeting(
     if greeting_was_written(db, user.id, context.report):
         raise ServiceError(409, "Первое сообщение по этому отчёту уже было. Задай вопрос тренеру")
     parsed = parse_report(context.report)
-    text = greeting_text(parsed, get_scoring_config().advice.max_score, context.refs)
+    text = greeting_text(parsed, get_scoring_config().advice.max_score, context.refs, locale)
     links = check_links(text, context.refs)
     moment = deps.now()
     run = AgentRun(

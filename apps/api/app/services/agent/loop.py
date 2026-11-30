@@ -29,6 +29,8 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.agent_config import AgentConfig
+from app.core.locale import Locale
+from app.core.messages import translate
 from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
@@ -52,6 +54,7 @@ from app.services.agent.prompts import (
     PROMPT_VERSION,
     SAFE_FALLBACK,
     correction_text,
+    prompt_version,
 )
 from app.services.agent.report_facts import numbers_in
 from app.services.agent.tools import (
@@ -102,6 +105,8 @@ class AnswerSetup:
     # Советы, на которые тренер уже ссылался в диалоге, и вопрос про хук ли это.
     advised: list[str] = field(default_factory=list)
     hook_request: bool = False
+    # Язык ответа (язык пользователя, этап 3).
+    locale: Locale = "ru"
 
 
 @dataclass
@@ -358,6 +363,7 @@ def run_answer(
                 advised=setup.advised,
                 known_numbers=known_numbers,
                 drop_item=hook.rejects if hook is not None else None,
+                locale=setup.locale,
             )
             final_text = polished.text
             fixes = {name: count for name, count in polished.changes.items() if count}
@@ -373,14 +379,18 @@ def run_answer(
         if links.unverified:
             logger.info("Ссылки тренера без опоры в данных", extra={"count": links.unverified})
         status = "blocked" if final_text == SAFE_FALLBACK else "completed"
-        quality["prompt"] = PROMPT_VERSION
+        quality["prompt"] = prompt_version(setup.locale)
         if is_lite_model(totals.model) and not is_lite_model(deps.model.model):
             # Основную модель подменила облегчённая: пометка в ответе. Если облегчённая и есть
             # основная (AGENT_MODEL), пометки нет.
             quality["lite_substitute"] = totals.model
-        saved = _save_answer(db, run, setup, links.text, links, ctx.actions, replaced)
+        # Постоянные тексты кода (безопасный ответ, «нет данных») — на языке пользователя.
+        shown_text = translate(links.text, setup.locale)
+        saved = _save_answer(db, run, setup, shown_text, links, ctx.actions, replaced)
         saved.meta = {**(saved.meta or {}), **quality}
-        _mark_quality(saved, run, totals)
+        if setup.locale == "ru":
+            # Словарь pymorphy3 — только русский.
+            _mark_quality(saved, run, totals)
         _finish_run(run, totals, status, None, deps.now())
         db.commit()
         finished = True
@@ -429,7 +439,7 @@ def _code_answer(setup: AnswerSetup) -> str | None:
         return None
     if any(advice not in setup.advised for advice in facts.priority):
         return None
-    return answer_format.what_else_answer(facts, setup.advised)
+    return answer_format.what_else_answer(facts, setup.advised, setup.locale)
 
 
 def is_lite_model(model: str | None) -> bool:
@@ -479,7 +489,7 @@ def _hook_vocabulary(ctx: ToolContext, setup: AnswerSetup) -> _Hook | None:
     source = hook_source(ctx, setup.project_id)
     if source is None:
         return None
-    morph = wordcheck.analyzer()
+    morph = wordcheck.analyzer() if setup.locale == "ru" else None
     return _Hook(build_vocabulary(source[0], source[1], morph), morph, setup.hook_request)
 
 

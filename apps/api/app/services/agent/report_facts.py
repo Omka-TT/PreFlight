@@ -62,11 +62,11 @@ class ReportFacts:
 
 
 def _stems(title: str) -> tuple[str, ...]:
-    return tuple(word[:5].lower() for word in re.findall(r"[А-Яа-яЁё]{3,}", title))
+    return tuple(word[:5].lower() for word in re.findall(r"[А-Яа-яЁёA-Za-zҢңӨөҮү]{3,}", title))
 
 
 def _units(value: str) -> tuple[str, ...]:
-    return tuple(re.findall(r"LUFS|dBTP|LU\b|слов/мин|%", value))
+    return tuple(re.findall(r"LUFS|dBTP|LU\b|слов/мин|words/min|%", value))
 
 
 def sourced_values(parsed: ReviewReport) -> list[SourcedValue]:
