@@ -153,6 +153,8 @@ def without_loudness(text: str) -> str:
 
 
 def _tidy(text: str) -> str:
+    # Markdown модели: `код` в тексте ответа не нужен (правило 13).
+    text = text.replace("`", "")
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"[ \t]+([.,!?;:…])(?=\s|$)", r"\1", text)
     text = re.sub(r"\(\s+", "(", text)

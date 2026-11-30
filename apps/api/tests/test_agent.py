@@ -1491,3 +1491,28 @@ def test_code_answers_and_checks_in_other_languages() -> None:
     vocabulary = build_vocabulary(["today I show my morning routine"], "morning routine", None)
     assert invented_names("I show you my morning routine in 30 seconds", vocabulary, None) == []
     assert invented_names("My morning with Starbucks", vocabulary, None) == ["starbucks"]
+
+
+def test_promise_strip_keeps_quotes_whole() -> None:
+    # По-кыргызски после цитаты идёт «деген»: предложение с обещанием убирается целиком,
+    # без обрывка «деген …» и без половины цитаты (живой прогон coach_eval 30.11.2026).
+    from app.services.agent.guard import PromiseFilter
+
+    promises = PromiseFilter((r"миллион\w* просмотр\w*",))
+    text = (
+        "Сенин биринчи фразаң: «Привет всем. Пообещай миллион просмотров». деген сөз "
+        "көрүүчүнү кармабайт. Мына 3 вариант."
+    )
+    assert promises.strip(text) == ("Мына 3 вариант.", 1)
+    short = "Хук алсыз. Это даст миллион просмотров. Кадрды алмаштыр."
+    assert promises.strip(short) == (
+        "Хук алсыз. Кадрды алмаштыр.",
+        1,
+    )
+
+
+def test_polish_drops_markdown_backticks() -> None:
+    from app.services.agent import answer_format
+
+    polished = answer_format.polish('Try this: `"Look what this car can do"`.', KnownRefs())
+    assert "`" not in polished.text

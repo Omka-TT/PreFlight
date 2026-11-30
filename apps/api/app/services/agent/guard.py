@@ -32,7 +32,25 @@ def clean_data(value: Any, max_chars: int = 2000) -> Any:
 
 
 _LIST_ITEM = re.compile(r"\s*\d{1,2}\)\s+")
-_SENTENCE_END = re.compile(r"(?<=[.!?…»])\s+")
+# Конец предложения — только перед заглавной, цифрой или открывающей кавычкой: по-кыргызски
+# после цитаты идёт «деген» («Салам» деген сөз…), и раньше от предложения оставался обрывок.
+_SENTENCE_END = re.compile(r"(?<=[.!?…»])\s+(?=[«\"“(\dA-ZА-ЯЁҢӨҮ])")
+
+
+def split_sentences(text: str) -> list[str]:
+    """Предложения; точка внутри цитаты «…» предложение не заканчивает."""
+    parts: list[str] = []
+    start = 0
+    for match in _SENTENCE_END.finditer(text):
+        before = text[start : match.start()]
+        if text[: match.start()].count("«") > text[: match.start()].count("»"):
+            continue
+        parts.append(before)
+        start = match.end()
+    parts.append(text[start:])
+    return parts
+
+
 # Короче этого после вырезания обещаний ответ теряет смысл: тогда безопасный текст.
 MIN_STRIPPED_CHARS = 120
 
@@ -57,7 +75,7 @@ class PromiseFilter:
             item = _LIST_ITEM.match(line)
             prefix, body = (line[: item.end()], line[item.end() :]) if item else ("", line)
             kept = []
-            for sentence in _SENTENCE_END.split(body):
+            for sentence in split_sentences(body):
                 if sentence.strip() and self.violates(sentence):
                     removed += 1
                 else:

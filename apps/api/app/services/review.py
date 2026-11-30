@@ -209,6 +209,7 @@ def run_review(
     scoring_config: ScoringConfig,
     language: str | None = None,
     confirm: Callable[[CostEstimate], bool] | None = None,
+    report_language: Locale = "ru",
 ) -> ReviewReport:
     """Проверяет ролик. confirm вызывается до первого платного запроса."""
     return run_review_full(
@@ -220,6 +221,7 @@ def run_review(
         scoring_config=scoring_config,
         language=language,
         confirm=confirm,
+        report_language=report_language,
     ).report
 
 

@@ -58,11 +58,23 @@ def _print_estimate(estimate: CostEstimate) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Проверка готового видео PreFlight")
     parser.add_argument("video", type=Path, help="путь к файлу MP4 или MOV, до 3 минут")
-    parser.add_argument("--language", choices=LANGUAGES, default="auto", help="язык речи")
-    parser.add_argument("--yes", action="store_true", help="не спрашивать подтверждение")
+    parser.add_argument(
+        "--language", choices=LANGUAGES, default="auto", help="язык речи"
+    )
+    parser.add_argument(
+        "--report-language",
+        choices=("ru", "en", "ky"),
+        default="ru",
+        help="язык отчёта (язык интерфейса пользователя)",
+    )
+    parser.add_argument(
+        "--yes", action="store_true", help="не спрашивать подтверждение"
+    )
     parser.add_argument("--out", type=Path, help="сохранить отчёт JSON в файл")
     parser.add_argument(
-        "--timings", action="store_true", help="напечатать время каждого шага (в stderr)"
+        "--timings",
+        action="store_true",
+        help="напечатать время каждого шага (в stderr)",
     )
     args = parser.parse_args()
 
@@ -110,6 +122,7 @@ def main() -> int:
                 scoring_config=scoring_config,
                 language=language,
                 confirm=confirm,
+                report_language=args.report_language,
             )
     except KeyboardInterrupt:
         print("Прервано (Ctrl+C).", file=sys.stderr)
@@ -144,7 +157,11 @@ def main() -> int:
     if report.usage is not None:
         primary = report.model_versions.get("gemini_primary_model")
         answered = report.usage.gemini_model
-        note = f" (запасная, основная {primary} была недоступна)" if answered != primary else ""
+        note = (
+            f" (запасная, основная {primary} была недоступна)"
+            if answered != primary
+            else ""
+        )
         print(f"Ответила модель: {answered}{note}", file=sys.stderr)
         print(
             f"Фактический расход: Gemini {report.usage.gemini_calls} запрос(ов), "
