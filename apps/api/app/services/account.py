@@ -25,6 +25,7 @@ from app.core.config import ConfigurationError, get_settings
 from app.db.models import (
     AgentAction,
     AgentRun,
+    BrandProfile,
     ChatMessage,
     FeatureInterest,
     Job,
@@ -33,6 +34,7 @@ from app.db.models import (
     Report,
     ReportShare,
     Result,
+    ScheduledPost,
     Transcript,
     UpsellEvent,
     UsageEvent,
@@ -110,6 +112,8 @@ def delete_all_data(
 
     # Явно по user_id, от зависимых к главным: не полагаемся на каскады внешних ключей.
     for model in (
+        ScheduledPost,
+        BrandProfile,
         ChatMessage,
         AgentAction,
         AgentRun,

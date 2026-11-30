@@ -1,5 +1,5 @@
-"""Модели БД (этапы 1-5). Таблицы clips, brand_kits, connected_accounts и scheduled_posts
-добавятся миграциями на этапах 8-10.
+"""Модели БД. Таблицы clips, brand_kits и connected_accounts добавятся миграциями на этапах
+8-10; brand_profiles и scheduled_posts — миграция 0010 (30.11.2026).
 
 Бэкенд подключается к БД напрямую и обходит RLS, поэтому каждый запрос обязан
 фильтровать строки по владельцу (user_id из проверенного токена).
@@ -26,6 +26,7 @@ from sqlalchemy import (
     SmallInteger,
     Table,
     Text,
+    Time,
     UniqueConstraint,
     Uuid,
     false,
@@ -262,6 +263,8 @@ class Report(Base):
     rubric_version: Mapped[str | None] = mapped_column(Text)
     scoring_version: Mapped[str | None] = mapped_column(Text)
     language: Mapped[str | None] = mapped_column(Text)
+    # Отпечаток профиля канала, с которым сделан отчёт (кеш; миграция 0010). None — без профиля.
+    context_hash: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = _created_at()
 
 
@@ -666,3 +669,81 @@ class AccessPeriod(Base):
     )
     granted_by: Mapped[str] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = _created_at()
+
+
+BRAND_NICHES = (
+    "games",
+    "education",
+    "beauty",
+    "business",
+    "humor",
+    "travel",
+    "food",
+    "sport",
+    "lifestyle",
+    "expert",
+    "other",
+)
+BRAND_TONES = ("friendly", "provocative", "calm_expert", "energetic", "humorous", "other")
+BRAND_GOALS = ("followers", "sales", "reach", "other")
+POST_PLATFORMS = ("tiktok", "instagram_reels", "youtube_shorts")
+POST_STATUSES = ("planned", "published")
+
+
+def _in(values: tuple[str, ...]) -> str:
+    return ", ".join(f"'{value}'" for value in values)
+
+
+class BrandProfile(Base):
+    """Профиль канала («Бренд»): одна строка на пользователя (миграция 0010)."""
+
+    __tablename__ = "brand_profiles"
+    __table_args__ = (
+        CheckConstraint(f"niche IS NULL OR niche IN ({_in(BRAND_NICHES)})", name="niche"),
+        CheckConstraint(f"tone IS NULL OR tone IN ({_in(BRAND_TONES)})", name="tone"),
+        CheckConstraint(f"goal IS NULL OR goal IN ({_in(BRAND_GOALS)})", name="goal"),
+        CheckConstraint("length(niche_details) <= 200", name="niche_details"),
+        CheckConstraint("length(audience) <= 400", name="audience"),
+        CheckConstraint("length(tone_details) <= 200", name="tone_details"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"), primary_key=True
+    )
+    niche: Mapped[str | None] = mapped_column(Text)
+    niche_details: Mapped[str] = mapped_column(Text, server_default="", default="")
+    audience: Mapped[str] = mapped_column(Text, server_default="", default="")
+    tone: Mapped[str | None] = mapped_column(Text)
+    tone_details: Mapped[str] = mapped_column(Text, server_default="", default="")
+    goal: Mapped[str | None] = mapped_column(Text)
+    platforms: Mapped[list[str]] = mapped_column(JsonType, default=list)
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()
+
+
+class ScheduledPost(Base):
+    """Пункт контент-плана: публикация проекта или слот под идею на дату (миграция 0010)."""
+
+    __tablename__ = "scheduled_posts"
+    __table_args__ = (
+        CheckConstraint(f"platform IN ({_in(POST_PLATFORMS)})", name="platform"),
+        CheckConstraint(f"status IN ({_in(POST_STATUSES)})", name="status"),
+        CheckConstraint("length(title) <= 120", name="title"),
+        CheckConstraint("length(note) <= 500", name="note"),
+        CheckConstraint("project_id IS NOT NULL OR length(trim(title)) > 0", name="subject"),
+        Index("ix_scheduled_posts_user_id_planned_date", "user_id", "planned_date"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="SET NULL")
+    )
+    title: Mapped[str] = mapped_column(Text, server_default="", default="")
+    note: Mapped[str] = mapped_column(Text, server_default="", default="")
+    platform: Mapped[str] = mapped_column(Text)
+    planned_date: Mapped[dt.date] = mapped_column(Date)
+    planned_time: Mapped[dt.time | None] = mapped_column(Time)
+    status: Mapped[str] = mapped_column(Text, server_default="planned", default="planned")
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()

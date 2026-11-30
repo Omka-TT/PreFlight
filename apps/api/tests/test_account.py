@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.db.models import (
     AccessPeriod,
     AgentRun,
+    BrandProfile,
     ChatMessage,
     FeatureInterest,
     FreeAllowance,
@@ -23,6 +24,7 @@ from app.db.models import (
     Profile,
     Project,
     Report,
+    ScheduledPost,
     Transcript,
     UsageCounter,
     UsageEvent,
@@ -78,6 +80,15 @@ def _fill(db: Session, storage: FakeStorage, covers: FakeStorage, user_id: uuid.
     db.add(ChatMessage(user_id=user_id, role="user", content="привет"))
     db.add(UserNote(user_id=user_id, key="niche", value="игры"))
     db.add(FeatureInterest(user_id=user_id, feature="brand"))
+    db.add(BrandProfile(user_id=user_id, niche="games", audience="школьники"))
+    db.add(
+        ScheduledPost(
+            user_id=user_id,
+            project_id=project.id,
+            platform="tiktok",
+            planned_date=dt.date(2026, 12, 1),
+        )
+    )
     db.add(UsageEvent(user_id=user_id, kind="review", billed=True, plan="free"))
     db.add(UsageCounter(user_id=user_id, period=dt.date(2026, 11, 1), minutes_used=Decimal("2")))
     db.add(FreeAllowance(email_hash=f"hash-{user_id}", reviews_used=2))
@@ -121,6 +132,8 @@ def test_delete_all_data_removes_own_data_and_files_only(
         UserNote,
         FeatureInterest,
         UsageEvent,
+        BrandProfile,
+        ScheduledPost,
     ):
         assert _count(db, model, USER_A) == 0, model.__name__
         assert _count(db, model, USER_B) == 1, model.__name__
