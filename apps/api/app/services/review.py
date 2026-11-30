@@ -135,6 +135,7 @@ def _analyze_and_review(
     mime_type: str,
     step: Callable[[ReviewStep], None],
     report_language: Locale = "ru",
+    channel: dict[str, str] | None = None,
 ) -> tuple[Transcript | None, VideoAnalysis, SpeechMetrics, AiReviewOutcome]:
     """Анализ, речь и загрузка ролика в Gemini идут одновременно, затем запрос к модели.
 
@@ -195,6 +196,7 @@ def _analyze_and_review(
                     mime_type=mime_type,
                     session=session,
                     report_language=report_language,
+                    channel=channel,
                 )
     return transcript, analysis, speech, outcome
 
@@ -210,6 +212,7 @@ def run_review(
     language: str | None = None,
     confirm: Callable[[CostEstimate], bool] | None = None,
     report_language: Locale = "ru",
+    channel: dict[str, str] | None = None,
 ) -> ReviewReport:
     """Проверяет ролик. confirm вызывается до первого платного запроса."""
     return run_review_full(
@@ -222,6 +225,7 @@ def run_review(
         language=language,
         confirm=confirm,
         report_language=report_language,
+        channel=channel,
     ).report
 
 
@@ -237,6 +241,7 @@ def run_review_full(
     confirm: Callable[[CostEstimate], bool] | None = None,
     on_step: Callable[[ReviewStep], None] | None = None,
     report_language: Locale = "ru",
+    channel: dict[str, str] | None = None,
 ) -> ReviewRun:
     """Как run_review, но возвращает и данные для сохранения. on_step — отметки шагов."""
 
@@ -281,6 +286,7 @@ def run_review_full(
         mime_type=mime_type,
         step=step,
         report_language=report_language,
+        channel=channel,
     )
     audio_sec = analysis.probe.duration_sec if transcript is not None else 0.0
     logger.info(

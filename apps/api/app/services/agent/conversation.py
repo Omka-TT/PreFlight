@@ -22,6 +22,7 @@ from app.schemas.agent import (
     ConversationOut,
     GreetingState,
 )
+from app.services import brand as brand_service
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services.agent.coach_texts import coach_texts
@@ -140,6 +141,9 @@ def user_notes(db: Session, user_id: uuid.UUID) -> dict[str, str]:
     return {row.key: clean_text(row.value, 500) for row in rows}
 
 
+CHANNEL_NOTE_KEYS = frozenset({"niche", "goal", "platform"})
+
+
 def _system(
     db: Session,
     user: AuthenticatedUser,
@@ -147,10 +151,16 @@ def _system(
     deps: CoachDeps,
     locale: Locale = "ru",
 ) -> str:
+    channel = brand_service.brand_context(brand_service.get_brand(db, user.id))
+    notes = user_notes(db, user.id)
+    if channel:
+        # Профиль канала новее ответов онбординга: ниша, цель и платформы — из него.
+        notes = {key: value for key, value in notes.items() if key not in CHANNEL_NOTE_KEYS}
     return build_system_prompt(
         project_id=context.project.id if context.project else None,
         project_title=clean_text(context.project.title, 200) if context.project else None,
-        notes=user_notes(db, user.id),
+        notes=notes,
+        channel=clean_data(channel, 400) if channel else None,
         today=deps.now().date().isoformat(),
         advised=already_advised(
             db,

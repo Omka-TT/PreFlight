@@ -1312,3 +1312,48 @@ def test_report_language_follows_user_and_cache_is_per_language(
     body = client.get(f"/api/v1/projects/{russian}/report", headers=auth_headers(USER_A)).json()
     assert body["from_cache"] is False
     assert body["report"]["disclaimer"].startswith("Диагностика")
+
+
+def test_channel_profile_goes_to_gemini_and_separates_cache(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    profile = {"niche": "education", "audience": "школьники 14-17", "goal": "sales"}
+    response = client.put("/api/v1/me/brand", headers=auth_headers(USER_A), json=profile)
+    assert response.status_code == 200
+    first = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, first)
+    job = db.scalars(select(Job)).one()
+    assert job.payload["channel"] == {
+        "niche": "образование",
+        "audience": "школьники 14-17",
+        "goal": "продажи и заявки",
+    }
+    model = FakeVideoModel(replies(ai_payload()))
+    _worker(session_factory, _deps(storage, clock, processing_config, model=model)).run_once()
+    assert model.session is not None
+    prompt = model.session.prompts[0]
+    assert "<channel>" in prompt and "школьники 14-17" in prompt
+    report = db.scalars(select(Report)).one()
+    assert report.context_hash is not None
+
+    # Тот же файл с тем же профилем — из кеша; профиль поменялся — новый разбор.
+    same = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, same)
+    cached_model = FakeVideoModel(replies(ai_payload()))
+    _worker(
+        session_factory, _deps(storage, clock, processing_config, model=cached_model)
+    ).run_once()
+    assert cached_model.opened == []
+    client.put("/api/v1/me/brand", headers=auth_headers(USER_A), json={"niche": "humor"})
+    changed = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, changed)
+    fresh_model = FakeVideoModel(replies(ai_payload()))
+    _worker(session_factory, _deps(storage, clock, processing_config, model=fresh_model)).run_once()
+    assert len(fresh_model.opened) == 1

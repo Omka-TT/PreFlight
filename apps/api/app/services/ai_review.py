@@ -247,6 +247,7 @@ def review_with_ai(
     mime_type: str = "video/mp4",
     session: VideoSession | None = None,
     report_language: Locale = "ru",
+    channel: dict[str, str] | None = None,
 ) -> AiReviewOutcome:
     """Запрашивает оценку; при невалидном JSON или обещаниях просит переделать.
 
@@ -288,7 +289,7 @@ def review_with_ai(
         for _attempt in _range(attempts):
             reply = session.generate(
                 system_instruction=system_instruction(report_language),
-                prompt=build_prompt(metrics_json, lines, frame_lines, correction),
+                prompt=build_prompt(metrics_json, lines, frame_lines, correction, channel),
                 frames=frames,
             )
             calls += 1

@@ -30,6 +30,7 @@ from app.schemas.processing import (
     ProjectStatusOut,
     RecheckEstimate,
 )
+from app.services import brand as brand_service
 from app.services import entitlements
 from app.services import eta as eta_service
 from app.services import projects as projects_service
@@ -173,6 +174,8 @@ def enqueue_review(
             # Ключ бесплатных проверок (хеш почты, без самой почты) для воркера.
             "free_key": entitlements.dump_key(entitlements.FreeKey.of(user.email)),
             "report_language": report_language,
+            # Снимок профиля канала: разбор учитывает профиль на момент нажатия.
+            "channel": brand_service.brand_context(brand_service.get_brand(db, user.id)),
         },
         created_at=now(),
     )
@@ -359,6 +362,13 @@ def job_out(job: Job, *, eta_sec: int | None = None) -> JobOut:
     )
 
 
+def _channel_hash(db: Session, user_id: uuid.UUID) -> str | None:
+    """Отпечаток текущего профиля канала: подсказка «бесплатно» совпадает с кешем воркера."""
+    return brand_service.context_hash(
+        brand_service.brand_context(brand_service.get_brand(db, user_id))
+    )
+
+
 def recheck_estimate(
     db: Session,
     user_id: uuid.UUID,
@@ -381,6 +391,7 @@ def recheck_estimate(
         project_language(project.options),
         scoring_version,
         rubric_version(report_language),
+        _channel_hash(db, user_id),
     )
     email = db.scalar(select(Profile.email).where(Profile.id == user_id))
     ent = entitlements.entitlement(db, user_id, email, plans, now())
@@ -498,6 +509,7 @@ def project_status(
                 project_language(project.options),
                 get_scoring_config().version,
                 rubric_version(report_language),
+                _channel_hash(db, user_id),
             )
         ),
         version_number=video.version_number if video is not None else None,

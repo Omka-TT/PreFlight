@@ -45,6 +45,7 @@ from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
 from app.services.ai_prompts import rubric_version
+from app.services.brand import context_hash
 from app.services.covers import cover_path_for, make_cover
 from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.ffmpeg_tools import PipelineError
@@ -358,6 +359,7 @@ def _review_source(
             language,
             deps.scoring_config.version,
             rubric_version(report_language(job)),
+            context_hash(job_channel(job)),
         )
     if cached is not None:
         timings = current_timings()
@@ -393,6 +395,7 @@ def _review_source(
         language=language,
         on_step=lambda step: _mark(db, job, step, deps, marked),
         report_language=report_language(job),
+        channel=job_channel(job),
     )
     timings = current_timings()
     if timings is not None:
@@ -455,6 +458,14 @@ def _mark(
         # Шаг — только для экрана: обрыв связи не прерывает оплаченную проверку.
         db.rollback()
         logger.warning("Шаг проверки не отмечен", extra={"error": type(exc).__name__})
+
+
+def job_channel(job: Job) -> dict[str, str] | None:
+    """Профиль канала на момент постановки проверки (снимок в задаче, этап «Бренд»)."""
+    value = (job.payload or {}).get("channel")
+    if not isinstance(value, dict):
+        return None
+    return {str(key): str(item) for key, item in value.items() if isinstance(item, str)} or None
 
 
 def report_language(job: Job) -> Locale:
@@ -543,6 +554,7 @@ def _save_new(
             inputs=run.inputs(language),
             content_sha256=sha,
             rubric_version=rubric_version(report_language(job)),
+            context_hash=context_hash(job_channel(job)),
             scoring_version=deps.scoring_config.version,
             language=language,
             created_at=deps.now(),
@@ -673,6 +685,7 @@ def _save_from_cache(
                 inputs=cached.inputs,
                 content_sha256=cached.content_sha256,
                 rubric_version=cached.rubric_version,
+                context_hash=cached.context_hash,
                 scoring_version=cached.scoring_version,
                 language=cached.language,
                 created_at=deps.now(),

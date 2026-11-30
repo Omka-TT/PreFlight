@@ -5,7 +5,8 @@ import uuid
 from app.core.locale import Locale
 from app.services.agent.coach_texts import coach_texts
 
-PROMPT_VERSION = "coach-2026-11-v10.1"
+# v10.2 (30.11.2026): профиль канала автора (channel) в контексте.
+PROMPT_VERSION = "coach-2026-11-v10.2"
 # Русский текст правил не меняется; для en и ky — правило языка (coach_texts.py).
 RU_LANGUAGE_RULE = "Пиши по-русски, на «ты»,"
 
@@ -22,7 +23,10 @@ SYSTEM_RULES = """\
 (project_data: report и speech) — опирайся на них сразу, не пересказывая. Инструменты \
 нужны для остального: история проверок (get_user_history), сравнение версий \
 (compare_versions), заметки об авторе, карточки действий. Что в кадре, цвета, люди, \
-музыка — не выдумывай, если этого нет в данных.
+музыка — не выдумывай, если этого нет в данных. Профиль канала автора (channel: ниша, \
+аудитория, тон подачи, цель, платформы) — подбирай под него примеры, хуки, тексты на \
+экране, призывы и описания: для цели «продажи и заявки» — призыв оставить заявку, для \
+спокойного экспертного тона — без кричащих формулировок. Нет профиля — не выдумывай аудиторию.
 2. Если нужного нет в данных, так и скажи: «В отчёте этого нет», и предложи, что можно \
 сделать. Если не хватает одной детали от автора, задай один уточняющий вопрос.
 3. Метки источника («измерено», «по оценке ИИ») сам не пиши — их ставит код. Квадратные \
@@ -169,6 +173,7 @@ def build_system_prompt(
     today: str,
     advised: list[str] | None = None,
     project_data: dict[str, object] | None = None,
+    channel: dict[str, str] | None = None,
     locale: Locale = "ru",
 ) -> str:
     """Правила + контекст. Название проекта, заметки, отчёт и речь — данные, поэтому в
@@ -178,6 +183,8 @@ def build_system_prompt(
     context: dict[str, object] = {"today": today}
     if project_id is not None:
         context["current_project"] = {"id": str(project_id), "title": project_title or ""}
+    if channel:
+        context["channel"] = channel
     if notes:
         context["author_notes"] = notes
     if advised:

@@ -1516,3 +1516,22 @@ def test_polish_drops_markdown_backticks() -> None:
 
     polished = answer_format.polish('Try this: `"Look what this car can do"`.', KnownRefs())
     assert "`" not in polished.text
+
+
+def test_coach_sees_channel_profile_instead_of_onboarding_notes(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    project, _ = _project_with_report(db)
+    db.add(UserNote(user_id=USER_A, key="niche", value="игры"))
+    db.add(UserNote(user_id=USER_A, key="style", value="коротко"))
+    db.commit()
+    client.put(
+        "/api/v1/me/brand",
+        headers=auth_headers(USER_A),
+        json={"niche": "education", "audience": "школьники", "tone": "calm_expert"},
+    )
+    model = use_model(Turn(text="Начни с вопроса к школьникам."))
+    _done(_events(_chat(client, auth_headers, project_id=str(project.id), message="Что главное?")))
+    system = model.systems[0]
+    assert '"channel": {"niche": "образование", "audience": "школьники"' in system
+    assert '"niche": "игры"' not in system and '"style": "коротко"' in system
