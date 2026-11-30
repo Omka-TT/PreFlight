@@ -1082,7 +1082,7 @@ def test_overload_is_expected_outcome_with_retry_and_no_charge(
     # С первой попытки, без возврата в очередь и без «Непредвиденного сбоя».
     assert job["status"] == "failed" and job["attempt"] == 1
     assert job["reason"] == "overloaded" and job["retryable"] is True
-    assert "Минуты не списаны" in str(job["error"]) and "gemini" not in str(job["error"]).lower()
+    assert "Проверка не списана" in str(job["error"]) and "gemini" not in str(job["error"]).lower()
     assert status["can_start"] is True
     assert db.scalars(select(UsageCounter)).all() == []
     assert "Непредвиденный" not in caplog.text

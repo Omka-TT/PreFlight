@@ -1,5 +1,7 @@
 """Точка входа FastAPI. Запуск: uvicorn app.main:app --reload (из каталога apps/api)."""
 
+import contextlib
+import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -16,7 +18,9 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from app import __version__
 from app.core.config import get_settings
 from app.core.errors import ServiceError
+from app.core.locale import parse_locale
 from app.core.logging import configure_logging
+from app.core.messages import translate_json
 from app.core.observability import init_sentry
 from app.db.session import dispose_engines
 from app.routers import agent, health, me, payments, projects, public, reviews, uploads, versions
@@ -48,6 +52,56 @@ def _database_busy_handler(_request: Request, exc: Exception) -> JSONResponse:
         status_code=503,
         content={"detail": "База данных сейчас перегружена. Попробуй через минуту"},
     )
+
+
+class LocaleMiddleware:
+    """Сообщения API на языке пользователя (Accept-Language): строки JSON-ответов, совпадающие
+    с каталогом app/core/messages.py. Русский и не-JSON (поток тренера, CSV) — без изменений."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+        headers = {
+            key.decode("latin-1"): value.decode("latin-1") for key, value in scope["headers"]
+        }
+        locale = parse_locale(headers.get("accept-language")) or "ru"
+        if locale == "ru":
+            await self._app(scope, receive, send)
+            return
+        start: Message | None = None
+        chunks: list[bytes] = []
+
+        async def translating(message: Message) -> None:
+            nonlocal start
+            if message["type"] == "http.response.start":
+                content_type = MutableHeaders(scope=message).get("content-type", "")
+                if content_type.startswith("application/json"):
+                    start = message
+                    return
+                await send(message)
+                return
+            if start is None or message["type"] != "http.response.body":
+                await send(message)
+                return
+            chunks.append(message.get("body", b""))
+            if message.get("more_body", False):
+                return
+            body = b"".join(chunks)
+            # Не JSON, хоть и назван так, — отдаётся как есть.
+            with contextlib.suppress(ValueError):
+                body = json.dumps(
+                    translate_json(json.loads(body), locale), ensure_ascii=False
+                ).encode("utf-8")
+            response_headers = MutableHeaders(scope=start)
+            response_headers["content-length"] = str(len(body))
+            await send(start)
+            await send({"type": "http.response.body", "body": body, "more_body": False})
+
+        await self._app(scope, receive, translating)
 
 
 class NoStoreMiddleware:
@@ -112,6 +166,7 @@ def create_app() -> FastAPI:
         max_age=7200,
     )
     app.add_middleware(NoStoreMiddleware)
+    app.add_middleware(LocaleMiddleware)
     if settings.trusted_proxy_list:
         # За Caddy: адрес клиента — из X-Forwarded-For (для ограничения частоты по IP).
         app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=settings.trusted_proxy_list)
