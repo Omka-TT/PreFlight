@@ -125,6 +125,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Calendar
+         * @description Пункты плана за период (до 62 дней) с баллом и обложкой проекта.
+         */
+        get: operations["read_calendar_api_v1_calendar_get"];
+        put?: never;
+        /**
+         * Create Post
+         * @description Новый пункт: свой проект или идея на дату.
+         */
+        post: operations["create_post_api_v1_calendar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/{post_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Post */
+        delete: operations["delete_post_api_v1_calendar__post_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Post
+         * @description Перенос на другую дату, смена статуса, платформы, проекта или текста.
+         */
+        patch: operations["update_post_api_v1_calendar__post_id__patch"];
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -960,6 +1005,21 @@ export interface components {
              */
             tone_details: string;
         };
+        /** CalendarOut */
+        CalendarOut: {
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Items */
+            items: components["schemas"]["PostOut"][];
+        };
         /** ChatMessageOut */
         ChatMessageOut: {
             /** Content */
@@ -1502,6 +1562,107 @@ export interface components {
             expires_in_sec: number;
             /** Url */
             url: string;
+        };
+        /** PostIn */
+        PostIn: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            /** Planned Time */
+            planned_time?: string | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "tiktok" | "instagram_reels" | "youtube_shorts";
+            /** Project Id */
+            project_id?: string | null;
+            /**
+             * Status
+             * @default planned
+             * @enum {string}
+             */
+            status: "planned" | "published";
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /** PostOut */
+        PostOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string;
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            /** Planned Time */
+            planned_time: string | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "tiktok" | "instagram_reels" | "youtube_shorts";
+            project?: components["schemas"]["PostProject"] | null;
+            /** Project Id */
+            project_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "published";
+            /** Title */
+            title: string;
+        };
+        /**
+         * PostPatch
+         * @description Изменение пункта: только переданные поля.
+         */
+        PostPatch: {
+            /** Note */
+            note?: string | null;
+            /** Planned Date */
+            planned_date?: string | null;
+            /** Planned Time */
+            planned_time?: string | null;
+            /** Platform */
+            platform?: ("tiktok" | "instagram_reels" | "youtube_shorts") | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Status */
+            status?: ("planned" | "published") | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** PostProject */
+        PostProject: {
+            /** Cover Url */
+            cover_url?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Score */
+            score?: number | null;
+            /** Title */
+            title: string;
+            /** Verdict */
+            verdict?: string | null;
         };
         /**
          * ProjectListItem
@@ -2267,6 +2428,135 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BillingOut"];
+                };
+            };
+        };
+    };
+    read_calendar_api_v1_calendar_get: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_post_api_v1_calendar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_post_api_v1_calendar__post_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_post_api_v1_calendar__post_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

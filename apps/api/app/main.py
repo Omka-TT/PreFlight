@@ -23,7 +23,18 @@ from app.core.logging import configure_logging
 from app.core.messages import translate_json
 from app.core.observability import init_sentry
 from app.db.session import dispose_engines
-from app.routers import agent, health, me, payments, projects, public, reviews, uploads, versions
+from app.routers import (
+    agent,
+    calendar,
+    health,
+    me,
+    payments,
+    projects,
+    public,
+    reviews,
+    uploads,
+    versions,
+)
 from app.services.storage import StorageError
 
 API_PREFIX = "/api/v1"
@@ -173,6 +184,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(me.router, prefix=API_PREFIX)
     app.include_router(projects.router, prefix=API_PREFIX)
+    app.include_router(calendar.router, prefix=API_PREFIX)
     app.include_router(uploads.router, prefix=API_PREFIX)
     app.include_router(reviews.router, prefix=API_PREFIX)
     app.include_router(agent.router, prefix=API_PREFIX)
