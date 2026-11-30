@@ -1,8 +1,8 @@
+import { getServerMessages } from "@/lib/locale-server";
 import { CoachChat } from "@/components/coach/coach-chat";
-import { getMessages } from "@/lib/i18n";
 
-export default function CoachPage() {
-  const section = getMessages().sections.coach;
+export default async function CoachPage() {
+  const section = (await getServerMessages()).sections.coach;
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col">
       <h1 className="text-2xl font-semibold tracking-tight">{section.title}</h1>

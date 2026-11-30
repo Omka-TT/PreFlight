@@ -10,6 +10,7 @@ const USER_ID = "11111111-1111-4111-8111-111111111111";
 const ME: Me = {
   id: USER_ID,
   email: "new-user@example.com",
+  locale: "ru",
   plan: "free",
   onboarding_completed: false,
   terms_accepted: false,

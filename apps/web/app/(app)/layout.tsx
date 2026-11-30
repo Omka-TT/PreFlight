@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { LocaleSync } from "@/components/locale-sync";
 import { MobileNav } from "@/components/shell/mobile-nav";
 import { Sidebar } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
@@ -31,6 +32,7 @@ export default async function AppLayout({ children }: Readonly<{ children: React
         <Topbar userId={userId} email={email} />
         <main className="flex-1 p-4 pb-24 md:p-8">
           <UserProvider userId={userId}>{children}</UserProvider>
+          <LocaleSync userId={userId} />
         </main>
       </div>
       <MobileNav />

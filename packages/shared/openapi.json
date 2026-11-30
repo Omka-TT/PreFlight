@@ -1182,6 +1182,25 @@
         "title": "JobOut",
         "type": "object"
       },
+      "LocaleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "locale": {
+            "enum": [
+              "ky",
+              "ru",
+              "en"
+            ],
+            "title": "Locale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "title": "LocaleRequest",
+        "type": "object"
+      },
       "MainWeakness": {
         "description": "Критерий ниже порога из scoring.yaml: из-за него вердикт не выше «среднего».",
         "properties": {
@@ -1273,6 +1292,11 @@
             "default": false,
             "title": "Limits Disabled",
             "type": "boolean"
+          },
+          "locale": {
+            "default": "ru",
+            "title": "Locale",
+            "type": "string"
           },
           "onboarding_completed": {
             "title": "Onboarding Completed",
@@ -3661,6 +3685,46 @@
           }
         ],
         "summary": "Add Interest",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/locale": {
+      "put": {
+        "description": "Язык интерфейса, разборов и тренера (свой профиль: user_id из токена).",
+        "operationId": "update_locale_api_v1_me_locale_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocaleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Locale",
         "tags": [
           "me"
         ]

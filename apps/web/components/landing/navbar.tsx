@@ -4,6 +4,7 @@ import { Menu, X } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { LocaleSwitcher } from "@/components/locale-switcher";
 import { Logo } from "@/components/logo";
 import { getMessages } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -40,6 +41,7 @@ export function LandingNavbar() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-2 md:ml-0">
+          <LocaleSwitcher compact />
           <Link href="/login" className={cn(linkClass, "hidden sm:inline-flex")}>
             {text.signIn}
           </Link>

@@ -10,6 +10,11 @@ import { getMessages } from "@/lib/i18n";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
 }));
+// Серверная страница читает язык из cookie запроса: в тесте — русский.
+vi.mock("@/lib/locale-server", async () => {
+  const { getMessages: messagesOf } = await import("@/lib/i18n");
+  return { getServerMessages: async () => messagesOf("ru"), getRequestLocale: async () => "ru" };
+});
 
 function render(node: ReactNode): string {
   const client = new QueryClient();
@@ -23,7 +28,7 @@ function render(node: ReactNode): string {
 describe("удаление данных", () => {
   it("кнопка на странице настроек, ссылки на документы", async () => {
     const { default: SettingsPage } = await import("@/app/(app)/settings/page");
-    const html = render(<SettingsPage />);
+    const html = render(await SettingsPage());
     expect(html).toContain("Удалить все мои данные");
     expect(html).toContain('href="/legal/terms"');
     expect(html).toContain('href="/legal/privacy"');

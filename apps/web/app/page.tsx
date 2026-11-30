@@ -3,14 +3,12 @@ import type { Metadata } from "next";
 import { Landing } from "@/components/landing/landing";
 import { getApiBaseUrl } from "@/lib/api-client";
 import type { PublicPlans } from "@/lib/api-types";
-import { getMessages } from "@/lib/i18n";
+import { getServerMessages } from "@/lib/locale-server";
 
-const text = getMessages().landing;
-
-export const metadata: Metadata = {
-  title: text.metaTitle,
-  description: text.metaDescription,
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const text = (await getServerMessages()).landing;
+  return { title: text.metaTitle, description: text.metaDescription };
+}
 
 // Цены и лимиты — из config/plans.yaml через API; страница обновляется раз в 5 минут.
 export const revalidate = 300;

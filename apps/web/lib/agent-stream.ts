@@ -2,6 +2,7 @@
  * Поток ответа тренера: fetch с токеном в заголовке и чтение NDJSON (один JSON на строку).
  * EventSource не подходит: он не умеет POST и заголовок Authorization.
  */
+import { currentLocale } from "@/lib/i18n";
 import {
   getApiBaseUrl,
   NETWORK_ERROR_MESSAGE,
@@ -129,6 +130,7 @@ async function postStream(
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         Accept: "application/x-ndjson",
+        "Accept-Language": currentLocale(),
       },
       body: JSON.stringify(body),
       signal: options.signal,

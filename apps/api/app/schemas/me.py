@@ -46,6 +46,8 @@ class MeResponse(BaseModel):
     email: str | None
     # Как обращаться (онбординг или «Настройки»); нет — интерфейс показывает почту.
     display_name: str | None = None
+    # Язык интерфейса, разборов и тренера (ky, ru, en).
+    locale: str = "ru"
     plan: PlanName
     onboarding_completed: bool
     # Согласие с условиями и политикой (дата хранится в профиле).
@@ -58,6 +60,12 @@ class MeResponse(BaseModel):
 
 
 Feature = Literal["calendar", "brand"]
+
+
+class LocaleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    locale: Literal["ky", "ru", "en"]
 
 
 class UpsellOut(BaseModel):

@@ -155,3 +155,22 @@ def test_name_can_be_changed_and_cleared_only_for_self(
         "/api/v1/me/name", headers=auth_headers(USER_A), json={"display_name": " "}
     )
     assert cleared.json() == {"display_name": None}
+
+
+def test_locale_is_saved_in_own_profile_only(client: TestClient, auth_headers: AuthHeaders) -> None:
+    assert client.get("/api/v1/me", headers=auth_headers(USER_A)).json()["locale"] == "ru"
+    saved = client.put("/api/v1/me/locale", headers=auth_headers(USER_A), json={"locale": "ky"})
+    assert saved.status_code == 204
+    assert client.get("/api/v1/me", headers=auth_headers(USER_A)).json()["locale"] == "ky"
+    assert client.get("/api/v1/me", headers=auth_headers(USER_B)).json()["locale"] == "ru"
+    wrong = client.put("/api/v1/me/locale", headers=auth_headers(USER_A), json={"locale": "de"})
+    assert wrong.status_code == 422
+
+
+def test_accept_language_is_parsed() -> None:
+    from app.core.locale import as_locale, parse_locale
+
+    assert parse_locale("ky") == "ky"
+    assert parse_locale("en-US,en;q=0.9,ru;q=0.8") == "en"
+    assert parse_locale("de-DE,de;q=0.9") is None
+    assert as_locale(None) == "ru"

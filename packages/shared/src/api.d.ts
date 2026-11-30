@@ -249,6 +249,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/locale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Locale
+         * @description Язык интерфейса, разборов и тренера (свой профиль: user_id из токена).
+         */
+        put: operations["update_locale_api_v1_me_locale_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/name": {
         parameters: {
             query?: never;
@@ -1198,6 +1218,14 @@ export interface components {
              */
             step: "queued" | "download" | "probe" | "analyze" | "transcribe" | "ai_review" | "report" | "done";
         };
+        /** LocaleRequest */
+        LocaleRequest: {
+            /**
+             * Locale
+             * @enum {string}
+             */
+            locale: "ky" | "ru" | "en";
+        };
         /**
          * MainWeakness
          * @description Критерий ниже порога из scoring.yaml: из-за него вердикт не выше «среднего».
@@ -1240,6 +1268,11 @@ export interface components {
              * @default false
              */
             limits_disabled: boolean;
+            /**
+             * Locale
+             * @default ru
+             */
+            locale: string;
             /** Onboarding Completed */
             onboarding_completed: boolean;
             /**
@@ -2323,6 +2356,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InterestResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_locale_api_v1_me_locale_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocaleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

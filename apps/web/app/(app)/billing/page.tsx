@@ -1,8 +1,8 @@
+import { getServerMessages } from "@/lib/locale-server";
 import { BillingView } from "@/components/billing/billing-view";
-import { getMessages } from "@/lib/i18n";
 
-export default function BillingPage() {
-  const section = getMessages().sections.billing;
+export default async function BillingPage() {
+  const section = (await getServerMessages()).sections.billing;
   return (
     <div className="mx-auto w-full max-w-3xl">
       <h1 className="text-2xl font-semibold tracking-tight">{section.title}</h1>

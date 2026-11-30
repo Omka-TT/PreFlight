@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 
 from app.core.config import limits_disabled
+from app.core.locale import as_locale
 from app.core.plans import PLAN_NAMES, PlanName, PlansConfig, get_plans
 from app.core.security import CurrentUser
 from app.db.session import DbSession
@@ -16,6 +17,7 @@ from app.schemas.me import (
     DisplayNameRequest,
     InterestRequest,
     InterestResponse,
+    LocaleRequest,
     MeResponse,
     OnboardingRequest,
     UploadLimitsOut,
@@ -70,6 +72,7 @@ def read_me(user: CurrentUser, db: DbSession) -> MeResponse:
         id=profile.id,
         email=profile.email,
         display_name=profile.display_name,
+        locale=as_locale(profile.locale),
         plan=plan,
         onboarding_completed=profile.onboarding_completed,
         terms_accepted=profile.terms_accepted_at is not None,
@@ -107,6 +110,15 @@ def complete_onboarding(
 ) -> Response:
     """Согласие и ответы трёх шагов (платформа, ниша, цель) — в профиль и заметки тренера."""
     onboarding_service.complete_onboarding(db, user.id, user.email, request, clock())
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put("/me/locale", status_code=status.HTTP_204_NO_CONTENT)
+def update_locale(request: LocaleRequest, user: CurrentUser, db: DbSession) -> Response:
+    """Язык интерфейса, разборов и тренера (свой профиль: user_id из токена)."""
+    profile = get_or_create_profile(db, user.id, user.email)
+    profile.locale = request.locale
+    db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

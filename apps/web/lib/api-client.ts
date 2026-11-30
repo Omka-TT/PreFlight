@@ -30,6 +30,7 @@ import type {
   SignUploadRequest,
   SignUploadResponse,
 } from "@/lib/api-types";
+import { currentLocale, type Locale } from "@/lib/i18n";
 
 const DEFAULT_API_URL = "http://localhost:8000";
 const API_PREFIX = "/api/v1";
@@ -68,7 +69,10 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions,
 ): Promise<ApiResult<T>> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Accept-Language": currentLocale(),
+  };
   if (options.token) {
     headers.Authorization = `Bearer ${options.token}`;
   }
@@ -198,7 +202,7 @@ export async function downloadMarkers(
   const path = `/projects/${encodeURIComponent(projectId)}/report/markers.csv`;
   try {
     const response = await fetch(buildUrl(path, { video_id: videoId }), {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${token}`, "Accept-Language": currentLocale() },
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
     if (!response.ok) {
@@ -439,4 +443,9 @@ export function updateDisplayName(
     method: "PUT",
     body: { display_name: name },
   });
+}
+
+/** Язык интерфейса, разборов и тренера — в профиль (на других устройствах тот же). */
+export function updateLocale(token: string, locale: Locale): Promise<ApiResult<void>> {
+  return apiRequest<void>("/me/locale", { token, method: "PUT", body: { locale } });
 }

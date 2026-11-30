@@ -1,10 +1,10 @@
 import { CalendarDays } from "lucide-react";
 
+import { getServerMessages } from "@/lib/locale-server";
 import { ComingSoon } from "@/components/coming-soon";
-import { getMessages } from "@/lib/i18n";
 
-export default function CalendarPage() {
-  const messages = getMessages();
+export default async function CalendarPage() {
+  const messages = await getServerMessages();
   const copy = messages.comingSoon.calendar;
   return (
     <ComingSoon

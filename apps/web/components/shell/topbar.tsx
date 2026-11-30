@@ -1,13 +1,14 @@
 import { Search } from "lucide-react";
 
+import { getServerMessages } from "@/lib/locale-server";
 import { Logo } from "@/components/logo";
+import { LocaleSwitcher } from "@/components/locale-switcher";
 import { UserMenu } from "@/components/shell/user-menu";
 import { Input } from "@/components/ui/input";
-import { getMessages } from "@/lib/i18n";
 
 /** Верхняя панель: поиск по проектам и профиль. */
-export function Topbar({ userId, email }: { userId: string; email: string | null }) {
-  const messages = getMessages();
+export async function Topbar({ userId, email }: { userId: string; email: string | null }) {
+  const messages = await getServerMessages();
 
   return (
     <header className="bg-background/75 sticky top-0 z-30 flex h-16 items-center gap-3 px-4 shadow-[0_1px_0_var(--hairline)] backdrop-blur-md backdrop-saturate-150 md:px-8">
@@ -27,6 +28,7 @@ export function Topbar({ userId, email }: { userId: string; email: string | null
         />
       </form>
       <div className="ml-auto flex items-center gap-1">
+        <LocaleSwitcher persist compact />
         <UserMenu userId={userId} email={email} />
       </div>
     </header>
