@@ -27,7 +27,7 @@ export function SourceIcon({ source, className }: { source: string; className?: 
       type="button"
       aria-label={text[kind]}
       className={cn(
-        "group/source focus-visible:ring-ring text-muted-foreground relative inline-flex h-6 shrink-0 cursor-help items-center gap-0.5 rounded-full px-1 focus-visible:ring-2 focus-visible:outline-none",
+        "group/source touch-target focus-visible:ring-ring text-muted-foreground relative inline-flex h-6 shrink-0 cursor-help items-center gap-0.5 rounded-full px-1 focus-visible:ring-2 focus-visible:outline-none",
         className,
       )}
     >

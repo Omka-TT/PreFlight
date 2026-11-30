@@ -185,7 +185,7 @@ function CardMenu({ projectId, title }: { projectId: string; title: string }) {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="bg-card text-foreground shadow-card hover:bg-muted focus-visible:ring-ring flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
+        className="bg-card text-foreground shadow-card hover:bg-muted focus-visible:ring-ring flex h-10 w-10 cursor-pointer items-center justify-center rounded-full md:h-9 md:w-9 transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none"
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
       </button>

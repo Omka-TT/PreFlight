@@ -300,7 +300,7 @@ export function Uploader() {
             disabled={busy}
             onClick={() => setMode(value)}
             className={cn(
-              "focus-visible:ring-ring h-9 cursor-pointer rounded-[10px] px-4 text-sm font-medium transition duration-200 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed",
+              "focus-visible:ring-ring h-10 cursor-pointer rounded-[10px] px-4 text-sm font-medium md:h-9 transition duration-200 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed",
               mode === value
                 ? "bg-card text-foreground shadow-[0_0_0_1px_var(--glow-ring),0_6px_20px_-6px_var(--glow-ai)]"
                 : "text-muted-foreground hover:text-foreground",
@@ -398,7 +398,7 @@ export function Uploader() {
       </div>
 
       <details className="mt-4">
-        <summary className="text-muted-foreground hover:text-foreground focus-visible:ring-ring cursor-pointer rounded-md text-sm font-medium focus-visible:ring-2 focus-visible:outline-none">
+        <summary className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex min-h-10 cursor-pointer items-center rounded-md text-sm font-medium focus-visible:ring-2 focus-visible:outline-none">
           {messages.home.optionsTitle}
         </summary>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">

@@ -85,11 +85,12 @@ export function BillingView() {
       <section className="surface animate-rise-in p-5 md:p-6">
         <p className="text-muted-foreground text-sm">{text.current}</p>
         {access.active ? (
-          <p className="mt-1 text-lg font-semibold">
+          <p className="mt-1 text-lg font-semibold text-balance">
             {formatMessage(text.activeUntil, {
               date: access.ends_at ? dateFormatter.format(new Date(access.ends_at)) : "—",
             })}
-            <span className="text-muted-foreground ml-2 text-sm font-normal">
+            {/* На телефоне — своей строкой: иначе «г.» из даты слипалось с остатком. */}
+            <span className="text-muted-foreground block text-sm font-normal sm:ml-2 sm:inline">
               {formatMessage(text.reviewsLeft, {
                 left: access.reviews_left,
                 limit: access.reviews_limit,

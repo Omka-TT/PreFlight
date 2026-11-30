@@ -69,7 +69,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
     <div>
       <Link
         href="/projects"
-        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
+        className="text-muted-foreground hover:text-foreground inline-flex min-h-10 items-center gap-1 text-sm"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         {text.back}

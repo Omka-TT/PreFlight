@@ -305,6 +305,17 @@
   }
 }
 
+/* Зона нажатия пальцем больше видимой кнопки (тайм-коды, значки): невидимая рамка вокруг,
+   вёрстка не меняется. Минимум для телефона — около 40 px (этап 2, 30.11.2026). */
+@utility touch-target {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -10px -6px;
+  }
+}
+
 /* Слова заголовка лендинга: градиент от акцента к индиго. */
 @utility text-gradient {
   background-image: linear-gradient(
