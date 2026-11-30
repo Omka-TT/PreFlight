@@ -180,7 +180,7 @@ class AdviceItem(BaseModel):
 class MainWeakness(BaseModel):
     """Критерий ниже порога из scoring.yaml: из-за него вердикт не выше «среднего»."""
 
-    title: Literal["Главная слабость"] = "Главная слабость"
+    title: str = "Главная слабость"
     criterion: CriterionKey
     criterion_title: str
     score: int

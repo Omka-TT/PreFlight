@@ -8,6 +8,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.core.errors import ServiceError
+from app.core.locale import Locale
 from app.core.processing_config import PlaybackConfig
 from app.db.models import Report, Video
 from app.schemas.processing import PlaybackOut, PublicReviewReport, ReportOut
@@ -24,6 +25,29 @@ SOURCE_GONE_MESSAGE = "Видео удалено через 48 часов пос
 # Первый символ, с которого Excel начинает формулу: такие ячейки экранируются.
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 CSV_HEADER = ("Таймкод", "Секунда", "Тип", "Критерий", "Текст", "Источник")
+# Заголовки, тип строки и метки источника на языке пользователя (этап 3). Тексты строк — из
+# отчёта, на языке, на котором он был сделан.
+CSV_TEXTS: dict[Locale, tuple[tuple[str, ...], str, dict[str, str]]] = {
+    "ru": (CSV_HEADER, "Совет", {}),
+    "en": (
+        ("Timecode", "Second", "Type", "Criterion", "Text", "Source"),
+        "Tip",
+        {
+            "измерено": "measured",
+            "по оценке ИИ": "AI estimate",
+            "измерено + по оценке ИИ": "measured + AI estimate",
+        },
+    ),
+    "ky": (
+        ("Тайм-код", "Секунда", "Түрү", "Критерий", "Текст", "Булак"),
+        "Кеңеш",
+        {
+            "измерено": "өлчөндү",
+            "по оценке ИИ": "ЖИ баасы боюнча",
+            "измерено + по оценке ИИ": "өлчөө жана ЖИ баасы боюнча",
+        },
+    ),
+}
 
 
 def _project_video_report(
@@ -126,7 +150,11 @@ def _cell(value: str) -> str:
 
 
 def markers_csv(
-    db: Session, user_id: uuid.UUID, project_id: uuid.UUID, video_id: uuid.UUID | None = None
+    db: Session,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID,
+    video_id: uuid.UUID | None = None,
+    locale: Locale = "ru",
 ) -> str:
     """Маркеры для монтажа: главная слабость и советы с секундой, по времени.
 
@@ -144,11 +172,12 @@ def markers_csv(
         subject_key=str(report.id),
     )
     db.commit()
-    return report_markers_csv(parse_report(report))
+    return report_markers_csv(parse_report(report), locale)
 
 
-def report_markers_csv(parsed: ReviewReport) -> str:
+def report_markers_csv(parsed: ReviewReport, locale: Locale = "ru") -> str:
     """CSV по готовому отчёту (тот же формат для владельца и публичной ссылки)."""
+    header, tip, sources = CSV_TEXTS[locale]
     rows: list[tuple[float, str, str, str, str]] = []
     weakness = parsed.main_weakness
     if weakness is not None and weakness.evidence_sec is not None:
@@ -164,22 +193,22 @@ def report_markers_csv(parsed: ReviewReport) -> str:
     for advice in parsed.advice:
         if advice.evidence_sec is None:
             continue
-        rows.append((advice.evidence_sec, "Совет", advice.title, advice.text, advice.source))
+        rows.append((advice.evidence_sec, tip, advice.title, advice.text, advice.source))
     rows.sort(key=lambda row: row[0])
 
     buffer = io.StringIO()
     buffer.write("﻿")
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
-    writer.writerow(CSV_HEADER)
+    writer.writerow(header)
     for seconds, kind, criterion, text, source in rows:
         writer.writerow(
             (
                 timecode(seconds),
-                f"{seconds:.1f}".replace(".", ","),
+                f"{seconds:.1f}" if locale == "en" else f"{seconds:.1f}".replace(".", ","),
                 kind,
                 _cell(criterion),
                 _cell(text),
-                source,
+                sources.get(source, source),
             )
         )
     return buffer.getvalue()

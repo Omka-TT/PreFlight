@@ -1,4 +1,5 @@
 import type { AdviceItem, ReviewReport } from "@/lib/api-types";
+import { currentLocale, type Locale } from "@/lib/i18n";
 import { formatTimecode } from "@/lib/review-query";
 
 /** Советов на виду в отчёте; остальные — под «Ещё замечания». */
@@ -55,11 +56,12 @@ export function splitTimecode(
  * без служебных номеров кадров («внизу (кадры 1, 2)» → «внизу»; номера остаются в данных).
  * Отчёты неизменяемы, поэтому и старые показываются так же.
  */
-export function formatReportValue(value: string): string {
-  return value
-    .replace(/\s*\(кадры?\s[^)]*\)/g, "")
-    .replace(/(\d)\.(\d)/g, "$1,$2")
+export function formatReportValue(value: string, locale: Locale = currentLocale()): string {
+  const shown = value
+    .replace(/\s*\((?:кадры?|кадрлар|frames?)\s[^)]*\)/g, "")
     .replace(/(^|[^\p{L}\d])-(?=\d)/gu, "$1−");
+  // Десятичная запятая — по-русски и по-кыргызски, точка — по-английски.
+  return locale === "en" ? shown : shown.replace(/(\d)\.(\d)/g, "$1,$2");
 }
 
 export type SourceKind = "measured" | "estimate" | "ai" | "mixed";

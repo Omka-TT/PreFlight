@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.errors import ServiceError
+from app.core.locale import Locale
 from app.core.plans import PlansConfig, get_plans
 from app.core.processing_config import WorkerConfig, get_processing_config
 from app.core.scoring_config import get_scoring_config
@@ -32,6 +33,7 @@ from app.schemas.processing import (
 from app.services import entitlements
 from app.services import eta as eta_service
 from app.services import projects as projects_service
+from app.services.ai_prompts import rubric_version
 from app.services.review_cache import has_cached_report, project_language
 
 logger = logging.getLogger(__name__)
@@ -133,8 +135,10 @@ def enqueue_review(
     project_id: uuid.UUID,
     *,
     now: Clock = utc_now,
+    report_language: Locale = "ru",
 ) -> Job:
-    """Ставит проверку в очередь (кнопка «Проверить»). Повторное нажатие — та же задача."""
+    """Ставит проверку в очередь (кнопка «Проверить»). Повторное нажатие — та же задача.
+    report_language — язык разбора (язык пользователя, этап 3)."""
     project = _require_review_project(db, user.id, project_id)
     video = current_video(db, user.id, project.id)
     if video is None or video.storage_path is None:
@@ -168,6 +172,7 @@ def enqueue_review(
             "language": None if language in (None, "auto") else language,
             # Ключ бесплатных проверок (хеш почты, без самой почты) для воркера.
             "free_key": entitlements.dump_key(entitlements.FreeKey.of(user.email)),
+            "report_language": report_language,
         },
         created_at=now(),
     )
@@ -362,6 +367,7 @@ def recheck_estimate(
     plans: PlansConfig,
     *,
     now: Clock = utc_now,
+    report_language: Locale = "ru",
 ) -> RecheckEstimate | None:
     """Повтор того же файла бесплатен, если для него есть отчёт текущей рубрики и формулы;
     иначе спишется одна проверка."""
@@ -369,7 +375,12 @@ def recheck_estimate(
         return None
     scoring_version = get_scoring_config().version
     free = has_cached_report(
-        db, user_id, video.content_sha256, project_language(project.options), scoring_version
+        db,
+        user_id,
+        video.content_sha256,
+        project_language(project.options),
+        scoring_version,
+        rubric_version(report_language),
     )
     email = db.scalar(select(Profile.email).where(Profile.id == user_id))
     ent = entitlements.entitlement(db, user_id, email, plans, now())
@@ -400,6 +411,7 @@ def project_status(
     plans: PlansConfig | None = None,
     *,
     now: Clock = utc_now,
+    report_language: Locale = "ru",
 ) -> ProjectStatusOut:
     """Экран проекта. Пока задача в очереди или в работе — одно обращение к базе.
 
@@ -462,7 +474,15 @@ def project_status(
         source_available=source_available,
         source_delete_after=_aware(video.source_delete_after) if video is not None else None,
         recheck=(
-            recheck_estimate(db, user_id, project, video, plans or get_plans(), now=now)
+            recheck_estimate(
+                db,
+                user_id,
+                project,
+                video,
+                plans or get_plans(),
+                now=now,
+                report_language=report_language,
+            )
             if video is not None and report_id is not None and not job_is_active
             else None
         ),
@@ -477,6 +497,7 @@ def project_status(
                 video.declared_sha256,
                 project_language(project.options),
                 get_scoring_config().version,
+                rubric_version(report_language),
             )
         ),
         version_number=video.version_number if video is not None else None,

@@ -89,5 +89,10 @@ describe("числа в отчёте", () => {
     expect(formatReportValue("1080×1920, вертикальный")).toBe("1080×1920, вертикальный");
     expect(formatReportValue("внизу (кадры 1, 2, 5)")).toBe("внизу");
     expect(formatReportValue("Need for Speed Carbon-2")).toBe("Need for Speed Carbon-2");
+    expect(formatReportValue("54.0 s", "en")).toBe("54.0 s");
+    expect(formatReportValue("-24.6 LUFS", "en")).toBe("−24.6 LUFS");
+    expect(formatReportValue("bottom (frames 1, 2)", "en")).toBe("bottom");
+    expect(formatReportValue("ылдыйда (кадрлар 1, 2)", "ky")).toBe("ылдыйда");
+    expect(formatReportValue("54.0 сек", "ky")).toBe("54,0 сек");
   });
 });

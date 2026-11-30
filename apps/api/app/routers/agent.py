@@ -17,6 +17,7 @@ from starlette.background import BackgroundTask
 
 from app.core.agent_config import get_agent_config
 from app.core.ai_config import get_ai_config
+from app.core.locale import RequestLocale
 from app.core.plans import get_plans
 from app.core.security import CurrentUser
 from app.db.models import ChatMessage
@@ -165,10 +166,16 @@ def clear_conversation(
 
 @router.post("/actions/{action_id}/confirm")
 def confirm_action(
-    action_id: uuid.UUID, user: CurrentUser, db: DbSession, clock: ClockDep
+    action_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    clock: ClockDep,
+    locale: RequestLocale,
 ) -> ActionResultOut:
     """Кнопка «Подтвердить» на карточке. Повторное нажатие — 409, чужая карточка — 404."""
-    return actions_service.confirm_action(db, user, get_plans(), action_id, now=clock)
+    return actions_service.confirm_action(
+        db, user, get_plans(), action_id, now=clock, report_language=locale
+    )
 
 
 @router.post("/actions/{action_id}/decline")

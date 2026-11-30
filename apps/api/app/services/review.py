@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from app.core.ai_config import AiConfig
+from app.core.locale import Locale
 from app.core.pipeline_config import PipelineConfig
 from app.core.scoring_config import ScoringConfig
 from app.schemas.analysis import VideoAnalysis, VideoProbe
@@ -25,7 +26,7 @@ from app.schemas.review import (
     Transcript,
     Usage,
 )
-from app.services.ai_prompts import RUBRIC_VERSION
+from app.services.ai_prompts import rubric_version
 from app.services.ai_review import AiReviewOutcome, VideoModel, gemini_schema, review_with_ai
 from app.services.scoring import build_report
 from app.services.timings import step as timed
@@ -133,6 +134,7 @@ def _analyze_and_review(
     language: str | None,
     mime_type: str,
     step: Callable[[ReviewStep], None],
+    report_language: Locale = "ru",
 ) -> tuple[Transcript | None, VideoAnalysis, SpeechMetrics, AiReviewOutcome]:
     """Анализ, речь и загрузка ролика в Gemini идут одновременно, затем запрос к модели.
 
@@ -192,6 +194,7 @@ def _analyze_and_review(
                     language=language,
                     mime_type=mime_type,
                     session=session,
+                    report_language=report_language,
                 )
     return transcript, analysis, speech, outcome
 
@@ -231,6 +234,7 @@ def run_review_full(
     language: str | None = None,
     confirm: Callable[[CostEstimate], bool] | None = None,
     on_step: Callable[[ReviewStep], None] | None = None,
+    report_language: Locale = "ru",
 ) -> ReviewRun:
     """Как run_review, но возвращает и данные для сохранения. on_step — отметки шагов."""
 
@@ -274,6 +278,7 @@ def run_review_full(
         language=language,
         mime_type=mime_type,
         step=step,
+        report_language=report_language,
     )
     audio_sec = analysis.probe.duration_sec if transcript is not None else 0.0
     logger.info(
@@ -299,7 +304,7 @@ def run_review_full(
         ),
     )
     versions = {
-        "rubric": RUBRIC_VERSION,
+        "rubric": rubric_version(report_language),
         "scoring": scoring_config.version,
         "whisper_model": deps.whisper_model,
         # Модель, которая реально ответила, и основная из .env (различаются, если
@@ -311,7 +316,13 @@ def run_review_full(
     step("report")
     with timed("scoring"):
         report = build_report(
-            analysis, speech, outcome.result, scoring_config, model_versions=versions, usage=usage
+            analysis,
+            speech,
+            outcome.result,
+            scoring_config,
+            model_versions=versions,
+            usage=usage,
+            language=report_language,
         )
     return ReviewRun(
         report=report,

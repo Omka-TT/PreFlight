@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.core.errors import ServiceError
+from app.core.locale import RequestLocale
 from app.core.plans import get_plans
 from app.core.rate_limit import RateLimiter
 from app.db.session import DbSession
@@ -50,11 +51,17 @@ def public_report(
     responses={200: {"content": {"text/csv": {}}, "description": "Маркеры CSV"}},
 )
 def public_markers(
-    token: str, request: Request, db: DbSession, clock: ClockDep, limiter: LimiterDep
+    token: str,
+    request: Request,
+    db: DbSession,
+    clock: ClockDep,
+    limiter: LimiterDep,
+    locale: RequestLocale,
 ) -> Response:
     _check_rate(request, limiter)
     return csv_response(
-        shares_service.public_markers(db, token, now=clock()), "preflight-markers.csv"
+        shares_service.public_markers(db, token, now=clock(), locale=locale),
+        "preflight-markers.csv",
     )
 
 

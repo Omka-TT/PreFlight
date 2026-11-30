@@ -16,10 +16,12 @@ from typing import Any, Protocol
 from pydantic import BaseModel, ValidationError
 
 from app.core.ai_config import AiConfig
+from app.core.locale import Locale
 from app.schemas.analysis import VideoAnalysis
 from app.schemas.review import AiReviewResult, SpeechMetrics, Transcript
-from app.services.ai_prompts import SYSTEM_INSTRUCTION, build_prompt
+from app.services.ai_prompts import build_prompt, system_instruction
 from app.services.external import ExternalServiceError
+from app.services.report_texts import texts
 from app.services.transcription import transcript_lines
 
 logger = logging.getLogger(__name__)
@@ -184,7 +186,9 @@ def find_promises(texts: list[str], patterns: tuple[str, ...]) -> list[str]:
     return [text for text in texts if any(regex.search(text) for regex in compiled)]
 
 
-def _sanitize(result: AiReviewResult, patterns: tuple[str, ...]) -> tuple[AiReviewResult, int]:
+def _sanitize(
+    result: AiReviewResult, patterns: tuple[str, ...], neutral: str = NEUTRAL_TEXT
+) -> tuple[AiReviewResult, int]:
     """Последняя линия защиты: заменяет тексты с обещаниями нейтральной фразой."""
     compiled = [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
     replaced = 0
@@ -193,7 +197,7 @@ def _sanitize(result: AiReviewResult, patterns: tuple[str, ...]) -> tuple[AiRevi
         nonlocal replaced
         if isinstance(value, str) and any(regex.search(value) for regex in compiled):
             replaced += 1
-            return NEUTRAL_TEXT
+            return neutral
         if isinstance(value, list):
             return [clean(item) for item in value]
         if isinstance(value, dict):
@@ -242,6 +246,7 @@ def review_with_ai(
     language: str | None,
     mime_type: str = "video/mp4",
     session: VideoSession | None = None,
+    report_language: Locale = "ru",
 ) -> AiReviewOutcome:
     """Запрашивает оценку; при невалидном JSON или обещаниях просит переделать.
 
@@ -282,7 +287,7 @@ def review_with_ai(
             )
         for _attempt in _range(attempts):
             reply = session.generate(
-                system_instruction=SYSTEM_INSTRUCTION,
+                system_instruction=system_instruction(report_language),
                 prompt=build_prompt(metrics_json, lines, frame_lines, correction),
                 frames=frames,
             )
@@ -325,7 +330,7 @@ def review_with_ai(
         raise ExternalServiceError(
             SERVICE, "Модель не вернула корректный ответ. Попробуй ещё раз", retryable=True
         )
-    sanitized, replaced = _sanitize(last_valid, patterns)
+    sanitized, replaced = _sanitize(last_valid, patterns, texts(report_language).hidden_promise)
     return AiReviewOutcome(
         result=sanitized,
         calls=calls,

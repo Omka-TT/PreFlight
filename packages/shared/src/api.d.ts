@@ -1247,9 +1247,8 @@ export interface components {
             /**
              * Title
              * @default Главная слабость
-             * @constant
              */
-            title: "Главная слабость";
+            title: string;
         };
         /** MeResponse */
         MeResponse: {

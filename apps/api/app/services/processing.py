@@ -25,6 +25,7 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
 
 from app.core.ai_config import AiConfig
+from app.core.locale import Locale, as_locale
 from app.core.pipeline_config import PipelineConfig
 from app.core.plans import PlansConfig
 from app.core.processing_config import ProcessingConfig
@@ -43,7 +44,7 @@ from app.schemas.processing import JobFailReason, JobStep
 from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
-from app.services.ai_prompts import RUBRIC_VERSION
+from app.services.ai_prompts import rubric_version
 from app.services.covers import cover_path_for, make_cover
 from app.services.external import ExternalServiceError, ServiceOverloadedError
 from app.services.ffmpeg_tools import PipelineError
@@ -350,7 +351,14 @@ def _review_source(
     video.content_sha256 = sha
 
     with timed("cache_lookup"):
-        cached = find_cached_report(db, job.user_id, sha, language, deps.scoring_config.version)
+        cached = find_cached_report(
+            db,
+            job.user_id,
+            sha,
+            language,
+            deps.scoring_config.version,
+            rubric_version(report_language(job)),
+        )
     if cached is not None:
         timings = current_timings()
         if timings is not None:
@@ -384,6 +392,7 @@ def _review_source(
         scoring_config=deps.scoring_config,
         language=language,
         on_step=lambda step: _mark(db, job, step, deps, marked),
+        report_language=report_language(job),
     )
     timings = current_timings()
     if timings is not None:
@@ -446,6 +455,11 @@ def _mark(
         # Шаг — только для экрана: обрыв связи не прерывает оплаченную проверку.
         db.rollback()
         logger.warning("Шаг проверки не отмечен", extra={"error": type(exc).__name__})
+
+
+def report_language(job: Job) -> Locale:
+    """Язык отчёта: язык пользователя при постановке проверки (у старых задач — русский)."""
+    return as_locale(str((job.payload or {}).get("report_language") or "ru"))
 
 
 def _choose_tier(
@@ -528,7 +542,7 @@ def _save_new(
             report=report.model_dump(mode="json"),
             inputs=run.inputs(language),
             content_sha256=sha,
-            rubric_version=RUBRIC_VERSION,
+            rubric_version=rubric_version(report_language(job)),
             scoring_version=deps.scoring_config.version,
             language=language,
             created_at=deps.now(),

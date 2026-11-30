@@ -1240,7 +1240,6 @@
             "type": "string"
           },
           "title": {
-            "const": "Главная слабость",
             "default": "Главная слабость",
             "title": "Title",
             "type": "string"

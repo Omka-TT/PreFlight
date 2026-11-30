@@ -1278,3 +1278,37 @@ def test_second_free_check_records_one_free_left_hint(
 
     kinds = sorted(item.kind for item in db.scalars(select(UpsellEvent)).all())
     assert kinds == ["first_report", "one_free_left"]
+
+
+def test_report_language_follows_user_and_cache_is_per_language(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    session_factory: sessionmaker[Session],
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    english = _project(client, auth_headers, storage, clip)
+    response = client.post(
+        f"/api/v1/projects/{english}/review",
+        headers={**auth_headers(USER_A), "Accept-Language": "en"},
+    )
+    assert response.status_code == 202
+    job = db.scalars(select(Job)).one()
+    assert job.payload["report_language"] == "en"
+    _worker(session_factory, _deps(storage, clock, processing_config)).run_once()
+    report = db.scalars(select(Report)).one()
+    assert report.rubric_version is not None and report.rubric_version.endswith("-en")
+    assert report.report is not None and report.report["disclaimer"].startswith("A diagnosis")
+
+    # Тот же файл по-русски — не из кеша английского отчёта: нужен разбор на другом языке.
+    russian = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, russian)
+    model = FakeVideoModel(replies(ai_payload()))
+    _worker(session_factory, _deps(storage, clock, processing_config, model=model)).run_once()
+    assert len(model.opened) == 1
+    body = client.get(f"/api/v1/projects/{russian}/report", headers=auth_headers(USER_A)).json()
+    assert body["from_cache"] is False
+    assert body["report"]["disclaimer"].startswith("Диагностика")

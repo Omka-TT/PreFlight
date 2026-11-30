@@ -1,4 +1,12 @@
-"""Рубрика и инструкции для Gemini. При любом изменении текста поднимать RUBRIC_VERSION."""
+"""Рубрика и инструкции для Gemini. При любом изменении текста поднимать RUBRIC_VERSION.
+
+Язык отчёта (этап 3, 30.11.2026): рубрика и баллы одни для всех языков, меняется только
+правило 3 — на каком языке писать тексты для автора. Версия рубрики для en и ky — с
+суффиксом языка: кеш отчётов и сравнение версий различают язык без новой колонки.
+"""
+
+from app.core.locale import Locale
+from app.services.report_texts import AI_LANGUAGE_RULE
 
 RUBRIC_VERSION = "rubric-2026-11-v3"
 
@@ -81,3 +89,18 @@ def build_prompt(
             f"{correction}. Верни заново полный ответ строго по схеме."
         )
     return "\n\n".join(parts)
+
+
+_RULE_3 = "3. Пиши по-русски, коротко и дружелюбно, обращайся на «ты»."
+
+
+def system_instruction(locale: Locale = "ru") -> str:
+    """Системная инструкция Gemini с правилом языка отчёта."""
+    if locale == "ru":
+        return SYSTEM_INSTRUCTION
+    return SYSTEM_INSTRUCTION.replace(_RULE_3, "3. " + AI_LANGUAGE_RULE[locale])
+
+
+def rubric_version(locale: Locale = "ru") -> str:
+    """Версия рубрики отчёта на этом языке (ru — без суффикса, как до этапа 3)."""
+    return RUBRIC_VERSION if locale == "ru" else f"{RUBRIC_VERSION}-{locale}"
