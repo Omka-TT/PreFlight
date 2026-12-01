@@ -100,6 +100,10 @@ class Settings(BaseSettings):
     db_ping_idle_sec: float = Field(default=30, ge=0, le=600)
     # Подключение к далёкой базе занимает 2-7 с (замеры 24-25.11.2026).
     db_connect_timeout_sec: int = Field(default=20, ge=5, le=60)
+    # Предел одного SQL-запроса (аудит 01.12.2026): медленная база не держит запрос API
+    # бесконечно — через 30 с ответ 503 «База данных сейчас перегружена». У воркера 60 с.
+    db_statement_timeout_sec: int = Field(default=30, ge=5, le=300)
+    worker_db_statement_timeout_sec: int = Field(default=60, ge=5, le=600)
 
     def check_limits_switch(self) -> None:
         """Лимиты можно выключить только при разработке: иначе запуск прерывается."""

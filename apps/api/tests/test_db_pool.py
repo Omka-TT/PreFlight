@@ -72,6 +72,37 @@ def test_pool_sizes_come_from_settings() -> None:
     assert (options["pool_size"], options["max_overflow"], options["pool_recycle"]) == (4, 0, 120)
 
 
+def test_statement_timeout_per_role_and_sql_on_connect() -> None:
+    settings = _settings()
+    assert db_session.statement_timeout_sec(settings, "api") == 30
+    assert db_session.statement_timeout_sec(settings, "worker") == 60
+    assert db_session.statement_timeout_sec(settings, "script") is None
+
+    class Cursor:
+        def __init__(self, log: list[str]) -> None:
+            self.log = log
+
+        def execute(self, sql: str) -> None:
+            self.log.append(sql)
+
+        def close(self) -> None:
+            self.log.append("close")
+
+    class Connection:
+        def __init__(self) -> None:
+            self.log: list[str] = []
+
+        def cursor(self) -> Cursor:
+            return Cursor(self.log)
+
+        def commit(self) -> None:
+            self.log.append("commit")
+
+    connection = Connection()
+    db_session.apply_statement_timeout(connection, 30)
+    assert connection.log == ["SET statement_timeout = 30000", "close", "commit"]
+
+
 def test_postgres_engine_is_built_with_limits_without_connecting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

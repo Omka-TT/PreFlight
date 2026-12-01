@@ -1357,3 +1357,31 @@ def test_channel_profile_goes_to_gemini_and_separates_cache(
     fresh_model = FakeVideoModel(replies(ai_payload()))
     _worker(session_factory, _deps(storage, clock, processing_config, model=fresh_model)).run_once()
     assert len(fresh_model.opened) == 1
+
+
+def test_orphan_check_is_one_query_per_batch(
+    storage: FakeStorage,
+    processing_config: ProcessingConfig,
+    clock: Clock,
+    db: Session,
+) -> None:
+    # Аудит 01.12.2026: раньше — запрос в базу на каждый найденный файл (N+1).
+    orphans = [storage_path_for(USER_A, uuid.uuid4()) for _ in range(5)]
+    for path in orphans:
+        storage.put(path, 10)
+    statements: list[str] = []
+    bind = db.get_bind()
+
+    def count(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        if "storage_path IN" in statement or "storage_path =" in statement:
+            statements.append(statement)
+
+    event.listen(bind, "before_cursor_execute", count)
+    try:
+        result = run_cleanup(
+            db, storage, processing_config.retention, orphan_finder=FakeOrphans(orphans), now=clock
+        )
+    finally:
+        event.remove(bind, "before_cursor_execute", count)
+    assert result.orphans == 5
+    assert len(statements) == 1

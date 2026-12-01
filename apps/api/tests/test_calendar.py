@@ -48,3 +48,16 @@ def test_foreign_project_empty_subject_and_long_range(
     )
     long = {"from": "2026-01-01", "to": "2026-12-31"}
     assert client.get("/api/v1/calendar", headers=a, params=long).status_code == 422
+
+
+def test_too_many_posts_is_409_and_message_follows_language(
+    client: TestClient, auth_headers: AuthHeaders, monkeypatch: object
+) -> None:
+    from app.services import calendar as calendar_service
+
+    monkeypatch.setattr(calendar_service, "MAX_POSTS", 1)  # type: ignore[attr-defined]
+    a = auth_headers(USER_A)
+    assert client.post("/api/v1/calendar", headers=a, json=IDEA).status_code == 201
+    second = client.post("/api/v1/calendar", headers={**a, "Accept-Language": "en"}, json=IDEA)
+    assert second.status_code == 409
+    assert second.json()["detail"].startswith("There are too many calendar entries")

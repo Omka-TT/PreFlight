@@ -68,6 +68,7 @@ def get_engine(role: DbRole = "api") -> Engine:
                 settings.sqlalchemy_database_url, **engine_options(settings, role)
             )
             install_lazy_ping(engine, settings.db_ping_idle_sec)
+            install_statement_timeout(engine, statement_timeout_sec(settings, role))
             install_dns_memory(engine)
             _engines[role] = engine
         return engine
@@ -117,6 +118,36 @@ def install_dns_memory(engine: Engine) -> None:
         if address is not None:
             # host остаётся для TLS, hostaddr отменяет запрос к DNS.
             cparams["hostaddr"] = address
+
+
+def statement_timeout_sec(settings: Settings, role: DbRole) -> int | None:
+    """Предел одного запроса для роли; скриптам — без предела (разовые долгие выборки)."""
+    if role == "worker":
+        return settings.worker_db_statement_timeout_sec
+    if role == "script":
+        return None
+    return settings.db_statement_timeout_sec
+
+
+def install_statement_timeout(engine: Engine, seconds: int | None) -> None:
+    """statement_timeout на сеанс при подключении (Session pooler: сеанс — свой, SET
+    действует до закрытия соединения). Отменённый запрос — OperationalError → 503."""
+    if seconds is None or engine.dialect.name != "postgresql":
+        return
+
+    @event.listens_for(engine, "connect")
+    def _set_timeout(dbapi_connection: Any, _record: Any) -> None:
+        apply_statement_timeout(dbapi_connection, seconds)
+
+
+def apply_statement_timeout(dbapi_connection: Any, seconds: int) -> None:
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute(f"SET statement_timeout = {int(seconds) * 1000}")
+    finally:
+        cursor.close()
+    # psycopg 3 открывает транзакцию и для SET: закрываем, чтобы соединение было чистым.
+    dbapi_connection.commit()
 
 
 def install_lazy_ping(

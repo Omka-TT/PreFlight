@@ -170,12 +170,17 @@ def _delete_orphans(
     cutoff: dt.datetime,
     result: CleanupResult,
 ) -> None:
-    for path in finder.find(cutoff, BATCH_SIZE):
-        if not UPLOAD_PATH_RE.match(path):
-            # Чужие для приложения пути не трогаем: их мог положить кто-то вручную.
-            continue
-        registered = db.scalar(select(Video.id).where(Video.storage_path == path).limit(1))
-        if registered is not None:
+    # Чужие для приложения пути не трогаем: их мог положить кто-то вручную.
+    candidates = [path for path in finder.find(cutoff, BATCH_SIZE) if UPLOAD_PATH_RE.match(path)]
+    # Какие из них зарегистрированы — одним запросом на пачку (было по запросу на файл,
+    # около 0,4 с каждый до далёкой базы; аудит 01.12.2026).
+    registered_paths = (
+        set(db.scalars(select(Video.storage_path).where(Video.storage_path.in_(candidates))))
+        if candidates
+        else set()
+    )
+    for path in candidates:
+        if path in registered_paths:
             continue
         try:
             storage.delete_object(path)

@@ -8,7 +8,7 @@ import datetime as dt
 import uuid
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import ServiceError
@@ -26,6 +26,10 @@ NOT_FOUND = "Запись в календаре не найдена"
 PROJECT_NOT_FOUND = "Проект не найден"
 RANGE_INVALID = f"Период календаря — от 1 до {MAX_RANGE_DAYS} дней"
 SUBJECT_REQUIRED = "Выбери проект или напиши идею"
+# Потолок пунктов плана на пользователя (аудит 01.12.2026): защита от засорения базы
+# скриптом или залипшей кнопкой. Живому автору столько не нужно.
+MAX_POSTS = 2000
+TOO_MANY = "В календаре слишком много записей. Удали старые и попробуй снова"
 
 
 def _own_post(db: Session, user_id: uuid.UUID, post_id: uuid.UUID) -> ScheduledPost:
@@ -94,6 +98,11 @@ def one_post(
 
 def create_post(db: Session, user_id: uuid.UUID, request: PostIn) -> ScheduledPost:
     _check_project(db, user_id, request.project_id)
+    total = db.scalar(
+        select(func.count()).select_from(ScheduledPost).where(ScheduledPost.user_id == user_id)
+    )
+    if (total or 0) >= MAX_POSTS:
+        raise ServiceError(409, TOO_MANY)
     post = ScheduledPost(user_id=user_id, **request.model_dump())
     db.add(post)
     db.commit()
