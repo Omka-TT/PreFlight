@@ -83,8 +83,14 @@ function parseLine(line: string): AgentEvent | null {
 export async function readNdjson(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: AgentEvent) => void,
+  onChunk: () => void = () => undefined,
+  signal?: AbortSignal,
 ): Promise<void> {
   const reader = body.getReader();
+  // Прерванный запрос закрывает и чтение: иначе read() может ждать вечно.
+  signal?.addEventListener("abort", () => void reader.cancel().catch(() => undefined), {
+    once: true,
+  });
   const decoder = new TextDecoder();
   let buffer = "";
   for (;;) {
@@ -92,6 +98,7 @@ export async function readNdjson(
     if (done) {
       break;
     }
+    onChunk();
     buffer += decoder.decode(value, { stream: true });
     let newline = buffer.indexOf("\n");
     while (newline >= 0) {
@@ -114,7 +121,17 @@ export interface StreamOptions {
   signal?: AbortSignal;
   onEvent: (event: AgentEvent) => void;
   fetchImpl?: typeof fetch;
+  /** Сколько ждать следующих данных потока; по умолчанию STREAM_IDLE_MS. */
+  idleMs?: number;
 }
+
+/**
+ * Сторож потока: сервер укладывает ответ тренера в 100 с (answer_deadline_sec), поэтому
+ * тишина дольше 130 с — это оборванная связь (телефон сменил сеть, прокси повис). Запрос
+ * прерывается, и вместо вечного «Продюсер думает…» видна ошибка с «Повторить».
+ */
+export const STREAM_IDLE_MS = 130_000;
+export const STREAM_TIMEOUT = "timeout";
 
 async function postStream(
   path: string,
@@ -123,6 +140,16 @@ async function postStream(
   options: StreamOptions,
 ): Promise<ApiResult<void>> {
   const doFetch = options.fetchImpl ?? fetch;
+  const idle = new AbortController();
+  const idleMs = options.idleMs ?? STREAM_IDLE_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const touch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => idle.abort(), idleMs);
+  };
+  const forward = () => idle.abort();
+  options.signal?.addEventListener("abort", forward, { once: true });
+  touch();
   try {
     const response = await doFetch(`${getApiBaseUrl()}/api/v1${path}`, {
       method: "POST",
@@ -133,7 +160,7 @@ async function postStream(
         "Accept-Language": currentLocale(),
       },
       body: JSON.stringify(body),
-      signal: options.signal,
+      signal: idle.signal,
     });
     if (!response.ok) {
       return { ok: false, status: response.status, message: await readErrorDetail(response) };
@@ -141,13 +168,21 @@ async function postStream(
     if (!response.body) {
       return { ok: false, status: null, message: networkErrorMessage() };
     }
-    await readNdjson(response.body, options.onEvent);
+    await readNdjson(response.body, options.onEvent, touch, idle.signal);
+    if (options.signal?.aborted) return { ok: false, status: null, message: "aborted" };
+    if (idle.signal.aborted) return { ok: false, status: null, message: STREAM_TIMEOUT };
     return { ok: true, data: undefined };
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
+    if (options.signal?.aborted) {
       return { ok: false, status: null, message: "aborted" };
     }
+    if (idle.signal.aborted) {
+      return { ok: false, status: null, message: STREAM_TIMEOUT };
+    }
     return { ok: false, status: null, message: networkErrorMessage() };
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", forward);
   }
 }
 

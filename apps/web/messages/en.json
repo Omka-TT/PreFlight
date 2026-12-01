@@ -473,7 +473,8 @@
       "logResultViews7": "{views} in 7 days",
       "logResultConfirmed": "Saved"
     },
-    "typing": "The producer is typing"
+    "typing": "The producer is typing",
+    "streamTimeout": "No answer came: the connection to the server dropped. Tap “Try again”"
   },
   "versions": {
     "label": "Version",

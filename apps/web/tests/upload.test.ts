@@ -79,3 +79,35 @@ describe("parseTimecode", () => {
     expect(parseTimecode("90")).toBeUndefined();
   });
 });
+
+describe("uploadFileToSignedUrl — загрузка встала", () => {
+  it("без продвижения дольше предела — понятная ошибка, а не вечная полоса", async () => {
+    const { uploadFileToSignedUrl, UploadError } = await import("@/lib/upload");
+    class StuckXhr {
+      upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+      onload: (() => void) | null = null;
+      onloadend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      ontimeout: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      status = 0;
+      open() {}
+      setRequestHeader() {}
+      send() {}
+      abort() {
+        this.onabort?.();
+        this.onloadend?.();
+      }
+    }
+    const original = globalThis.XMLHttpRequest;
+    globalThis.XMLHttpRequest = StuckXhr as unknown as typeof XMLHttpRequest;
+    try {
+      const file = new File(["x"], "a.mp4", { type: "video/mp4" });
+      await expect(
+        uploadFileToSignedUrl("https://storage.test/upload", file, { stallMs: 20 }),
+      ).rejects.toBeInstanceOf(UploadError);
+    } finally {
+      globalThis.XMLHttpRequest = original;
+    }
+  });
+});

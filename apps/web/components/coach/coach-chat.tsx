@@ -26,7 +26,13 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clearConversation, decideAction, getConversation } from "@/lib/api-client";
 import type { ChatMessage, ChatRequest, Conversation, QuickAction } from "@/lib/api-types";
-import { streamChat, streamGreeting, type ActionCard, type AgentEvent } from "@/lib/agent-stream";
+import {
+  STREAM_TIMEOUT,
+  streamChat,
+  streamGreeting,
+  type ActionCard,
+  type AgentEvent,
+} from "@/lib/agent-stream";
 import { readMeta, segmentMessage } from "@/lib/coach-format";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { formatTimecode, formatViews, PROJECT_STATUS_QUERY_KEY } from "@/lib/review-query";
@@ -222,7 +228,7 @@ export function CoachChat({
     const finalFailure = failure as { message: string; retryable: boolean } | null;
     if (!result.ok && result.message !== "aborted") {
       setError({
-        message: result.message,
+        message: result.message === STREAM_TIMEOUT ? text.streamTimeout : result.message,
         retry: kind === "chat" ? body : null,
         question: userText,
       });

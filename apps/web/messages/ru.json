@@ -473,7 +473,8 @@
       "logResultViews7": "{views} за 7 дней",
       "logResultConfirmed": "Записано"
     },
-    "typing": "Продюсер печатает"
+    "typing": "Продюсер печатает",
+    "streamTimeout": "Ответ не пришёл: связь с сервером прервалась. Нажми «Повторить»"
   },
   "versions": {
     "label": "Версия",
