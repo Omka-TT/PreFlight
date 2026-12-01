@@ -172,7 +172,7 @@ async function postStream(
     if (options.signal?.aborted) return { ok: false, status: null, message: "aborted" };
     if (idle.signal.aborted) return { ok: false, status: null, message: STREAM_TIMEOUT };
     return { ok: true, data: undefined };
-  } catch (error) {
+  } catch {
     if (options.signal?.aborted) {
       return { ok: false, status: null, message: "aborted" };
     }
