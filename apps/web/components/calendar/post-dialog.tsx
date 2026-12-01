@@ -162,11 +162,13 @@ export function PostDialog({ post, date, onClose, onSaved }: PostDialogProps) {
           <div role="radiogroup" aria-label={text.project} className="flex flex-wrap gap-2">
             <ChoiceChip
               label={text.kindProject}
+              layoutGroup="post-kind"
               selected={kind === "project"}
               onClick={() => setKind("project")}
             />
             <ChoiceChip
               label={text.kindIdea}
+              layoutGroup="post-kind"
               selected={kind === "idea"}
               onClick={() => setKind("idea")}
             />
@@ -221,6 +223,7 @@ export function PostDialog({ post, date, onClose, onSaved }: PostDialogProps) {
                 <ChoiceChip
                   key={item}
                   label={text.platforms[item]}
+                  layoutGroup="post-platform"
                   selected={platform === item}
                   onClick={() => setPlatform(item)}
                 />
@@ -235,6 +238,7 @@ export function PostDialog({ post, date, onClose, onSaved }: PostDialogProps) {
                 <ChoiceChip
                   key={item}
                   label={text.statuses[item]}
+                  layoutGroup="post-status"
                   selected={status === item}
                   onClick={() => setStatus(item)}
                 />

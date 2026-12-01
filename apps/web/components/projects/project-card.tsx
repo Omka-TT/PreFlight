@@ -40,7 +40,7 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
   const date = dateFormatter.format(new Date(project.checked_at ?? project.created_at));
 
   return (
-    <article className="surface surface-glow group relative aspect-[3/4] overflow-hidden">
+    <article className="surface surface-glow group relative aspect-[3/4] overflow-hidden transition-transform duration-200 ease-out hover:-translate-y-0.5">
       {withImage ? (
         // Подписанная ссылка Supabase на час: next/image с оптимизацией здесь не нужен.
         // eslint-disable-next-line @next/next/no-img-element

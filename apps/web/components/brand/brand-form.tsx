@@ -134,12 +134,13 @@ export function BrandForm() {
   }
 
   return (
-    <form onSubmit={save} className="surface animate-rise-in space-y-7 p-5 md:p-6">
+    <form onSubmit={save} className="surface surface-glow animate-rise-in space-y-7 p-5 md:p-6">
       <Group title={text.nicheTitle} role="radiogroup">
         {NICHES.map((item) => (
           <ChoiceChip
             key={item}
             label={text.niches[item]}
+            layoutGroup="brand-niche"
             selected={value.niche === item}
             onClick={() => change({ niche: value.niche === item ? null : item })}
           />
@@ -179,6 +180,7 @@ export function BrandForm() {
           <ChoiceChip
             key={item}
             label={text.tones[item]}
+            layoutGroup="brand-tone"
             selected={value.tone === item}
             onClick={() => change({ tone: value.tone === item ? null : item })}
           />
@@ -198,6 +200,7 @@ export function BrandForm() {
           <ChoiceChip
             key={item}
             label={text.goals[item]}
+            layoutGroup="brand-goal"
             selected={value.goal === item}
             onClick={() => change({ goal: value.goal === item ? null : item })}
           />

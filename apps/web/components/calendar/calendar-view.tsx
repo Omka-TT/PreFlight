@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { CalendarPlus, ChevronLeft, ChevronRight, Lightbulb } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -93,7 +93,7 @@ export function CalendarView() {
     <div className="space-y-5">
       <WeekSummary items={week.data} />
 
-      <section className="surface animate-rise-in p-4 md:p-6">
+      <section className="surface surface-glow animate-rise-in p-4 md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1">
             <Button
@@ -286,11 +286,13 @@ function PostChip({
   const title = post.project?.title || post.title;
   const published = post.status === "published";
   return (
-    <button
+    <motion.button
+      whileHover={{ y: -1 }}
+      whileTap={{ scale: 0.97 }}
       type="button"
       onClick={onOpen}
       className={cn(
-        "bg-card shadow-card hover:shadow-raised focus-visible:ring-ring flex w-full min-w-0 items-center gap-2 rounded-lg text-left transition-shadow focus-visible:ring-2 focus-visible:outline-none",
+        "bg-card shadow-card hover:shadow-raised focus-visible:ring-ring flex w-full min-w-0 items-center gap-2 rounded-lg text-left transition-shadow duration-200 hover:shadow-[var(--elevation-raised),0_0_0_1px_var(--glow-ring)] focus-visible:ring-2 focus-visible:outline-none",
         compact ? "min-h-10 px-1.5 py-1 text-xs" : "min-h-14 px-3 py-2 text-sm",
         published && "opacity-70",
       )}
@@ -318,6 +320,6 @@ function PostChip({
           </span>
         ) : null}
       </span>
-    </button>
+    </motion.button>
   );
 }

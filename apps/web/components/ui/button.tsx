@@ -8,14 +8,13 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "ai";
 type ButtonSize = "sm" | "md" | "icon";
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: "shine cta hover:-translate-y-0.5 hover:shadow-glow",
-  secondary:
-    "bg-muted text-foreground shadow-card hover:-translate-y-0.5 hover:text-primary hover:shadow-raised",
+  primary: "shine cta hover:shadow-glow",
+  secondary: "bg-muted text-foreground shadow-card hover:text-primary hover:shadow-raised",
   ghost: "text-muted-foreground hover:bg-muted hover:text-foreground",
   // Необратимое действие: мягкая красная подложка (читается в обеих темах).
-  danger: "bg-danger/10 text-danger hover:bg-danger/15 hover:-translate-y-px",
+  danger: "bg-danger/10 text-danger hover:bg-danger/15",
   // Действия ИИ-тренера: «Спросить тренера», «Исправить с тренером».
-  ai: "ai-action text-foreground hover:-translate-y-0.5",
+  ai: "ai-action text-foreground",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -39,10 +38,13 @@ export function Button({
   return (
     <motion.button
       type={type}
+      // Единая тактильная физика (полировка 01.12.2026): подъём на 1 px при наведении и
+      // сжатие при нажатии; CSS-сдвиги в вариантах убраны — framer-motion и CSS не спорят.
+      whileHover={{ y: -1 }}
       whileTap={{ scale: 0.97 }}
       transition={{ type: "spring", stiffness: 600, damping: 30 }}
       className={cn(
-        "rounded-control inline-flex cursor-pointer items-center justify-center gap-2 font-medium transition-[transform,box-shadow,background-color,color] duration-200 ease-out active:translate-y-0",
+        "rounded-control inline-flex cursor-pointer items-center justify-center gap-2 font-medium transition-[box-shadow,background-color,color,opacity] duration-200 ease-out",
         "focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
         "disabled:pointer-events-none disabled:opacity-50",
         VARIANT_CLASSES[variant],
