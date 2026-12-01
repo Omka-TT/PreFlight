@@ -56,6 +56,14 @@ describe("лендинг", () => {
     expect(html).toContain("Тренер — 50 сообщений в день");
     expect(html).toContain("/login?mode=signup");
     expect(html).toContain("/legal/privacy");
+    // Витрина возможностей (полировка 01.12.2026): продюсер, профиль канала, контент-план, языки.
+    for (const title of ["AI-продюсер", "Профиль канала", "Контент-план", "Три языка"]) {
+      expect(html).toContain(title);
+    }
+    expect(html).toContain("Новое");
+    // Переключатель языка — своё меню, а не системный список.
+    expect(html).toContain('aria-haspopup="listbox"');
+    expect(html).not.toContain("<select");
     // Без обещаний прогноза.
     expect(html.toLowerCase()).not.toContain("вирал");
     expect(html).not.toContain("учится");
