@@ -273,6 +273,17 @@
     var(--elevation-card);
 }
 
+/* Выпадающее меню (язык и др.): плотное матовое стекло, тонкая светлая рамка 10 % от цвета
+   текста и глубокая мягкая тень — в духе Linear/Vercel (полировка 01.12.2026). */
+@utility popover {
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent),
+    var(--elevation-overlay);
+}
+
 /* Главное действие: градиент синий → индиго, свечение при наведении. */
 @utility cta {
   background-image: linear-gradient(135deg, var(--cta-from), var(--cta-to));

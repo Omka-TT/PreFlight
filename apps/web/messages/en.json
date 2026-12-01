@@ -685,19 +685,42 @@
     },
     "features": {
       "eyebrow": "Features",
-      "title": "Everything to make your video stronger before you post",
+      "title": "A creator studio: from review to content plan",
+      "new": "New",
       "items": [
         {
           "title": "Hook and pacing check",
-          "text": "Finds a weak opening and slow stretches before viewers scroll away — with the exact second and a concrete fix."
+          "text": "Finds a weak opening and slow parts before viewers swipe away — with the exact second and a concrete fix."
         },
         {
-          "title": "Your personal AI producer",
-          "text": "The coach knows your report and what's said in the video: it explains the notes, suggests new openings and what to cut."
+          "title": "AI producer",
+          "text": "Breaks down your video by timecode, gives 3 ready hook options and editing ideas: where to switch shots and what text to put on screen.",
+          "demo": [
+            "“Here's what this Mazda does on track”",
+            "“I didn't believe it until I saw this”",
+            "“3 seconds and you'll get it”"
+          ]
+        },
+        {
+          "title": "Channel profile",
+          "text": "Set your niche, audience and tone — AI tailors every review and coach tip to them. Scores are calculated the same way for everyone."
+        },
+        {
+          "title": "Content plan",
+          "text": "Plan posts for TikTok, Reels and Shorts: each video's score is visible in the calendar, and after release you log real views."
         },
         {
           "title": "Personal accuracy",
-          "text": "Log the views of your posted videos and see how often the score matched the result. Only your own stats."
+          "text": "See in how many of your videos the score matched the result. Only your stats, no blanket promises."
+        },
+        {
+          "title": "Notes for your editor",
+          "text": "A read-only report link and a timecode marker file — your editor sees right away what to fix and where."
+        },
+        {
+          "title": "Three languages",
+          "text": "Interface, reports and coach tips in Kyrgyz, Russian and English.",
+          "demo": ["Кыргызча", "Русский", "English"]
         }
       ]
     },

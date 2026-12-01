@@ -1,9 +1,14 @@
 "use client";
 
 import {
+  CalendarDays,
   Check,
   FileVideo,
+  Languages,
+  LineChart,
   MessageSquareText,
+  Palette,
+  Share2,
   ScanSearch,
   Sparkles,
   Target,
@@ -160,49 +165,118 @@ function HowItWorks({ plans }: { plans: PublicPlans | null }) {
   );
 }
 
-const FEATURE_ICONS = [Target, MessageSquareText, Sparkles] as const;
+const FEATURE_ICONS = [
+  Target,
+  MessageSquareText,
+  Palette,
+  CalendarDays,
+  LineChart,
+  Share2,
+  Languages,
+] as const;
+// Новые возможности (декабрь 2026) — с пометкой «Новое».
+const NEW_FEATURES = new Set([1, 2, 3, 6]);
 
+type Feature = { title: string; text: string; demo?: string[] };
+
+/**
+ * Витрина возможностей: 7 карточек. На компьютере 3 колонки — первая (хук и темп) и
+ * последняя (три языка) шире; на телефоне одна колонка.
+ */
 function Features() {
-  const [first, ...rest] = text.features.items;
+  const items = text.features.items as Feature[];
   return (
     <Section id="features" eyebrow={text.features.eyebrow} title={text.features.title}>
-      <StaggerList className="grid gap-4 md:grid-cols-2 md:grid-rows-2">
-        {first ? (
-          <StaggerItem className="surface surface-glow group relative overflow-hidden p-6 md:row-span-2 md:p-8">
-            <FeatureHead index={0} title={first.title} text={first.text} />
-            {/* Микро-анимация: шкала хука заполняется при наведении. */}
-            <div aria-hidden="true" className="mt-8 space-y-3">
-              {[62, 84, 48].map((value, index) => (
-                <div key={index} className="bg-muted h-2 overflow-hidden rounded-full">
-                  <div
-                    className="from-cta-from to-cta-to h-full origin-left scale-x-75 rounded-full bg-gradient-to-r transition-transform duration-500 ease-out group-hover:scale-x-100"
-                    style={{ width: `${value}%` }}
-                  />
-                </div>
-              ))}
-            </div>
-          </StaggerItem>
-        ) : null}
-        {rest.map((item, index) => (
-          <StaggerItem
-            key={item.title}
-            className="surface surface-glow group relative overflow-hidden p-6"
-          >
-            <FeatureHead index={index + 1} title={item.title} text={item.text} />
-          </StaggerItem>
-        ))}
+      <StaggerList className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {items.map((item, index) => {
+          const wide = index === 0;
+          return (
+            <StaggerItem
+              key={item.title}
+              className={cn(
+                "surface surface-glow group relative overflow-hidden p-6 transition-transform duration-200 ease-out hover:-translate-y-0.5",
+                wide && "sm:col-span-2",
+                index === items.length - 1 && "lg:col-span-2",
+                index === 0 && "md:p-8",
+              )}
+            >
+              <FeatureHead
+                index={index}
+                title={item.title}
+                text={item.text}
+                fresh={NEW_FEATURES.has(index)}
+              />
+              {index === 0 ? <HookBars /> : null}
+              {item.demo ? <FeatureDemo index={index} values={item.demo} /> : null}
+            </StaggerItem>
+          );
+        })}
       </StaggerList>
     </Section>
   );
 }
 
-function FeatureHead({ index, title, text: body }: { index: number; title: string; text: string }) {
+/** Микро-анимация первой карточки: шкалы хука заполняются при наведении. */
+function HookBars() {
+  return (
+    <div aria-hidden="true" className="mt-8 space-y-3">
+      {[62, 84, 48].map((value, index) => (
+        <div key={index} className="bg-muted h-2 overflow-hidden rounded-full">
+          <div
+            className="from-cta-from to-cta-to h-full origin-left scale-x-75 rounded-full bg-gradient-to-r transition-transform duration-500 ease-out group-hover:scale-x-100"
+            style={{ width: `${value}%` }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Примеры внутри карточки: варианты хука у продюсера, языки — у «Трёх языков». */
+function FeatureDemo({ index, values }: { index: number; values: string[] }) {
+  const languages = index === FEATURE_ICONS.length - 1;
+  return (
+    <ul aria-hidden="true" className={cn("mt-5 flex gap-2", languages ? "flex-wrap" : "flex-col")}>
+      {values.map((value, position) => (
+        <li
+          key={value}
+          style={{ transitionDelay: `${position * 60}ms` }}
+          className={cn(
+            "bg-muted text-foreground rounded-lg px-3 py-2 text-xs transition-transform duration-300 ease-out group-hover:translate-x-1",
+            languages && "rounded-full px-4 font-medium",
+          )}
+        >
+          {languages ? value : `${position + 1}) ${value}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FeatureHead({
+  index,
+  title,
+  text: body,
+  fresh,
+}: {
+  index: number;
+  title: string;
+  text: string;
+  fresh: boolean;
+}) {
   const Icon = FEATURE_ICONS[index] ?? Sparkles;
   return (
     <>
-      <span className="ai-action text-primary flex h-11 w-11 items-center justify-center rounded-xl transition-transform duration-200 ease-out group-hover:scale-110">
-        <Icon className="h-5 w-5" aria-hidden="true" />
-      </span>
+      <div className="flex items-center justify-between gap-3">
+        <span className="ai-action text-primary flex h-11 w-11 items-center justify-center rounded-xl transition-transform duration-200 ease-out group-hover:scale-110">
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </span>
+        {fresh ? (
+          <span className="cta rounded-full px-2.5 py-0.5 text-xs font-semibold">
+            {text.features.new}
+          </span>
+        ) : null}
+      </div>
       <h3 className="mt-5 text-xl font-semibold">{title}</h3>
       <p className="text-muted-foreground mt-2 max-w-md text-sm sm:text-base">{body}</p>
     </>

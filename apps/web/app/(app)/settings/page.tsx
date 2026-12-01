@@ -16,7 +16,7 @@ export default async function SettingsPage() {
       <section className="surface animate-rise-in p-5 md:p-6">
         <h2 className="text-lg font-semibold">{messages.locale.settingsTitle}</h2>
         <p className="text-muted-foreground mt-1 text-sm">{messages.locale.settingsHint}</p>
-        <LocaleSwitcher persist className="surface mt-4 px-3" />
+        <LocaleSwitcher persist align="start" className="surface mt-4 px-1" />
       </section>
       <section className="surface animate-rise-in p-5 md:p-6">
         <h2 className="text-lg font-semibold">{text.documents}</h2>
