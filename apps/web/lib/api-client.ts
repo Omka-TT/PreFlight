@@ -6,11 +6,13 @@ import type {
   Billing,
   CreatedShare,
   DeleteDataResponse,
-  Feature,
   DisplayName,
   BrandProfile,
+  CalendarPost,
+  CalendarPostInput,
+  CalendarPostPatch,
+  CalendarResponse,
   BrandProfileInput,
-  Interest,
   Upsell,
   UpsellAction,
   PublicReport,
@@ -53,7 +55,7 @@ export function getApiBaseUrl(): string {
 interface ApiRequestOptions {
   /** null — публичный запрос без входа (страница отчёта по ссылке). */
   token: string | null;
-  method?: "GET" | "POST" | "PUT" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   query?: Record<string, string | number | undefined>;
   timeoutMs?: number;
@@ -350,15 +352,6 @@ export function publicMarkersUrl(token: string): string {
   return buildUrl(`/public/reports/${encodeURIComponent(token)}/markers.csv`, undefined);
 }
 
-export function getInterest(token: string): Promise<ApiResult<Interest>> {
-  return apiRequest<Interest>("/me/interest", { token });
-}
-
-/** «Хочу, сообщите»: повторное нажатие ничего не добавляет. */
-export function addInterest(token: string, feature: Feature): Promise<ApiResult<Interest>> {
-  return apiRequest<Interest>("/me/interest", { token, method: "POST", body: { feature } });
-}
-
 /** Галочка согласия при регистрации по почте. */
 export function acceptConsent(token: string): Promise<ApiResult<void>> {
   return apiRequest<void>("/me/consent", { token, method: "POST", body: { accept_terms: true } });
@@ -464,4 +457,31 @@ export function updateBrand(
   body: BrandProfileInput,
 ): Promise<ApiResult<BrandProfile>> {
   return apiRequest<BrandProfile>("/me/brand", { token, method: "PUT", body });
+}
+
+/** Контент-план за период (даты ГГГГ-ММ-ДД, до 62 дней). */
+export function getCalendar(
+  token: string,
+  range: { from: string; to: string },
+): Promise<ApiResult<CalendarResponse>> {
+  return apiRequest<CalendarResponse>("/calendar", { token, query: range });
+}
+
+export function createCalendarPost(
+  token: string,
+  body: CalendarPostInput,
+): Promise<ApiResult<CalendarPost>> {
+  return apiRequest<CalendarPost>("/calendar", { token, method: "POST", body });
+}
+
+export function updateCalendarPost(
+  token: string,
+  id: string,
+  body: CalendarPostPatch,
+): Promise<ApiResult<CalendarPost>> {
+  return apiRequest<CalendarPost>(`/calendar/${id}`, { token, method: "PATCH", body });
+}
+
+export function deleteCalendarPost(token: string, id: string): Promise<ApiResult<void>> {
+  return apiRequest<void>(`/calendar/${id}`, { token, method: "DELETE" });
 }

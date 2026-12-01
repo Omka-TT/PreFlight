@@ -22,7 +22,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { key: "home", href: "/home", icon: House },
   { key: "projects", href: "/projects", icon: FolderOpen },
-  { key: "calendar", href: "/calendar", icon: CalendarDays, soon: true },
+  { key: "calendar", href: "/calendar", icon: CalendarDays },
   { key: "brand", href: "/brand", icon: Palette },
   { key: "coach", href: "/coach", icon: MessageCircle },
   { key: "billing", href: "/billing", icon: CreditCard },

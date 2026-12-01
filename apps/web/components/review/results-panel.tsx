@@ -88,7 +88,7 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
   );
 
   return (
-    <details className="surface group">
+    <details id="results" className="surface group">
       <summary className="rounded-card focus-visible:ring-ring flex cursor-pointer list-none items-center justify-between gap-3 p-5 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset md:px-6">
         <span>
           <span className="block font-semibold">{text.title}</span>

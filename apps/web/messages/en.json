@@ -127,14 +127,10 @@
       "emptyDescription": "Once you check or clip your first video, it will show up here."
     },
     "calendar": {
-      "title": "Calendar",
-      "emptyTitle": "No scheduled posts",
-      "emptyDescription": "The post scheduler is coming later."
+      "title": "Calendar"
     },
     "brand": {
-      "title": "Brand",
-      "emptyTitle": "No brand templates yet",
-      "emptyDescription": "You'll be able to set colors, font and logo for clips later."
+      "title": "Brand"
     },
     "coach": {
       "title": "Coach",
@@ -289,28 +285,6 @@
     "nameHint": "You can skip this — we'll show your email instead. You can change it in Settings.",
     "namePlaceholder": "For example, Alex",
     "nameLabel": "Name"
-  },
-  "comingSoon": {
-    "whatWillBe": "What's coming",
-    "button": "Notify me",
-    "done": "Got it, thanks",
-    "error": "Couldn't save. Please try again",
-    "calendar": {
-      "description": "Plan posts for videos you've checked in PreFlight. This section isn't live yet.",
-      "points": [
-        "A posting calendar with your ready videos",
-        "Pick the platform and the posting time",
-        "A reminder before you post"
-      ]
-    },
-    "brand": {
-      "description": "One consistent style for clips and captions. This section isn't live yet.",
-      "points": [
-        "Colors, font and logo",
-        "A default caption style",
-        "Apply your style when clipping long videos"
-      ]
-    }
   },
   "projects": {
     "searchResults": "Search results: “{query}”",
@@ -840,5 +814,65 @@
       "reach": "Reach",
       "other": "Other"
     }
+  },
+  "calendarPage": {
+    "subtitle": "Plan when and where your videos go out. The check score is right there — put your strongest videos on the next few days.",
+    "add": "Schedule",
+    "today": "Today",
+    "prevMonth": "Previous month",
+    "nextMonth": "Next month",
+    "weekSummary": "This week: {count} · best {best}/100",
+    "weekSummaryNoScore": "This week: {count}",
+    "weekEmpty": "Nothing scheduled this week",
+    "emptyMonth": "Nothing scheduled this month yet",
+    "loadError": "Couldn't load the calendar",
+    "dialogNew": "New post",
+    "dialogEdit": "Post",
+    "date": "Date",
+    "time": "Time (optional)",
+    "kindProject": "My project",
+    "kindIdea": "Idea",
+    "project": "Project",
+    "projectPlaceholder": "Choose a project",
+    "noProjects": "No projects yet — schedule an idea",
+    "idea": "Video idea",
+    "ideaPlaceholder": "For example: 3 mistakes in the first frame",
+    "note": "Note",
+    "notePlaceholder": "What not to forget",
+    "platform": "Platform",
+    "status": "Status",
+    "save": "Save",
+    "delete": "Delete",
+    "deleteConfirmTitle": "Remove from the calendar?",
+    "deleteConfirm": "The post will be removed from the plan. The project stays.",
+    "subjectRequired": "Choose a project or write an idea",
+    "logResult": "Log results",
+    "openProject": "Open project",
+    "notChecked": "Not checked",
+    "dayLabel": "{date}: {count} posts",
+    "statuses": {
+      "planned": "Scheduled",
+      "published": "Published"
+    },
+    "platforms": {
+      "tiktok": "TikTok",
+      "instagram_reels": "Instagram Reels",
+      "youtube_shorts": "YouTube Shorts"
+    },
+    "months": [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December"
+    ],
+    "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   }
 }

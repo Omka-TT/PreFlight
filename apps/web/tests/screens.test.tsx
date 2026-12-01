@@ -5,6 +5,7 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import * as calendarLib from "@/lib/calendar";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
@@ -361,22 +362,67 @@ describe("экраны этапа 7 загружаются и рендерятс
     expect(plain).toContain("Открыть проект");
   });
 
-  it("раздел «Скоро»: что будет и «Хочу, сообщите», без имитации работы", async () => {
-    const { ComingSoon, INTEREST_QUERY_KEY } = await import("@/components/coming-soon");
-    const page = (features: ("calendar" | "brand")[]) =>
-      render(
-        <ComingSoon
-          feature="calendar"
-          title="Календарь"
-          description="Раздел ещё не работает."
-          points={["Календарь публикаций"]}
-        />,
-        (client) => client.setQueryData([INTEREST_QUERY_KEY], { features }),
-      );
-    expect(page([])).toContain("Хочу, сообщите");
-    expect(page([])).toContain("Скоро");
-    expect(page(["calendar"])).toContain("Записали");
-    expect(page(["calendar"])).not.toContain("Хочу, сообщите");
+  it("«Бренд» — форма профиля канала с сохранёнными значениями", async () => {
+    const { UserProvider } = await import("@/components/shell/user-context");
+    const { BrandForm, BRAND_QUERY_KEY } = await import("@/components/brand/brand-form");
+    const html = render(
+      <UserProvider userId={PROJECT_ID}>
+        <BrandForm />
+      </UserProvider>,
+      (client) =>
+        client.setQueryData([BRAND_QUERY_KEY, PROJECT_ID], {
+          niche: "education",
+          niche_details: "физика",
+          audience: "Школьники 14-17",
+          tone: "calm_expert",
+          tone_details: "",
+          goal: "followers",
+          platforms: ["tiktok"],
+          filled: true,
+        }),
+    );
+    expect(html).toContain("Целевая аудитория");
+    expect(html).toContain("Школьники 14-17");
+    expect(html).toContain('aria-checked="true"');
+    expect(html).not.toContain("Скоро");
+  });
+
+  it("«Календарь» — кнопка «Запланировать» и балл ролика в неделе", async () => {
+    const { UserProvider } = await import("@/components/shell/user-context");
+    const { CalendarView } = await import("@/components/calendar/calendar-view");
+    const html = render(
+      <UserProvider userId={PROJECT_ID}>
+        <CalendarView />
+      </UserProvider>,
+      (client) => {
+        const { isoDate, startOfWeek } = calendarLib;
+        const today = isoDate(new Date());
+        client.setQueryData(
+          ["calendar", PROJECT_ID, "week", today],
+          [
+            {
+              id: VIDEO_1,
+              project_id: PROJECT_ID,
+              title: "",
+              note: "",
+              platform: "tiktok",
+              planned_date: isoDate(startOfWeek(new Date())),
+              planned_time: null,
+              status: "planned",
+              project: {
+                id: PROJECT_ID,
+                title: "Mazda",
+                score: 82,
+                verdict: "high",
+                cover_url: null,
+              },
+            },
+          ],
+        );
+      },
+    );
+    expect(html).toContain("Запланировать");
+    expect(html).toContain("На этой неделе: 1 · лучший 82/100");
   });
 
   it("публичная страница отчёта", async () => {

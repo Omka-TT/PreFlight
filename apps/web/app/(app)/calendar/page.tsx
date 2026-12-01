@@ -1,15 +1,18 @@
+import { CalendarView } from "@/components/calendar/calendar-view";
 import { getServerMessages } from "@/lib/locale-server";
-import { ComingSoon } from "@/components/coming-soon";
 
+/** «Календарь»: контент-план публикаций с баллом проверенных роликов. */
 export default async function CalendarPage() {
   const messages = await getServerMessages();
-  const copy = messages.comingSoon.calendar;
   return (
-    <ComingSoon
-      feature="calendar"
-      title={messages.sections.calendar.title}
-      description={copy.description}
-      points={copy.points}
-    />
+    <div className="mx-auto w-full max-w-6xl space-y-5">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {messages.sections.calendar.title}
+        </h1>
+        <p className="text-muted-foreground mt-2 text-sm">{messages.calendarPage.subtitle}</p>
+      </div>
+      <CalendarView />
+    </div>
   );
 }
