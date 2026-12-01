@@ -14,7 +14,8 @@
     "cancel": "Cancel",
     "delete": "Delete",
     "networkError": "Couldn't reach the server. Check your connection",
-    "validationError": "Check what you entered and try again"
+    "validationError": "Check what you entered and try again",
+    "copyFailed": "Couldn't copy — select it and copy manually"
   },
   "nav": {
     "home": "Home",
@@ -150,7 +151,7 @@
     }
   },
   "home": {
-    "title": "What are we doing with your video?",
+    "title": "Check your video before posting",
     "modeReviewHint": "Upload a finished vertical video and get a diagnosis before you post.",
     "dropTitle": "Drop your video here",
     "dropButton": "Choose file",
@@ -792,7 +793,8 @@
   "locale": {
     "label": "Interface language",
     "settingsTitle": "Language",
-    "settingsHint": "Your interface, video breakdowns and coach answers will be in this language. Reports you already have stay in the language they were made in."
+    "settingsHint": "Your interface, video breakdowns and coach answers will be in this language. Reports you already have stay in the language they were made in.",
+    "legalOnlyRussian": "This document is available in Russian only for now. Below is the Russian text."
   },
   "brandPage": {
     "subtitle": "Tell us about your channel — reviews and the coach will take your niche, audience and style into account. Scores are calculated the same way for everyone; only the wording of the tips changes.",
@@ -899,5 +901,10 @@
       "December"
     ],
     "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+  },
+  "notFound": {
+    "title": "This page doesn't exist",
+    "description": "The link may be outdated, or there's a typo in the address.",
+    "back": "Go to home"
   }
 }

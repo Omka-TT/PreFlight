@@ -487,17 +487,22 @@ function ChatFooter({
               size="sm"
               variant="secondary"
               className="text-danger"
-              disabled={clear.isPending}
+              loading={clear.isPending}
               onClick={() => clear.mutate()}
             >
               {text.newDialogDo}
             </Button>
+            {clear.isError ? (
+              <span role="alert" className="text-danger w-full">
+                {clear.error.message}
+              </span>
+            ) : null}
           </div>
         ) : (
           <button
             type="button"
             disabled={disabled}
-            className="text-primary cursor-pointer underline-offset-2 hover:underline disabled:opacity-50"
+            className="text-primary inline-flex min-h-10 cursor-pointer items-center underline-offset-2 hover:underline disabled:opacity-50 md:min-h-0"
             onClick={() => setConfirming(true)}
           >
             {text.newDialog}

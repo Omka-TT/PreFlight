@@ -158,7 +158,7 @@ describe("тариф и оплата", () => {
     const html = await page({ offer, access, payment });
     expect(html).toContain('src="/images/qr-payment.png"');
     expect(html).toContain("PAY-7K2Q9M");
-    expect(html).toContain("Укажите этот код в комментарии к переводу или просто прикрепите чек.");
+    expect(html).toContain("Укажи этот код в комментарии к переводу или просто прикрепи чек.");
     expect(html).toContain("Я оплатил");
   });
 

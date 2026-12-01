@@ -2,12 +2,16 @@
 
 import dataclasses
 import datetime as dt
+import uuid
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.core.plans import get_plans
 from app.services import entitlements
 from app.services.entitlements import Entitlement, PaywallError, choose_tier, normalize_email
+from tests.conftest import AuthHeaders
 
 
 def _ent(**overrides: object) -> Entitlement:
@@ -91,3 +95,31 @@ def test_free_check_needs_small_file_and_paid_period_covers_large_one() -> None:
         entitlements.choose_tier(free, 30, plans, free_bytes + 1)
     paid = dataclasses.replace(free, paid_active=True, paid_left=5, paid_limit=30)
     assert entitlements.choose_tier(paid, 30, plans, free_bytes + 1) == "paid"
+
+
+def test_me_plan_from_paid_period_in_one_entitlement_query(
+    client: TestClient, auth_headers: AuthHeaders, db: Session
+) -> None:
+    # Аудит 01.12.2026: тариф берётся из того же запроса, что и счёт проверок.
+    from sqlalchemy import event
+
+    from tests.conftest import grant_pro
+
+    user = uuid.UUID("cccccccc-0000-4000-8000-0000000000c3")
+    assert client.get("/api/v1/me", headers=auth_headers(user)).json()["plan"] == "free"
+    grant_pro(db, user)
+    statements: list[str] = []
+    bind = db.get_bind()
+
+    def count(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        if "access_periods" in statement:
+            statements.append(statement)
+
+    event.listen(bind, "before_cursor_execute", count)
+    try:
+        body = client.get("/api/v1/me", headers=auth_headers(user)).json()
+    finally:
+        event.remove(bind, "before_cursor_execute", count)
+    assert body["plan"] == "pro"
+    assert body["checks"]["paid_active"] is True
+    assert len(statements) == 1

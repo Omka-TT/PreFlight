@@ -29,6 +29,7 @@ import type { Billing, Payment } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 import { uploadFileToSignedUrl } from "@/lib/upload";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
 const messages = getMessages();
@@ -188,6 +189,7 @@ function PaymentPanel({
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Ждём решения админа: опрос статуса раз в 4 с.
@@ -265,13 +267,10 @@ function PaymentPanel({
 
   async function copyCode() {
     if (!payment) return;
-    try {
-      await navigator.clipboard.writeText(payment.payment_code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setCopied(false);
-    }
+    const ok = await copyText(payment.payment_code);
+    setCopyFailed(!ok);
+    setCopied(ok);
+    if (ok) window.setTimeout(() => setCopied(false), 1500);
   }
 
   if (opened.isError) {
@@ -380,7 +379,7 @@ function PaymentPanel({
           <div>
             <p className="text-muted-foreground text-sm">{text.code}</p>
             <div className="mt-1 flex items-center gap-2">
-              <code className="bg-muted rounded-control px-3 py-2 font-mono text-lg font-semibold tracking-wider">
+              <code className="bg-muted rounded-control px-3 py-2 font-mono text-lg font-semibold tracking-wider select-all">
                 {payment.payment_code}
               </code>
               <Button variant="secondary" size="sm" onClick={() => void copyCode()}>
@@ -392,6 +391,11 @@ function PaymentPanel({
                 {copied ? text.copied : text.copy}
               </Button>
             </div>
+            {copyFailed ? (
+              <p role="alert" className="text-warning mt-2 text-xs">
+                {messages.common.copyFailed}
+              </p>
+            ) : null}
             <p className="text-muted-foreground mt-2 text-xs">{text.codeHint}</p>
           </div>
           <div>

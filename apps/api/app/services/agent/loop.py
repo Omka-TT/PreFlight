@@ -116,6 +116,8 @@ class _Totals:
     steps: int = 0
     model: str | None = None
     tools: list[dict[str, Any]] = field(default_factory=list)
+    # Хоть один шаг упёрся в предел выходных токенов: текст может оборваться на полуслове.
+    cut_short: bool = False
 
     def add(self, end: TurnEnd, config: AgentConfig) -> None:
         u = self.usage
@@ -128,6 +130,7 @@ class _Totals:
         self.cost += turn_cost(end.usage, end.model, config)
         self.steps += 1
         self.model = end.model
+        self.cut_short = self.cut_short or end.stop_reason == "max_tokens"
 
     @property
     def input_total(self) -> int:
@@ -355,6 +358,13 @@ def run_answer(
             remains = _problems(final_text, config, ctx.refs, known_numbers, hook)
             if remains:
                 quality["problems_left"] = remains
+        if totals.cut_short and final_text != SAFE_FALLBACK and coded is None:
+            # Модель упёрлась в предел токенов (аудит 01.12.2026: ответ кончался на
+            # «Чтобы ролик удержи»): хвост без конца предложения не показываем.
+            trimmed = answer_format.trim_unfinished(final_text)
+            if trimmed != final_text:
+                quality["cut_short"] = True
+                final_text = trimmed
         if final_text != SAFE_FALLBACK and coded is None:
             polished = answer_format.polish(
                 check_links(final_text, ctx.refs).text,

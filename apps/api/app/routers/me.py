@@ -66,10 +66,11 @@ def read_me(user: CurrentUser, db: DbSession) -> MeResponse:
     """Профиль текущего пользователя, тариф и расход минут за месяц."""
     profile = get_or_create_profile(db, user.id, user.email)
     now = jobs_service.utc_now()
-    plan = _plan_name(entitlements.effective_plan(db, user.id, profile.plan, now))
     period = current_period()
     plans = get_plans()
     ent = entitlements.entitlement(db, user.id, profile.email or user.email, plans, now)
+    # Тариф — оплаченный, пока действует период, иначе из профиля (как effective_plan).
+    plan = _plan_name(ent.paid_plan or profile.plan)
     return MeResponse(
         id=profile.id,
         email=profile.email,

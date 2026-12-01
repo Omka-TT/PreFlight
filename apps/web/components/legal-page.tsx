@@ -13,7 +13,14 @@ type Document = (typeof text)["terms"];
  * Условия и политика (черновики). Продавец и почта — из переменных окружения: владелец
  * решит позже, без правки кода.
  */
-export function LegalPage({ document }: { document: Document }) {
+export function LegalPage({
+  document,
+  onlyRussianNote,
+}: {
+  document: Document;
+  /** Пометка на языке пользователя (ky, en): документ пока только на русском. */
+  onlyRussianNote?: string;
+}) {
   const values = {
     seller: process.env.NEXT_PUBLIC_SELLER_NAME || text.sellerUnknown,
     email: process.env.NEXT_PUBLIC_SUPPORT_EMAIL || text.emailUnknown,
@@ -27,6 +34,11 @@ export function LegalPage({ document }: { document: Document }) {
         ← {text.back}
       </Link>
       <article className="surface animate-rise-in mt-4 p-6 md:p-10">
+        {onlyRussianNote ? (
+          <p className="bg-primary-soft text-primary rounded-control mb-3 px-3 py-2 text-sm">
+            {onlyRussianNote}
+          </p>
+        ) : null}
         <p className="bg-warning/10 text-warning rounded-control px-3 py-2 text-sm font-medium">
           {text.draft}
         </p>

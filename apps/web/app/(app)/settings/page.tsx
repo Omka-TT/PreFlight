@@ -22,12 +22,18 @@ export default async function SettingsPage() {
         <h2 className="text-lg font-semibold">{text.documents}</h2>
         <ul className="mt-2 space-y-1 text-sm">
           <li>
-            <Link href="/legal/terms" className="text-primary underline-offset-2 hover:underline">
+            <Link
+              href="/legal/terms"
+              className="text-primary inline-flex min-h-10 items-center underline-offset-2 hover:underline md:min-h-0"
+            >
               {text.terms}
             </Link>
           </li>
           <li>
-            <Link href="/legal/privacy" className="text-primary underline-offset-2 hover:underline">
+            <Link
+              href="/legal/privacy"
+              className="text-primary inline-flex min-h-10 items-center underline-offset-2 hover:underline md:min-h-0"
+            >
               {text.privacy}
             </Link>
           </li>

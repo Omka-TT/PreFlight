@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Trash2 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ErrorRetry } from "@/components/ui/error-retry";
 import { PageSpinner } from "@/components/ui/spinner";
@@ -11,6 +11,7 @@ import { deleteResult, listResults, saveResult } from "@/lib/api-client";
 import type { Platform, ResultItem, ResultList } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { formatViews } from "@/lib/review-query";
+import { scrollBehavior } from "@/lib/motion";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 
 const messages = getMessages();
@@ -34,6 +35,22 @@ function parseViews(value: string): number | null {
 
 /** Просмотры после публикации выбранной версии: одна запись на платформу. */
 export function ResultsPanel({ projectId, videoId }: { projectId: string; videoId: string }) {
+  // Пришли по ссылке «Записать результат» (календарь): блок раскрыт и прокручен к себе.
+  // Открытость — состояние React: при перерисовке атрибут open не сбрасывается.
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (window.location.hash !== "#results") return;
+    // Раскрыть и прокрутить — после первой отрисовки страницы.
+    const timer = window.setTimeout(() => {
+      setOpen(true);
+      window.setTimeout(
+        () => detailsRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "start" }),
+        0,
+      );
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, []);
   const queryClient = useQueryClient();
   const key = [RESULTS_QUERY_KEY, projectId] as const;
   const results = useQuery({
@@ -90,7 +107,13 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
   );
 
   return (
-    <details id="results" className="surface group">
+    <details
+      ref={detailsRef}
+      id="results"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="surface group"
+    >
       <summary className="rounded-card focus-visible:ring-ring flex cursor-pointer list-none items-center justify-between gap-3 p-5 focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset md:px-6">
         <span>
           <span className="block font-semibold">{text.title}</span>

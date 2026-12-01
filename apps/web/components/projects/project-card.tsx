@@ -102,7 +102,7 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
         <Link
           href={`/projects/${project.id}`}
           aria-label={formatMessage(text.open, { title })}
-          className="group/open bg-card text-foreground shadow-card hover:shadow-raised hover:text-primary focus-visible:ring-ring mt-3 inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-[transform,box-shadow,color] duration-200 ease-out hover:-translate-y-px focus-visible:ring-2 focus-visible:outline-none active:translate-y-0 active:scale-[0.97]"
+          className="group/open bg-card text-foreground shadow-card hover:shadow-raised hover:text-primary focus-visible:ring-ring mt-3 inline-flex h-10 items-center gap-1.5 rounded-full md:h-9 px-3.5 text-xs font-semibold transition-[transform,box-shadow,color] duration-200 ease-out hover:-translate-y-px focus-visible:ring-2 focus-visible:outline-none active:translate-y-0 active:scale-[0.97]"
         >
           {checked ? text.openReport : text.openProject}
           <ArrowRight

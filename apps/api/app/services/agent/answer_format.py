@@ -390,3 +390,19 @@ def _with_markers(node: _Node) -> str:
     if text and text[-1] not in ".!?…:":
         text += "."
     return f"{text} {' '.join(f'[совет:{marker}]' for marker in node.markers)}"
+
+
+_SENTENCE_END_AT = re.compile(r"[.!?…»)\]](?=\s|$)")
+
+
+def trim_unfinished(text: str) -> str:
+    """Оборванный хвост ответа (предел токенов) — до конца последнего законченного
+    предложения или пункта. Без единого конца предложения — как есть (лучше обрывок, чем
+    пусто: решает вызывающий)."""
+    stripped = text.rstrip()
+    if not stripped or stripped[-1] in ".!?…»)]":
+        return stripped
+    ends = list(_SENTENCE_END_AT.finditer(stripped))
+    if not ends:
+        return stripped
+    return stripped[: ends[-1].end()].rstrip()

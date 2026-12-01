@@ -12,7 +12,7 @@ export function TermsText() {
       <Link
         href="/legal/terms"
         target="_blank"
-        className="text-primary underline-offset-2 hover:underline"
+        className="text-primary touch-target relative underline-offset-2 hover:underline"
       >
         {text.termsLink}
       </Link>
@@ -20,7 +20,7 @@ export function TermsText() {
       <Link
         href="/legal/privacy"
         target="_blank"
-        className="text-primary underline-offset-2 hover:underline"
+        className="text-primary touch-target relative underline-offset-2 hover:underline"
       >
         {text.privacyLink}
       </Link>

@@ -44,6 +44,8 @@ class Turn:
     error: Exception | None = None
     # Ошибка после показанного текста.
     error_after_text: bool = False
+    # Шаг упёрся в предел выходных токенов (stop_reason=max_tokens).
+    cut: bool = False
 
 
 @dataclass
@@ -83,7 +85,7 @@ class ScriptedModel:
             ),
             usage=TurnUsage(input_tokens=1000, output_tokens=100),
             model=self.model,
-            stop_reason="tool_calls" if turn.calls else "end",
+            stop_reason="tool_calls" if turn.calls else ("max_tokens" if turn.cut else "end"),
         )
 
     def tool_results(self) -> list[dict[str, Any]]:

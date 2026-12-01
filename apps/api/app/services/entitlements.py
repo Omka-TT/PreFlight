@@ -87,6 +87,9 @@ class Entitlement:
     # Проверки в очереди или в работе: место под них уже занято.
     reserved: int
     disposable: bool
+    # Тариф действующего оплаченного периода (None — периода нет): /me берёт его отсюда,
+    # без отдельного запроса effective_plan (аудит 01.12.2026, минус обращение к базе).
+    paid_plan: str | None = None
 
     @property
     def free_left(self) -> int:
@@ -161,6 +164,7 @@ def entitlement_for(
         select(
             select(current.c.reviews_limit).scalar_subquery(),
             select(current.c.reviews_used).scalar_subquery(),
+            select(current.c.plan).scalar_subquery(),
             select(func.max(AccessPeriod.ends_at))
             .where(AccessPeriod.user_id == user_id, AccessPeriod.ends_at > now)
             .scalar_subquery(),
@@ -168,17 +172,19 @@ def entitlement_for(
             *([free_used] if free_used is not None else []),
         )
     ).one()
-    period_limit, period_used, last_end, reserved_count = row[0], row[1], row[2], row[3]
+    period_limit, period_used, period_plan = row[0], row[1], row[2]
+    last_end, reserved_count = row[3], row[4]
     active = period_limit is not None
     return Entitlement(
         free_total=plans.billing.free.reviews_lifetime if key.email_hash else 0,
-        free_used=(row[4] or 0) if free_used is not None else 0,
+        free_used=(row[5] or 0) if free_used is not None else 0,
         paid_active=active,
         paid_left=(period_limit - (period_used or 0)) if active else 0,
         paid_limit=period_limit or 0,
         paid_ends_at=last_end,
         reserved=reserved_count or 0,
         disposable=key.disposable,
+        paid_plan=period_plan if active else None,
     )
 
 

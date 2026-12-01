@@ -1535,3 +1535,21 @@ def test_coach_sees_channel_profile_instead_of_onboarding_notes(
     system = model.systems[0]
     assert '"channel": {"niche": "образование", "audience": "школьники"' in system
     assert '"niche": "игры"' not in system and '"style": "коротко"' in system
+
+
+def test_answer_cut_by_token_limit_ends_on_a_full_sentence(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    # Аудит 01.12.2026: ответ, упёршийся в предел токенов, кончался на «Чтобы ролик удержи».
+    project, _ = _project_with_report(db)
+    use_model(
+        Turn(
+            text="Зритель решает в первые секунды, остаться ли. Чтобы ролик удержи",
+            cut=True,
+        )
+    )
+    done = _done(
+        _events(_chat(client, auth_headers, project_id=str(project.id), message="Что главное?"))
+    )
+    assert done["message"]["content"] == "Зритель решает в первые секунды, остаться ли."
+    assert done["message"]["meta"]["cut_short"] is True

@@ -10,6 +10,7 @@ import { Modal } from "@/components/ui/modal";
 import { createShare, listShares, revokeShare } from "@/lib/api-client";
 import type { CreatedShare, ShareList } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { copyText } from "@/lib/clipboard";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 
 const messages = getMessages();
@@ -43,6 +44,7 @@ export function ShareDialog({
   const [days, setDays] = useState<(typeof DAYS)[number]>(7);
   const [created, setCreated] = useState<CreatedShare | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const shares = useQuery({
     queryKey: key,
     queryFn: async (): Promise<ShareList> => {
@@ -68,16 +70,17 @@ export function ShareDialog({
       const result = await revokeShare(await token(), projectId, shareId);
       if (!result.ok) throw new Error(result.message);
     },
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+    onSuccess: (_data, shareId) => {
+      // Отозвали только что созданную ссылку — не показываем её больше для копирования.
+      if (created?.id === shareId) setCreated(null);
+      void queryClient.invalidateQueries({ queryKey: key });
+    },
   });
 
   async function copy(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
+    const ok = await copyText(url);
+    setCopied(ok);
+    setCopyFailed(!ok);
   }
 
   const url = created ? publicReportUrl(created.token) : null;
@@ -124,13 +127,18 @@ export function ShareDialog({
               readOnly
               value={url}
               onFocus={(event) => event.target.select()}
-              className="rounded-control border-input bg-background h-9 flex-1 border px-2 text-xs"
+              className="rounded-control border-input bg-background h-10 min-w-0 flex-1 border px-2 text-xs md:h-9"
             />
             <Button size="sm" variant="secondary" onClick={() => void copy(url)}>
               <Copy className="h-4 w-4" aria-hidden="true" />
               {copied ? text.copied : text.copy}
             </Button>
           </div>
+          {copyFailed ? (
+            <p role="alert" className="text-warning text-xs">
+              {getMessages().common.copyFailed}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {shares.data && shares.data.items.length > 0 ? (
