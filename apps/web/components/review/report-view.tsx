@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, CircleHelp } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -194,13 +195,15 @@ function ReportContent({
         <ResultsPanel projectId={projectId} videoId={data.video_id} />
       </Reveal>
 
-      {shareOpen ? (
-        <ShareDialog
-          projectId={projectId}
-          videoId={data.video_id}
-          onClose={() => setShareOpen(false)}
-        />
-      ) : null}
+      <AnimatePresence>
+        {shareOpen ? (
+          <ShareDialog
+            projectId={projectId}
+            videoId={data.video_id}
+            onClose={() => setShareOpen(false)}
+          />
+        ) : null}
+      </AnimatePresence>
 
       <CoachPanel
         canCompare={canCompare}

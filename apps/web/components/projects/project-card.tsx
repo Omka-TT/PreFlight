@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence } from "framer-motion";
 import { dateFormat } from "@/lib/format";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Film, Link2, MoreHorizontal, Trash2 } from "lucide-react";
@@ -211,16 +212,18 @@ function CardMenu({ projectId, title }: { projectId: string; title: string }) {
           </button>
         </div>
       ) : null}
-      {confirming ? (
-        <ConfirmDialog
-          title={formatMessage(text.deleteTitle, { title })}
-          description={removal.isError ? text.deleteError : text.deleteConfirm}
-          confirmLabel={messages.common.delete}
-          confirmDisabled={removal.isPending}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => removal.mutate()}
-        />
-      ) : null}
+      <AnimatePresence>
+        {confirming ? (
+          <ConfirmDialog
+            title={formatMessage(text.deleteTitle, { title })}
+            description={removal.isError ? text.deleteError : text.deleteConfirm}
+            confirmLabel={messages.common.delete}
+            confirmDisabled={removal.isPending}
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => removal.mutate()}
+          />
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

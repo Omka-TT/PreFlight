@@ -3,12 +3,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { LoaderCircle, X } from "lucide-react";
 import Link from "next/link";
-import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
+import { AnimatePresence } from "framer-motion";
+import { useId, useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ChoiceChip } from "@/components/ui/choice-chip";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
 import {
   createCalendarPost,
@@ -111,25 +113,13 @@ export function PostDialog({ post, date, onClose, onSaved }: PostDialogProps) {
     onSaved();
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape" && !confirmDelete) {
-      event.stopPropagation();
-      onClose();
-    }
-  }
-
   return (
-    <div
-      className="animate-fade-in bg-overlay fixed inset-0 z-50 flex items-end justify-center backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        onKeyDown={onKeyDown}
-        onClick={(event) => event.stopPropagation()}
-        className="surface animate-rise-in shadow-overlay max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-b-none p-5 sm:rounded-b-[inherit] md:p-6"
+    <>
+      <Modal
+        sheet
+        onClose={onClose}
+        labelledBy={`${id}-title`}
+        className="max-h-[92dvh] max-w-lg overflow-y-auto rounded-b-none p-5 sm:rounded-b-[inherit] md:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id={`${id}-title`} className="text-lg font-semibold">
@@ -302,17 +292,19 @@ export function PostDialog({ post, date, onClose, onSaved }: PostDialogProps) {
             </Button>
           </div>
         </form>
-      </div>
-      {confirmDelete ? (
-        <ConfirmDialog
-          title={text.deleteConfirmTitle}
-          description={text.deleteConfirm}
-          confirmLabel={text.delete}
-          confirmDisabled={pending}
-          onConfirm={() => void remove()}
-          onCancel={() => setConfirmDelete(false)}
-        />
-      ) : null}
-    </div>
+      </Modal>
+      <AnimatePresence>
+        {confirmDelete ? (
+          <ConfirmDialog
+            title={text.deleteConfirmTitle}
+            description={text.deleteConfirm}
+            confirmLabel={text.delete}
+            confirmDisabled={pending}
+            onConfirm={() => void remove()}
+            onCancel={() => setConfirmDelete(false)}
+          />
+        ) : null}
+      </AnimatePresence>
+    </>
   );
 }

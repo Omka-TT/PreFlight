@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence } from "framer-motion";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -282,7 +283,7 @@ function RecheckButton({ projectId, status }: { projectId: string; status: Proje
           {start.error instanceof ApiQueryError && start.error.status === 402 ? <PayLink /> : null}
         </div>
       ) : null}
-      {start.dialog}
+      <AnimatePresence>{start.dialog}</AnimatePresence>
     </>
   );
 }
@@ -331,7 +332,7 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
         </Button>
         <p className="text-muted-foreground max-w-md text-xs">{start.note}</p>
       </div>
-      {start.dialog}
+      <AnimatePresence>{start.dialog}</AnimatePresence>
       {start.error ? (
         <div role="alert" className="mt-3">
           <p className="text-danger text-sm">{start.error.message}</p>

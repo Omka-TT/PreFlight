@@ -1,6 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence } from "framer-motion";
 import { CalendarPlus, ChevronLeft, ChevronRight, Lightbulb } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -239,14 +240,16 @@ export function CalendarView() {
         )}
       </section>
 
-      {editing ? (
-        <PostDialog
-          post={editing.post}
-          date={editing.date}
-          onClose={() => setEditing(null)}
-          onSaved={() => void refresh()}
-        />
-      ) : null}
+      <AnimatePresence>
+        {editing ? (
+          <PostDialog
+            post={editing.post}
+            date={editing.date}
+            onClose={() => setEditing(null)}
+            onSaved={() => void refresh()}
+          />
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

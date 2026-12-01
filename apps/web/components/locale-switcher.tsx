@@ -159,9 +159,7 @@ export function LocaleSwitcher({
                 >
                   <span className="flex-1">
                     {LOCALE_NAMES[locale]}{" "}
-                    <span className="text-muted-foreground text-xs">
-                      ({locale.toUpperCase()})
-                    </span>
+                    <span className="text-muted-foreground text-xs">({locale.toUpperCase()})</span>
                   </span>
                   {pending === locale ? (
                     <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
