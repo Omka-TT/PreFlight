@@ -431,7 +431,7 @@
     "stop": "Stop",
     "you": "You",
     "coach": "Coach",
-    "thinking": "The coach is thinking…",
+    "thinking": "The producer is thinking…",
     "retracting": "Rephrasing the answer…",
     "rewriting": "The connection dropped, rewriting the answer…",
     "failedQuestion": "Question: {question}",
@@ -472,7 +472,8 @@
       "logResultViews48": "{views} in 48 hours",
       "logResultViews7": "{views} in 7 days",
       "logResultConfirmed": "Saved"
-    }
+    },
+    "typing": "The producer is typing"
   },
   "versions": {
     "label": "Version",

@@ -11,6 +11,8 @@ interface ConfirmDialogProps {
   description: string;
   confirmLabel: string;
   confirmDisabled?: boolean;
+  /** Идёт действие: спиннер на кнопке подтверждения. */
+  confirmLoading?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -24,6 +26,7 @@ export function ConfirmDialog({
   description,
   confirmLabel,
   confirmDisabled = false,
+  confirmLoading = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -48,7 +51,7 @@ export function ConfirmDialog({
         <Button variant="ghost" autoFocus onClick={onCancel}>
           {getMessages().common.cancel}
         </Button>
-        <Button disabled={confirmDisabled} onClick={onConfirm}>
+        <Button disabled={confirmDisabled} loading={confirmLoading} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </div>

@@ -93,7 +93,7 @@ export function ReportActions({
           size="sm"
           title={text.markers}
           className="px-2.5"
-          disabled={markers.isPending}
+          loading={markers.isPending}
           onClick={() => markers.mutate()}
         >
           <Download className="h-4 w-4" aria-hidden="true" />

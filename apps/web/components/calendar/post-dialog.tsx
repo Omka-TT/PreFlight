@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { LoaderCircle, X } from "lucide-react";
+import { X } from "lucide-react";
 import Link from "next/link";
 import { AnimatePresence } from "framer-motion";
 import { useId, useState, type FormEvent } from "react";
@@ -288,10 +288,7 @@ export function PostDialog({ post, date, onClose, onSaved }: PostDialogProps) {
             ) : (
               <span />
             )}
-            <Button type="submit" disabled={pending}>
-              {pending ? (
-                <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : null}
+            <Button type="submit" loading={pending}>
               {text.save}
             </Button>
           </div>
@@ -303,7 +300,7 @@ export function PostDialog({ post, date, onClose, onSaved }: PostDialogProps) {
             title={text.deleteConfirmTitle}
             description={text.deleteConfirm}
             confirmLabel={text.delete}
-            confirmDisabled={pending}
+            confirmLoading={pending}
             onConfirm={() => void remove()}
             onCancel={() => setConfirmDelete(false)}
           />

@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { PlanBadge, shownName } from "@/components/shell/plan-badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { getMessages } from "@/lib/i18n";
 import { meQueryOptions } from "@/lib/me-query";
 import { browserMeDeps } from "@/lib/me-query.browser";
@@ -57,7 +58,11 @@ export function UserMenu({ userId, email }: { userId: string; email: string | nu
         disabled={pending}
         onClick={handleSignOut}
       >
-        <LogOut className="h-5 w-5" aria-hidden="true" />
+        {pending ? (
+          <Spinner className="h-5 w-5" />
+        ) : (
+          <LogOut className="h-5 w-5" aria-hidden="true" />
+        )}
       </Button>
     </div>
   );

@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
+import { ErrorRetry } from "@/components/ui/error-retry";
+import { PageSpinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { deleteResult, listResults, saveResult } from "@/lib/api-client";
 import type { Platform, ResultItem, ResultList } from "@/lib/api-types";
@@ -101,9 +103,14 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
       </summary>
       <div className="animate-rise-in px-5 pb-5 md:px-6">
         {results.isError ? (
-          <p role="alert" className="text-danger mt-2 text-sm">
-            {text.loadError}
-          </p>
+          <ErrorRetry
+            className="mt-2"
+            message={text.loadError}
+            retrying={results.isFetching}
+            onRetry={() => void results.refetch()}
+          />
+        ) : results.isPending ? (
+          <PageSpinner className="min-h-16" />
         ) : mine.length === 0 ? (
           <p className="text-muted-foreground mt-3 text-sm">{text.empty}</p>
         ) : (
@@ -123,6 +130,7 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
                   aria-label={text.delete}
                   title={text.delete}
                   disabled={remove.isPending}
+                  loading={remove.isPending && remove.variables === item.id}
                   onClick={() => remove.mutate(item.id)}
                 >
                   <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -158,7 +166,7 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
             />
           </label>
           <div className="flex items-center gap-3 sm:col-span-2 lg:col-span-4">
-            <Button type="submit" size="sm" disabled={save.isPending}>
+            <Button type="submit" size="sm" loading={save.isPending}>
               {text.save}
             </Button>
             {save.isSuccess ? <span className="text-success text-xs">{text.saved}</span> : null}

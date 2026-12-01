@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { useUserId } from "@/components/shell/user-context";
@@ -64,8 +63,7 @@ export function DisplayNameForm() {
           onChange={(event) => setDraft(event.target.value)}
           className="sm:max-w-xs"
         />
-        <Button type="submit" disabled={pending || me.isPending}>
-          {pending ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+        <Button type="submit" disabled={me.isPending} loading={pending}>
           {text.save}
         </Button>
       </form>

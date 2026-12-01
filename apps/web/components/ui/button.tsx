@@ -1,7 +1,9 @@
 "use client";
 
 import { motion, type HTMLMotionProps } from "framer-motion";
+import type { ReactNode } from "react";
 
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "ai";
@@ -23,16 +25,22 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
   icon: "h-10 w-10",
 };
 
-export interface ButtonProps extends HTMLMotionProps<"button"> {
+export interface ButtonProps extends Omit<HTMLMotionProps<"button">, "children"> {
+  children?: ReactNode;
   variant?: ButtonVariant;
   size?: ButtonSize;
+  /** Идёт запрос: спиннер перед текстом, кнопка заблокирована (двойное нажатие невозможно). */
+  loading?: boolean;
 }
 
 export function Button({
   variant = "primary",
   size = "md",
   type = "button",
+  loading = false,
+  disabled,
   className,
+  children,
   ...props
 }: ButtonProps) {
   return (
@@ -46,12 +54,17 @@ export function Button({
       className={cn(
         "rounded-control inline-flex cursor-pointer items-center justify-center gap-2 font-medium transition-[box-shadow,background-color,color,opacity] duration-200 ease-out",
         "focus-visible:ring-ring focus-visible:ring-offset-background focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
-        "disabled:pointer-events-none disabled:opacity-50",
+        "disabled:pointer-events-none disabled:opacity-50 aria-busy:opacity-80",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,
       )}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...props}
-    />
+    >
+      {loading ? <Spinner /> : null}
+      {children}
+    </motion.button>
   );
 }

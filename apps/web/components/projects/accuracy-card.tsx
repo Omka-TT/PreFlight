@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorRetry } from "@/components/ui/error-retry";
 import { useQuery } from "@tanstack/react-query";
 import { Target } from "lucide-react";
 
@@ -39,9 +40,12 @@ export function AccuracyCard() {
         accuracy.error instanceof ApiQueryError && accuracy.error.status === 402 ? (
           <PaywallMessage className="mt-2" message={accuracy.error.message} status={402} />
         ) : (
-          <p role="alert" className="text-danger mt-2 text-sm">
-            {text.loadError}
-          </p>
+          <ErrorRetry
+            className="mt-2"
+            message={text.loadError}
+            retrying={accuracy.isFetching}
+            onRetry={() => void accuracy.refetch()}
+          />
         )
       ) : (
         <div className="mt-2 space-y-1">

@@ -419,4 +419,21 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+
+  /* Индикаторы ожидания не замирают (иначе кажется, что сайт завис): вместо вращения —
+     мягкое мерцание прозрачностью, без движения (полировка 01.12.2026). */
+  .animate-spin,
+  .animate-pulse {
+    animation: busy-fade 1.6s ease-in-out infinite !important;
+  }
+}
+
+@keyframes busy-fade {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }

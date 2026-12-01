@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Info, Minus, MessageCircle } from "lucide-react";
 import { useState } from "react";
 
+import { ErrorRetry } from "@/components/ui/error-retry";
 import { Button } from "@/components/ui/button";
 import { PaywallMessage } from "@/components/billing/pay-link";
 import { UPSELL_QUERY_KEY } from "@/components/billing/upsell-banner";
@@ -84,9 +85,11 @@ export function CompareView({ projectId, versions, onAskCoach }: CompareViewProp
         compare.error instanceof ApiQueryError && compare.error.status === 402 ? (
           <PaywallMessage message={compare.error.message} status={402} />
         ) : (
-          <p role="alert" className="text-danger text-sm">
-            {text.loadError}: {compare.error.message}
-          </p>
+          <ErrorRetry
+            message={`${text.loadError}: ${compare.error.message}`}
+            retrying={compare.isFetching}
+            onRetry={() => void compare.refetch()}
+          />
         )
       ) : (
         <CompareBody data={compare.data} onAskCoach={onAskCoach} />

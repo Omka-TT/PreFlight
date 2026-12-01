@@ -431,7 +431,7 @@
     "stop": "Токтотуу",
     "you": "Сен",
     "coach": "Тренер",
-    "thinking": "Тренер ойлонуп жатат…",
+    "thinking": "Продюсер ойлонуп жатат…",
     "retracting": "Жоопту кайра жазып жатам…",
     "rewriting": "Байланыш үзүлдү, жоопту кайра жазып жатам…",
     "failedQuestion": "Суроо: {question}",
@@ -472,7 +472,8 @@
       "logResultViews48": "48 саатта {views}",
       "logResultViews7": "7 күндө {views}",
       "logResultConfirmed": "Жазылды"
-    }
+    },
+    "typing": "Продюсер жазып жатат"
   },
   "versions": {
     "label": "Версия",

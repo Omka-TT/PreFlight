@@ -218,7 +218,7 @@ function CardMenu({ projectId, title }: { projectId: string; title: string }) {
             title={formatMessage(text.deleteTitle, { title })}
             description={removal.isError ? text.deleteError : text.deleteConfirm}
             confirmLabel={messages.common.delete}
-            confirmDisabled={removal.isPending}
+            confirmLoading={removal.isPending}
             onCancel={() => setConfirming(false)}
             onConfirm={() => removal.mutate()}
           />

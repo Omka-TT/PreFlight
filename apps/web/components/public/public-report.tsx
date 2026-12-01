@@ -4,6 +4,7 @@ import { dateFormat } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, Download, VideoOff } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getPublicReport, publicMarkersUrl } from "@/lib/api-client";
@@ -39,6 +40,17 @@ export function PublicReport({ token }: { token: string }) {
         icon={CircleAlert}
         title={gone ? text.notFound : text.loadError}
         description={gone ? "" : report.error.message}
+        action={
+          gone ? null : (
+            <Button
+              variant="secondary"
+              loading={report.isFetching}
+              onClick={() => void report.refetch()}
+            >
+              {getMessages().common.retry}
+            </Button>
+          )
+        }
       />
     );
   }

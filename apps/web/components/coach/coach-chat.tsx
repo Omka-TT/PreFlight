@@ -568,16 +568,47 @@ function LiveBubble({ live }: { live: LiveAnswer }) {
         {live.text ? (
           <div className="bg-muted rounded-card px-3 py-2 text-sm whitespace-pre-wrap">
             {live.text}
+            {/* Ответ ещё пишется: точки в конце текста. */}
+            {!status ? (
+              <span className="sr-only" role="status">
+                {text.typing}
+              </span>
+            ) : null}
+            {!status ? <TypingDots className="ml-1 inline-flex align-middle" /> : null}
           </div>
         ) : null}
         {status ? (
-          <p className="text-muted-foreground flex items-center gap-2 text-xs">
-            <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          <div
+            role="status"
+            aria-live="polite"
+            className="bg-muted rounded-card text-muted-foreground inline-flex items-center gap-2.5 px-3 py-2 text-xs"
+          >
+            {live.text ? (
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <TypingDots />
+            )}
             {status}
-          </p>
+          </div>
         ) : null}
       </div>
     </>
+  );
+}
+
+/** «Продюсер печатает»: три точки мерцают по очереди (при «меньше движения» — тоже мерцание,
+ * без движения). */
+function TypingDots({ className }: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={cn("inline-flex items-center gap-1", className)}>
+      {[0, 160, 320].map((delay) => (
+        <span
+          key={delay}
+          className="bg-primary h-1.5 w-1.5 animate-pulse rounded-full"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </span>
   );
 }
 

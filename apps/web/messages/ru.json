@@ -431,7 +431,7 @@
     "stop": "Остановить",
     "you": "Ты",
     "coach": "Тренер",
-    "thinking": "Тренер думает…",
+    "thinking": "Продюсер думает…",
     "retracting": "Переформулирую ответ…",
     "rewriting": "Связь прервалась, переписываю ответ…",
     "failedQuestion": "Вопрос: {question}",
@@ -472,7 +472,8 @@
       "logResultViews48": "{views} за 48 часов",
       "logResultViews7": "{views} за 7 дней",
       "logResultConfirmed": "Записано"
-    }
+    },
+    "typing": "Продюсер печатает"
   },
   "versions": {
     "label": "Версия",

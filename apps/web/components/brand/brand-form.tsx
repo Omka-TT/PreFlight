@@ -1,10 +1,10 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { useUserId } from "@/components/shell/user-context";
+import { ErrorRetry } from "@/components/ui/error-retry";
 import { Button } from "@/components/ui/button";
 import { ChoiceChip } from "@/components/ui/choice-chip";
 import { Input } from "@/components/ui/input";
@@ -93,9 +93,12 @@ export function BrandForm() {
   }
   if (brand.isError) {
     return (
-      <p role="alert" className="text-danger surface p-5 text-sm">
-        {text.loadError}
-      </p>
+      <ErrorRetry
+        className="surface p-5"
+        message={text.loadError}
+        retrying={brand.isFetching}
+        onRetry={() => void brand.refetch()}
+      />
     );
   }
 
@@ -229,8 +232,7 @@ export function BrandForm() {
       </Group>
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <Button type="submit" disabled={pending}>
-          {pending ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+        <Button type="submit" loading={pending}>
           {text.save}
         </Button>
         <p className="text-muted-foreground text-xs">{text.usedBy}</p>

@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 
 import { useUserId } from "@/components/shell/user-context";
 import { VERDICT_TEXT } from "@/components/review/score-ring";
+import { ErrorRetry } from "@/components/ui/error-retry";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PostDialog } from "@/components/calendar/post-dialog";
@@ -126,9 +127,12 @@ export function CalendarView() {
         </div>
 
         {calendar.isError ? (
-          <p role="alert" className="text-danger mt-4 text-sm">
-            {text.loadError}
-          </p>
+          <ErrorRetry
+            className="mt-4"
+            message={text.loadError}
+            retrying={calendar.isFetching}
+            onRetry={() => void calendar.refetch()}
+          />
         ) : calendar.isPending ? (
           <Skeleton className="mt-4 h-80 w-full" />
         ) : (

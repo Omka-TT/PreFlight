@@ -107,7 +107,7 @@ export function ShareDialog({
             ))}
           </select>
         </label>
-        <Button disabled={create.isPending} onClick={() => create.mutate()}>
+        <Button loading={create.isPending} onClick={() => create.mutate()}>
           {text.create}
         </Button>
       </div>
@@ -155,6 +155,7 @@ export function ShareDialog({
                     variant="ghost"
                     className="text-danger"
                     disabled={revoke.isPending}
+                    loading={revoke.isPending && revoke.variables === item.id}
                     onClick={() => revoke.mutate(item.id)}
                   >
                     {text.revoke}
