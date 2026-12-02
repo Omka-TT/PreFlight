@@ -22,6 +22,15 @@ ErrorMapper = Callable[[Exception, str], ExternalServiceError]
 RetryAfter = Callable[[Exception], float | None]
 
 
+def is_timeout(exc: BaseException) -> bool:
+    """Модель не ответила за отведённое время (httpx, SDK или своё TimeoutError)."""
+    if isinstance(exc, TimeoutError):
+        return True
+    name = type(exc).__name__.lower()
+    text = str(exc).lower()
+    return "timeout" in name or "timed out" in text or "deadline" in text
+
+
 def stream_with_retries(
     *,
     service: str,
@@ -70,6 +79,7 @@ def stream_with_retries(
                     raise
                 last_error = service_error
                 delay_hint = None
+                timed_out = False
             except Exception as exc:  # SDK бросают разные классы ошибок
                 mapped = to_error(exc, model)
                 logger.warning(
@@ -93,7 +103,10 @@ def stream_with_retries(
                     raise mapped from exc
                 last_error = mapped
                 delay_hint = retry_after(exc)
-            if attempt == len(delays):
+                timed_out = is_timeout(exc)
+            if attempt == len(delays) or timed_out:
+                # Таймаут не повторяется на той же модели: она зависла или перегружена, а
+                # ответ должен уложиться в 30 с (02.12.2026) — сразу следующая модель.
                 break
             delay = max(delays[attempt], delay_hint or 0.0)
             if math.isinf(delay) or clock() + delay >= deadline:

@@ -1553,3 +1553,18 @@ def test_answer_cut_by_token_limit_ends_on_a_full_sentence(
     )
     assert done["message"]["content"] == "Зритель решает в первые секунды, остаться ли."
     assert done["message"]["meta"]["cut_short"] is True
+
+
+def test_topic_comes_from_report_in_general_and_project_chat(
+    client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
+) -> None:
+    # 02.12.2026: в общем чате тренер назвал «test1» роликом «про еду» — темы в данных не было.
+    project, _ = _project_with_report(db, title="test1")
+    model = use_model(Turn(text="Ответ."), Turn(text="Ответ."))
+    _done(_events(_chat(client, auth_headers, project_id=None, message="Что с моим test1?")))
+    general = model.systems[0]
+    assert '"recent_projects"' in general
+    assert '"title": "test1", "topic": "Обзор Mazda"' in general
+    _done(_events(_chat(client, auth_headers, project_id=str(project.id), message="О чём ролик?")))
+    assert '"topic": "Обзор Mazda"' in model.systems[1]
+    assert '"recent_projects"' not in model.systems[1]

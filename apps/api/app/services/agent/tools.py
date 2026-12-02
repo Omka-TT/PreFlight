@@ -288,6 +288,49 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
     return data
 
 
+def report_topic(parsed: Any) -> str | None:
+    """Тема ролика по отчёту (наблюдение topic); нет — None."""
+    return next((o.value for o in parsed.observations if o.key == "topic" and o.value), None)
+
+
+def history_items(
+    db: Any, user_id: Any, limit: int, now: Callable[[], dt.datetime]
+) -> list[dict[str, Any]]:
+    """Последние проверки автора: название, тема, балл, вердикт, слабые критерии."""
+    rows = db.execute(
+        select(Report, Project)
+        .join(Video, Video.id == Report.video_id)
+        .join(Project, Project.id == Video.project_id)
+        .where(
+            Report.user_id == user_id,
+            Video.user_id == user_id,
+            Project.user_id == user_id,
+            Project.deleted_at.is_(None),
+        )
+        .order_by(Report.created_at.desc())
+        .limit(limit)
+    ).all()
+    items: list[dict[str, Any]] = []
+    for report, project in rows:
+        parsed = parse_report(report) if report.report is not None else None
+        items.append(
+            {
+                "project_id": str(project.id),
+                "title": project.title,
+                "topic": report_topic(parsed) if parsed else None,
+                "checked_at": (jobs_service._aware(report.created_at) or now()).date().isoformat(),
+                "score": report.score,
+                "verdict": parsed.verdict_title if parsed else report.verdict,
+                "weak_criteria": (
+                    [f"{c.title}: {c.score}" for c in parsed.criteria if c.score < 60]
+                    if parsed
+                    else []
+                ),
+            }
+        )
+    return items
+
+
 def report_payload(
     project: Project, video: Video, report: Report
 ) -> tuple[dict[str, Any], KnownRefs]:
@@ -301,6 +344,9 @@ def report_payload(
     data = {
         "project_id": str(project.id),
         "title": project.title,
+        # Тема — из отчёта (наблюдение ИИ), а не из названия проекта (02.12.2026: тренер
+        # назвал «test1» роликом «про еду», хотя это обзор Mazda в Need for Speed).
+        "topic": report_topic(parsed),
         "report_id": str(report.id),
         "version_number": video.version_number,
         "duration_sec": duration,
@@ -462,38 +508,7 @@ def hook_source(ctx: ToolContext, project_id: uuid.UUID) -> tuple[list[str], str
 
 def get_user_history(ctx: ToolContext, args: HistoryArgs) -> dict[str, Any]:
     limit = min(args.limit, ctx.config.limits.history_reports_max)
-    rows = ctx.db.execute(
-        select(Report, Project)
-        .join(Video, Video.id == Report.video_id)
-        .join(Project, Project.id == Video.project_id)
-        .where(
-            Report.user_id == ctx.user.id,
-            Video.user_id == ctx.user.id,
-            Project.user_id == ctx.user.id,
-            Project.deleted_at.is_(None),
-        )
-        .order_by(Report.created_at.desc())
-        .limit(limit)
-    ).all()
-    items: list[dict[str, Any]] = []
-    for report, project in rows:
-        parsed = parse_report(report) if report.report is not None else None
-        items.append(
-            {
-                "project_id": str(project.id),
-                "title": project.title,
-                "checked_at": (jobs_service._aware(report.created_at) or ctx.now())
-                .date()
-                .isoformat(),
-                "score": report.score,
-                "verdict": parsed.verdict_title if parsed else report.verdict,
-                "weak_criteria": (
-                    [f"{c.title}: {c.score}" for c in parsed.criteria if c.score < 60]
-                    if parsed
-                    else []
-                ),
-            }
-        )
+    items = history_items(ctx.db, ctx.user.id, limit, ctx.now)
     return {"reports": items, "count": len(items)}
 
 

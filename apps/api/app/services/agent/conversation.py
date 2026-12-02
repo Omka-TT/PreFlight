@@ -36,7 +36,13 @@ from app.services.agent.prompts import (
     QUICK_ACTIONS,
     build_system_prompt,
 )
-from app.services.agent.tools import DATA_MAX_CHARS, report_payload, speech_refs, speech_segments
+from app.services.agent.tools import (
+    DATA_MAX_CHARS,
+    history_items,
+    report_payload,
+    speech_refs,
+    speech_segments,
+)
 from app.services.reports import parse_report
 
 logger = logging.getLogger(__name__)
@@ -142,6 +148,8 @@ def user_notes(db: Session, user_id: uuid.UUID) -> dict[str, str]:
 
 
 CHANNEL_NOTE_KEYS = frozenset({"niche", "goal", "platform"})
+# Последних проверок в контексте общего чата (тема, балл, слабые критерии).
+RECENT_PROJECTS = 5
 
 
 def _system(
@@ -161,6 +169,11 @@ def _system(
         project_title=clean_text(context.project.title, 200) if context.project else None,
         notes=notes,
         channel=clean_data(channel, 400) if channel else None,
+        recent_projects=(
+            clean_data(history_items(db, user.id, RECENT_PROJECTS, deps.now), 300)
+            if context.project is None
+            else None
+        ),
         today=deps.now().date().isoformat(),
         advised=already_advised(
             db,

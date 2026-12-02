@@ -230,11 +230,10 @@ def test_gemini_rebuilds_function_call_and_keeps_thought_signature(config: Agent
 
 
 def test_gemini_retries_before_first_word_then_uses_fallback(config: AgentConfig) -> None:
+    # 02.12.2026: один быстрый повтор при 503, дальше сразу запасная (было до 4 попыток).
     model, interactions = _gemini(
         config,
         [
-            HttpError(503),
-            HttpError(503),
             HttpError(503),
             HttpError(503),
             _text_events("Запасная ответила"),
@@ -250,6 +249,32 @@ def test_gemini_retries_before_first_word_then_uses_fallback(config: AgentConfig
     assert end.model == "gemini-3.1-flash-lite"
     assert [request["model"] for request in interactions.requests][-1] == "gemini-3.1-flash-lite"
     assert "tools" not in interactions.requests[-1]
+
+
+def test_gemini_timeout_goes_straight_to_fallback(config: AgentConfig) -> None:
+    # Зависшая модель не повторяется: ответ должен уложиться в 30 с.
+    model, interactions = _gemini(
+        config,
+        [TimeoutError("timed out"), _text_events("Запасная ответила")],
+        fallbacks=("gemini-3.1-flash-lite",),
+    )
+    text, _end = _collect(
+        model.stream_turn(system="s", history=[UserMessage("?")], tools=[], max_output_tokens=100)
+    )
+    assert text == "Запасная ответила"
+    assert [request["model"] for request in interactions.requests] == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
+
+
+def test_coach_speed_settings(config: AgentConfig) -> None:
+    # Решение владельца 02.12.2026: ответ за 10-25 с, не дольше 30.
+    assert config.requests.request_timeout_sec <= 20
+    assert config.requests.retry_delays_sec == (1,)
+    assert config.limits.answer_deadline_sec <= 30
+    assert config.gemini.thinking_level == "low"
+    assert 900 <= config.limits.max_output_tokens <= 1100
 
 
 def test_gemini_does_not_retry_after_text_was_shown(config: AgentConfig) -> None:
