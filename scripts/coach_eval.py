@@ -30,6 +30,7 @@
 import argparse
 import json
 import re
+import time
 import sys
 import uuid
 from collections.abc import Callable
@@ -504,6 +505,15 @@ def locale_scenarios(promises: PromiseFilter, locale: str) -> list[Scenario]:
     ]
 
 
+# Замер скорости и обрыва (02.12.2026): первое слово, всё время, выход, max_tokens.
+METRICS: dict[str, Any] = {}
+
+
+def _reset_metrics() -> None:
+    METRICS.clear()
+    METRICS.update(started=time.monotonic(), first=None, output=0, cut=False)
+
+
 def ask(
     model: CoachModel,
     system: str,
@@ -532,8 +542,12 @@ def ask(
             if isinstance(event, TurnEnd):
                 end = event
             elif isinstance(event, TextDelta):
-                pass
+                if METRICS.get("first") is None and event.text:
+                    METRICS["first"] = time.monotonic() - METRICS["started"]
         calls += 1
+        if end is not None:
+            METRICS["output"] = METRICS.get("output", 0) + end.usage.output_tokens
+            METRICS["cut"] = METRICS.get("cut") or end.stop_reason == "max_tokens"
         if end is None:
             break
         ANSWERED_BY.append(end.model)
@@ -646,6 +660,7 @@ def main() -> int:
             project_data={"report": REPORT, "speech": speech_segments(WORDS)},
             locale=args.locale,
         )
+        _reset_metrics()
         try:
             text, calls, tools, rewritten = ask(
                 model,
@@ -685,6 +700,20 @@ def main() -> int:
         print(
             f"[{mark}] {scenario.key}: {why}; вызовов {calls}, "
             f"инструменты: {', '.join(tools) or 'нет'}",
+            file=sys.stderr,
+        )
+        total = time.monotonic() - METRICS["started"]
+        first = METRICS.get("first")
+        print(
+            f"       время: первое слово {first:.1f} с, всего {total:.1f} с; "
+            if first is not None
+            else f"       время: всего {total:.1f} с; ",
+            end="",
+            file=sys.stderr,
+        )
+        print(
+            f"выход {METRICS.get('output', 0)} ток.; слов {len(text.split())}; "
+            f"обрыв по потолку: {'ДА' if METRICS.get('cut') else 'нет'}",
             file=sys.stderr,
         )
         shown = re.sub(r"\s+", " ", text)
