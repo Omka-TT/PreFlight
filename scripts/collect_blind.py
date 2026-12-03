@@ -9,7 +9,13 @@
     https://youtube.com/shorts/AbCdEfGhIjk | flop | 8 500
     https://www.instagram.com/reel/C0dEfGhIjKl/ | hit | 15k
 Пустые строки и строки с «#» пропускаются. Обычные просмотры автора можно писать как
-12000, 12 000, 12k, 1.2M; без них — пусто (тогда в итогах только hit/flop).
+12000, 12 000, 12k, 1.2M.
+
+Можно дать только ссылку (или «ссылка | auto»): тогда обычные просмотры автора скрипт
+считает сам — медиана просмотров его последних роликов (до 30, без самого ролика и без
+роликов моложе 3 дней; у YouTube дат в списке нет, поэтому пропускаются два самых новых),
+а метка ставится по ней: просмотры выше медианы — hit, иначе flop. Данные автора (сколько
+роликов, медиана) — в labels.csv (author_videos) и manifest.json.
 
 Что делает:
 - платформу узнаёт по адресу (tiktok.com, youtube.com/shorts и youtu.be, instagram.com);
@@ -61,7 +67,7 @@ class Link:
     line: int
     url: str
     platform: str
-    hit: bool
+    hit: bool | None  # None — метку поставить по медиане автора
     author_median: float | None
 
 
@@ -100,23 +106,22 @@ def read_links(path: Path) -> list[Link]:
         if not line or line.startswith("#"):
             continue
         parts = [part.strip() for part in line.split("|")]
-        if len(parts) < 2:
-            errors.append(f"строка {number}: нужно «ссылка | hit/flop | просмотры_автора»")
-            continue
-        url, mark = parts[0], parts[1].lower()
+        url = parts[0]
+        mark = parts[1].lower() if len(parts) > 1 and parts[1] else "auto"
         platform = detect_platform(url)
         if platform is None:
             errors.append(f"строка {number}: не TikTok, YouTube или Instagram — {url}")
             continue
-        if mark not in HIT_WORDS | FLOP_WORDS:
-            errors.append(f"строка {number}: метка hit/flop, а не «{parts[1]}»")
+        if mark not in HIT_WORDS | FLOP_WORDS | {"auto"}:
+            errors.append(f"строка {number}: метка hit/flop или auto, а не «{parts[1]}»")
             continue
         try:
             median = parse_number(parts[2]) if len(parts) > 2 else None
         except ValueError as exc:
             errors.append(f"строка {number}: {exc}")
             continue
-        links.append(Link(number, url, platform, mark in HIT_WORDS, median))
+        hit = None if mark == "auto" else mark in HIT_WORDS
+        links.append(Link(number, url, platform, hit, median))
     if errors:
         raise ValueError("Ошибки в файле ссылок:\n  " + "\n  ".join(errors))
     seen: set[str] = set()
@@ -170,12 +175,32 @@ def ydl_options(target: Path, cookies_browser: str | None, download: bool) -> di
         "no_warnings": True,
         "noprogress": True,
         "retries": 3,
+        "socket_timeout": 20,
         "skip_download": not download,
         "overwrites": False,
     }
     if cookies_browser:
         options["cookiesfrombrowser"] = (cookies_browser,)
     return options
+
+
+def tiktok_formats(info: dict[str, Any]) -> list[str]:
+    """Варианты TikTok H.264 без водяного знака: лучшие первыми, зеркала «-0» раньше «-1»."""
+    items = [
+        item
+        for item in info.get("formats") or []
+        if isinstance(item, dict)
+        and item.get("format_id") != "download"
+        and str(item.get("vcodec") or "").startswith(("h264", "avc1"))
+        and item.get("ext") == "mp4"
+    ]
+    items.sort(
+        key=lambda item: (
+            -(item.get("tbr") or 0),
+            str(item.get("format_id", "")).endswith("-1"),
+        )
+    )
+    return [str(item["format_id"]) for item in items]
 
 
 def fetch(link: Link, target: Path, cookies_browser: str | None, download: bool) -> dict[str, Any]:
@@ -190,11 +215,95 @@ def fetch(link: Link, target: Path, cookies_browser: str | None, download: bool)
     if isinstance(duration, int | float) and duration > MAX_DURATION_SEC:
         raise RuntimeError(f"длиннее {MAX_DURATION_SEC} с ({duration:.0f} с) — пропущен")
     if download and not target.is_file():
-        with yt_dlp.YoutubeDL(ydl_options(target, cookies_browser, download=True)) as ydl:
-            ydl.download([link.url])
+        formats = tiktok_formats(info) if link.platform == "tiktok" else []
+        if formats:
+            # У TikTok у каждого варианта два зеркала CDN (…-0, …-1), одно бывает недоступно:
+            # перебираем варианты H.264 без водяного знака, пока какой-то не скачается.
+            last_error: Exception | None = None
+            for format_id in formats:
+                options = ydl_options(target, cookies_browser, download=True)
+                options["format"] = format_id
+                options["retries"] = 1
+                try:
+                    with yt_dlp.YoutubeDL(options) as ydl:
+                        ydl.download([link.url])
+                except Exception as exc:  # зеркало недоступно — следующее
+                    last_error = exc
+                    continue
+                if target.is_file():
+                    break
+            if not target.is_file() and last_error is not None:
+                raise last_error
+        else:
+            with yt_dlp.YoutubeDL(ydl_options(target, cookies_browser, download=True)) as ydl:
+                ydl.download([link.url])
         if not target.is_file():
             raise RuntimeError("файл MP4 не появился (нужен ffmpeg в PATH?)")
     return info
+
+
+AUTHOR_VIDEOS = 30
+AUTHOR_MIN_AGE_DAYS = 3.0
+YOUTUBE_SKIP_NEWEST = 2
+
+
+def author_list_url(info: dict[str, Any], platform: str) -> str | None:
+    """Страница роликов автора: YouTube — вкладка Shorts, TikTok — профиль по channel_url."""
+    if platform == "youtube":
+        base = info.get("uploader_url") or info.get("channel_url")
+        return f"{base.rstrip('/')}/shorts" if isinstance(base, str) and base else None
+    if platform == "tiktok":
+        base = info.get("channel_url") or info.get("uploader_url")
+        return base if isinstance(base, str) and base else None
+    return None
+
+
+def author_views(
+    entries: list[dict[str, Any]], video_id: str, platform: str, now: dt.datetime
+) -> list[float]:
+    """Просмотры прошлых роликов автора: без этого ролика и без слишком свежих."""
+    if platform == "youtube":
+        entries = entries[YOUTUBE_SKIP_NEWEST:]
+    views: list[float] = []
+    for entry in entries:
+        if entry.get("id") == video_id:
+            continue
+        age = age_days(entry, now)
+        if age is not None and age < AUTHOR_MIN_AGE_DAYS:
+            continue
+        count = entry.get("view_count")
+        if isinstance(count, int | float):
+            views.append(float(count))
+    return views
+
+
+def fetch_author_median(
+    info: dict[str, Any], platform: str, cookies_browser: str | None, now: dt.datetime
+) -> tuple[float | None, int]:
+    """Медиана просмотров последних роликов автора и их число (0 — не получилось)."""
+    import statistics
+
+    import yt_dlp
+
+    url = author_list_url(info, platform)
+    if url is None:
+        return None, 0
+    options: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": "in_playlist",
+        "playlistend": AUTHOR_VIDEOS + YOUTUBE_SKIP_NEWEST + 1,
+    }
+    if cookies_browser:
+        options["cookiesfrombrowser"] = (cookies_browser,)
+    with yt_dlp.YoutubeDL(options) as ydl:
+        listing = ydl.extract_info(url, download=False)
+    entries = [e for e in (listing or {}).get("entries") or [] if isinstance(e, dict)]
+    views = author_views(entries, str(info.get("id", "")), platform, now)[:AUTHOR_VIDEOS]
+    if len(views) < 5:
+        return None, len(views)
+    return float(statistics.median(views)), len(views)
 
 
 def write_labels(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -206,6 +315,10 @@ def write_labels(path: Path, rows: list[dict[str, Any]]) -> None:
         "author_median_views",
         "age_days",
         "duration_sec",
+        "author_videos",
+        "label_source",
+        "uploader",
+        "upload_date",
         "url",
     ]
     with path.open("w", encoding="utf-8", newline="") as handle:
@@ -260,9 +373,15 @@ def main() -> int:
         json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
     )
     names = assign_names(links, manifest.get("files", {}))
-    manifest_path.write_text(
-        json.dumps({"files": names}, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    authors: dict[str, Any] = dict(manifest.get("authors", {}))
+
+    def save_manifest() -> None:
+        manifest_path.write_text(
+            json.dumps({"files": names, "authors": authors}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    save_manifest()
     counts = {p: sum(1 for link in links if link.platform == p) for p in PREFIX}
     print(
         f"Ссылок: {len(links)} (TikTok {counts['tiktok']}, YouTube {counts['youtube']}, "
@@ -287,21 +406,57 @@ def main() -> int:
         views = info.get("view_count")
         if not isinstance(views, int | float):
             no_views.append(name)
+        median, author_count = link.author_median, ""
+        if median is None and link.platform != "instagram":
+            key = str(info.get("channel_id") or info.get("uploader_id") or "")
+            cached = authors.get(key) if key else None
+            if cached and cached.get("video") == info.get("id"):
+                median, author_count = cached.get("median"), cached.get("count", "")
+            else:
+                try:
+                    median, count = fetch_author_median(
+                        info, link.platform, args.cookies_from_browser, now
+                    )
+                except Exception as exc:  # список роликов автора может не отдаться
+                    print(f"[!] {name}: ролики автора не получены — {exc}", file=sys.stderr)
+                    median, count = None, 0
+                author_count = count
+                if key:
+                    authors[key] = {"video": info.get("id"), "median": median, "count": count}
+                    save_manifest()
+        if link.hit is not None:
+            label, source = ("hit" if link.hit else "flop"), "manual"
+        elif isinstance(views, int | float) and median:
+            label, source = ("hit" if views > median else "flop"), "auto"
+        else:
+            failed.append(f"{name} (строка {link.line}): нет метки и не посчитать медиану автора")
+            print(f"[ОШИБКА] {name}: нет метки и медианы автора", file=sys.stderr)
+            continue
+        upload_date = info.get("upload_date")
         row = {
             "file": name,
             "platform": link.platform,
-            "label": "hit" if link.hit else "flop",
+            "label": label,
             "views": _int_or_empty(views),
-            "author_median_views": _int_or_empty(link.author_median),
+            "author_median_views": _int_or_empty(median),
             "age_days": age_days(info, now) if age_days(info, now) is not None else "",
             "duration_sec": round(info["duration"], 1)
             if isinstance(info.get("duration"), int | float)
             else "",
+            "author_videos": author_count,
+            "label_source": source,
+            "uploader": str(info.get("uploader") or ""),
+            "upload_date": (
+                f"{upload_date[:4]}-{upload_date[4:6]}-{upload_date[6:]}"
+                if isinstance(upload_date, str) and len(upload_date) == 8
+                else ""
+            ),
             "url": link.url,
         }
         rows.append(row)
         print(
-            f"[ok] {name}: {row['label']}, просмотры {row['views'] or '—'}, "
+            f"[ok] {name}: {row['label']} ({source}), просмотры {row['views'] or '—'}, "
+            f"медиана автора {row['author_median_views'] or '—'}, "
             f"возраст {row['age_days'] or '—'} дн., {row['duration_sec'] or '—'} с",
             file=sys.stderr,
         )
