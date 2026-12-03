@@ -7,7 +7,10 @@
 Подготовка (папка с роликами до 3 минут и файл разметки, по умолчанию <папка>/labels.csv):
     file;platform;label;views;author_median_views
     tt_01.mp4;tiktok;hit;250000;12000
+    yt_03.mp4;youtube;hit;48000;9000
     ig_07.mp4;instagram;flop;900;15000
+platform — tiktok, youtube или instagram (синонимы: tt, yt, shorts, youtube_shorts, ig, reels,
+instagram_reels). Готовую разметку собирает scripts/collect_blind.py по списку ссылок.
 label — hit/flop (или залёт/провал); views и author_median_views — по желанию (тогда в итогах
 ещё и связь балла с «просмотры / обычные просмотры автора»). Разделитель «;» или «,».
 
@@ -60,6 +63,30 @@ HIT_WORDS = {"hit", "залёт", "залет", "1", "yes", "да"}
 FLOP_WORDS = {"flop", "провал", "0", "no", "нет"}
 # Подряд столько сбоев сервиса (не квоты) — остановка: что-то не так с ключом или сетью.
 MAX_FAILURES_IN_ROW = 3
+# Платформы итогов и их синонимы в разметке; порядок групп в итогах — как здесь.
+PLATFORM_ORDER = ("tiktok", "youtube", "instagram")
+PLATFORM_ALIASES = {
+    "tt": "tiktok",
+    "tiktok": "tiktok",
+    "yt": "youtube",
+    "youtube": "youtube",
+    "shorts": "youtube",
+    "youtube_shorts": "youtube",
+    "youtube shorts": "youtube",
+    "ig": "instagram",
+    "instagram": "instagram",
+    "reels": "instagram",
+    "instagram_reels": "instagram",
+    "instagram reels": "instagram",
+}
+
+
+def normalize_platform(value: str) -> str:
+    """Платформа разметки к одному имени (yt, Shorts → youtube); незнакомая — как есть."""
+    key = value.strip().lower()
+    return PLATFORM_ALIASES.get(key, key) or "—"
+
+
 OVERLOAD_WAIT_SEC = 300
 
 
@@ -85,7 +112,7 @@ def read_labels(path: Path) -> dict[str, Label]:
             raise ValueError(f"{name}: label должен быть hit/flop (залёт/провал), а не «{mark}»")
         labels[name] = Label(
             file=name,
-            platform=row.get("platform", "").lower() or "—",
+            platform=normalize_platform(row.get("platform", "")),
             hit=mark in HIT_WORDS,
             views=_number(row.get("views")),
             author_median=_number(row.get("author_median_views")),
@@ -170,7 +197,9 @@ def summarize(results: Path, labels: dict[str, Label]) -> dict[str, Any]:
                 rows.append((label, data))
     summary: dict[str, Any] = {"checked": len(rows), "labelled": len(labels), "groups": {}}
     groups: dict[str, list[tuple[Label, dict[str, Any]]]] = {"все": rows}
-    for platform in sorted({label.platform for label, _ in rows}):
+    present = {label.platform for label, _ in rows}
+    ordered = [p for p in PLATFORM_ORDER if p in present] + sorted(present - set(PLATFORM_ORDER))
+    for platform in ordered:
         groups[platform] = [row for row in rows if row[0].platform == platform]
     for name, group in groups.items():
         hits = [float(data["score"]) for label, data in group if label.hit]
