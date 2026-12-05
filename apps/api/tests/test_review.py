@@ -174,21 +174,25 @@ def test_uploaded_video_is_deleted_when_analysis_fails(
     assert model.session is not None and model.session.prompts == []
 
 
-def test_wrong_orientation_is_not_uploaded(
+def test_landscape_video_is_reviewed_with_its_aspect_ratio(
     configs: tuple[PipelineConfig, AiConfig, ScoringConfig], tmp_path: Path
 ) -> None:
+    """Горизонтальный ролик проверяется; Gemini получает формат кадра 16:9 (правило 13)."""
     landscape = make_video(tmp_path / "wide.mp4", size="480x270", segments=[("red", 3.0)])
     pipeline, ai, scoring = configs
     model = FakeVideoModel(replies(ai_payload()))
 
-    with pytest.raises(VideoValidationError):
-        run_review(
-            landscape,
-            tmp_path / "work",
-            deps=_deps(model, FakeTranscriber([])),
-            pipeline_config=pipeline,
-            ai_config=ai,
-            scoring_config=scoring,
-        )
+    report = run_review(
+        landscape,
+        tmp_path / "work",
+        deps=_deps(model, FakeTranscriber([])),
+        pipeline_config=pipeline,
+        ai_config=ai,
+        scoring_config=scoring,
+    )
 
-    assert model.opened == []
+    assert model.opened == [landscape]
+    assert model.session is not None
+    assert '"aspect_ratio": "16:9"' in model.session.prompts[0]
+    assert '"orientation": "horizontal"' in model.session.prompts[0]
+    assert report.score >= 0

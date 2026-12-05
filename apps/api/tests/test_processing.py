@@ -636,8 +636,9 @@ def test_invalid_video_fails_without_retry_or_charge(
     clock: Clock,
     db: Session,
 ) -> None:
-    horizontal = make_video(tmp_path / "wide.mp4", size="480x270")
-    project_id = _project(client, auth_headers, storage, horizontal)
+    # Ошибка в самом файле: ролик короче секунды (горизонтальные с 05.12.2026 принимаются).
+    too_short = make_video(tmp_path / "short.mp4", segments=[("red", 0.5)], tone_sec=None)
+    project_id = _project(client, auth_headers, storage, too_short)
     _start(client, auth_headers, project_id)
     model = FakeVideoModel(replies(ai_payload()))
 

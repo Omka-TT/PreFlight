@@ -90,16 +90,39 @@ def test_probe_reads_generated_video(vertical_video: Path, config: PipelineConfi
     validate_probe(probe, "review", config)
 
 
-def test_landscape_video_is_rejected_in_review_mode(
+def test_landscape_video_is_accepted_in_review_mode(
     landscape_video: Path, config: PipelineConfig, tmp_path: Path
 ) -> None:
+    """С 05.12.2026 проверка принимает любой формат кадра: 16:9, 4:3, 1:1, 9:16."""
+    probe = probe_video(landscape_video, config)
+
+    assert probe.orientation == "horizontal"
+    assert (probe.width, probe.height) == (480, 270)
+    validate_probe(probe, "review", config)
+    assert set(config.validation.review.allowed_orientations) == {
+        "vertical",
+        "square",
+        "horizontal",
+    }
+
+
+def test_orientation_rule_still_rejects_when_configured(
+    landscape_video: Path, config: PipelineConfig
+) -> None:
+    """Правило ориентации осталось в коде: режим с ограничением в конфиге отклоняет ролик."""
+    review = config.validation.review.model_copy(
+        update={"allowed_orientations": ("vertical", "square")}
+    )
+    strict = config.model_copy(
+        update={"validation": config.validation.model_copy(update={"review": review})}
+    )
+    probe = probe_video(landscape_video, strict)
+
     with pytest.raises(VideoValidationError) as error:
-        analyze_video(landscape_video, "review", tmp_path, config)
+        validate_probe(probe, "review", strict)
 
     assert error.value.code == "wrong_orientation"
-    assert "горизонтальное" in error.value.message
     assert "480×270" in error.value.message
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_too_long_video_is_rejected_in_review_mode(

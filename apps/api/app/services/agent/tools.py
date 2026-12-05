@@ -38,6 +38,7 @@ from app.services.agent.report_facts import (
     sourced_values,
     strong_criteria,
 )
+from app.services.ffmpeg_tools import aspect_label
 from app.services.reports import parse_report
 
 logger = logging.getLogger(__name__)
@@ -331,6 +332,22 @@ def history_items(
     return items
 
 
+def frame_format(report: Report) -> dict[str, Any] | None:
+    """Формат кадра ролика из входов отчёта: «16:9», ориентация и размер (правило 24)."""
+    analysis = (report.inputs or {}).get("analysis")
+    probe = analysis.get("probe") if isinstance(analysis, dict) else None
+    if not isinstance(probe, dict):
+        return None
+    width, height = probe.get("width"), probe.get("height")
+    if not isinstance(width, int) or not isinstance(height, int) or width <= 0 or height <= 0:
+        return None
+    return {
+        "aspect_ratio": aspect_label(width, height),
+        "orientation": probe.get("orientation"),
+        "resolution": f"{width}x{height}",
+    }
+
+
 def report_payload(
     project: Project, video: Video, report: Report
 ) -> tuple[dict[str, Any], KnownRefs]:
@@ -350,6 +367,8 @@ def report_payload(
         "report_id": str(report.id),
         "version_number": video.version_number,
         "duration_sec": duration,
+        # Формат кадра (05.12.2026): советы о композиции и тексте — под него (правило 24).
+        "frame_format": frame_format(report),
         "score": parsed.score,
         "verdict": parsed.verdict_title,
         "verdict_note": parsed.verdict_note,

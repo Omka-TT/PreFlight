@@ -153,6 +153,33 @@ def _rotation(stream: dict[str, Any]) -> int:
     return 0
 
 
+# Привычные форматы кадра: ширина и высота. Ближайший в пределах 3 % — его подпись.
+KNOWN_ASPECTS: tuple[tuple[int, int], ...] = (
+    (9, 16),
+    (16, 9),
+    (1, 1),
+    (4, 5),
+    (5, 4),
+    (3, 4),
+    (4, 3),
+    (2, 3),
+    (3, 2),
+    (21, 9),
+)
+ASPECT_TOLERANCE = 0.03
+
+
+def aspect_label(width: int, height: int) -> str:
+    """Формат кадра словами для ИИ и тренера: «9:16», «16:9», «4:3»; необычный — «1.85:1»."""
+    if width <= 0 or height <= 0:
+        return "unknown"
+    ratio = width / height
+    best = min(KNOWN_ASPECTS, key=lambda item: abs(math.log(ratio * item[1] / item[0])))
+    if abs(ratio * best[1] / best[0] - 1) <= ASPECT_TOLERANCE:
+        return f"{best[0]}:{best[1]}"
+    return f"{ratio:.2f}:1" if ratio >= 1 else f"1:{1 / ratio:.2f}"
+
+
 def classify_orientation(aspect_ratio: float, square_tolerance: float) -> Orientation:
     if abs(aspect_ratio - 1) <= square_tolerance:
         return "square"

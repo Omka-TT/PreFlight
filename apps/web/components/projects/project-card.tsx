@@ -35,6 +35,9 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
   const checked = project.score !== null && project.score !== undefined;
   const cover = project.cover_url ?? null;
   const [broken, setBroken] = useState(false);
+  // Кадр шире вертикального (16:9, 4:3, 1:1) вписывается целиком поверх размытой копии;
+  // вертикальный заполняет карточку, как раньше.
+  const [fitWhole, setFitWhole] = useState(false);
   const withImage = cover !== null && !broken;
   const SourceIcon = project.source_type === "youtube" ? Link2 : Film;
   const date = dateFormatter.format(new Date(project.checked_at ?? project.created_at));
@@ -43,14 +46,38 @@ export function ProjectCard({ project }: { project: ProjectListItem }) {
     <article className="surface surface-glow group relative aspect-[3/4] overflow-hidden transition-transform duration-200 ease-out hover:-translate-y-0.5">
       {withImage ? (
         // Подписанная ссылка Supabase на час: next/image с оптимизацией здесь не нужен.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={cover}
-          alt=""
-          loading="lazy"
-          onError={() => setBroken(true)}
-          className="absolute inset-0 h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
-        />
+        <>
+          {fitWhole ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={cover}
+              alt=""
+              aria-hidden="true"
+              className="bg-video absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-xl"
+            />
+          ) : null}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={cover}
+            alt=""
+            loading="lazy"
+            onError={() => setBroken(true)}
+            ref={(image) => {
+              // Кадр из кеша браузера мог загрузиться до гидрации — onLoad тогда не придёт.
+              if (image?.complete && image.naturalHeight > 0) {
+                setFitWhole(image.naturalWidth / image.naturalHeight > 0.8);
+              }
+            }}
+            onLoad={(event) => {
+              const { naturalWidth, naturalHeight } = event.currentTarget;
+              setFitWhole(naturalHeight > 0 && naturalWidth / naturalHeight > 0.8);
+            }}
+            className={cn(
+              "absolute inset-0 h-full w-full transition-transform duration-200 group-hover:scale-[1.02]",
+              fitWhole ? "object-contain" : "object-cover",
+            )}
+          />
+        </>
       ) : (
         // Нет кадра: мягкий сине-индиго градиент вместо серой подложки.
         <div className="absolute inset-0 bg-[radial-gradient(120%_80%_at_30%_10%,color-mix(in_srgb,var(--cta-from)_35%,transparent),transparent_60%),radial-gradient(100%_70%_at_90%_80%,color-mix(in_srgb,var(--cta-to)_30%,transparent),transparent_60%)]">

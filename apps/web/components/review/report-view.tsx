@@ -166,7 +166,7 @@ function ReportContent({
         <Reveal
           className={cn(
             "grid items-start gap-6",
-            data.source_available && "lg:grid-cols-[minmax(0,1fr)_280px] lg:grid-rows-[auto_1fr]",
+            data.source_available && "lg:grid-cols-[minmax(0,1fr)_auto] lg:grid-rows-[auto_1fr]",
           )}
         >
           <AdviceList

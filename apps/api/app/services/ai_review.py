@@ -21,6 +21,7 @@ from app.schemas.analysis import VideoAnalysis
 from app.schemas.review import AiReviewResult, SpeechMetrics, Transcript
 from app.services.ai_prompts import build_prompt, system_instruction
 from app.services.external import ExternalServiceError
+from app.services.ffmpeg_tools import aspect_label
 from app.services.report_texts import texts
 from app.services.transcription import transcript_lines
 
@@ -215,6 +216,8 @@ def metrics_for_prompt(analysis: VideoAnalysis, speech: SpeechMetrics, language:
     data: dict[str, Any] = {
         "duration_sec": round(probe.duration_sec, 2),
         "resolution": f"{probe.width}x{probe.height}",
+        # Формат кадра (правило 13 рубрики): советы по композиции и тексту — под него.
+        "aspect_ratio": aspect_label(probe.width, probe.height),
         "orientation": probe.orientation,
         "has_audio": probe.has_audio,
         "language_hint": language or "auto",

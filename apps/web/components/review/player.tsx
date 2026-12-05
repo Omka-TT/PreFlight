@@ -9,6 +9,7 @@ import { browserReviewDeps } from "@/components/review/deps";
 import type { Seek } from "@/components/review/time-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ReportResponse } from "@/lib/api-types";
+import { frameShape, initialRatio } from "@/lib/aspect";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { formatTimecode, playbackQueryOptions, timelineMarkers } from "@/lib/review-query";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,10 @@ export function Player({
     enabled: data.source_available,
   });
   const [broken, setBroken] = useState(false);
+  // Формат кадра: сначала из отчёта (размер кадра), потом из самого ролика. Любой формат —
+  // 9:16, 16:9, 4:3, 1:1 — вписывается целиком (object-contain), без обрезки.
+  const [ratio, setRatio] = useState(() => initialRatio(data.report.measured));
+  const shape = frameShape(ratio);
 
   if (!data.source_available || (playback.isError && !playback.data)) {
     return (
@@ -47,7 +52,15 @@ export function Player({
     );
   }
   return (
-    <div className="space-y-3 max-lg:mx-auto max-lg:max-w-72 max-sm:max-w-56">
+    <div
+      className={cn(
+        "w-full space-y-3 max-lg:mx-auto",
+        // Ширина колонки отчёта — по формату: вертикальный узкий, горизонтальный шире.
+        shape === "vertical" && "max-sm:max-w-56 max-lg:max-w-72 lg:w-[280px]",
+        shape === "square" && "max-sm:max-w-72 max-lg:max-w-80 lg:w-[320px]",
+        shape === "horizontal" && "max-lg:max-w-xl lg:w-[400px]",
+      )}
+    >
       {playback.data ? (
         <video
           ref={videoRef}
@@ -57,10 +70,15 @@ export function Player({
           preload="metadata"
           aria-label={text.videoLabel}
           onError={() => setBroken(true)}
-          className="rounded-card bg-video shadow-card aspect-[9/16] w-full object-contain"
+          onLoadedMetadata={(event) => {
+            const { videoWidth, videoHeight } = event.currentTarget;
+            if (videoWidth > 0 && videoHeight > 0) setRatio(videoWidth / videoHeight);
+          }}
+          style={{ aspectRatio: ratio }}
+          className="rounded-card bg-video shadow-card ring-border block max-h-[75vh] w-full object-contain ring-1"
         />
       ) : (
-        <Skeleton className="rounded-card aspect-[9/16] w-full" />
+        <Skeleton className="rounded-card w-full" style={{ aspectRatio: ratio }} />
       )}
       {broken ? <p className="text-danger text-xs">{text.videoError}</p> : null}
       <Timeline data={data} onSeek={onSeek} />

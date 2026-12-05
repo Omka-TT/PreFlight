@@ -9,7 +9,9 @@ validation:
   review:
     min_duration_sec: 1
     max_duration_sec: 180
-    allowed_orientations: [vertical, square]
+    # Любой формат кадра: 9:16, 16:9, 4:3, 1:1 (решение владельца 05.12.2026). Формат кадра
+    # передаётся ИИ и тренеру; в формуле он остаётся частью «Актуальности форматов».
+    allowed_orientations: [vertical, square, horizontal]
   clipping:
     min_duration_sec: 60
     max_duration_sec: 7200

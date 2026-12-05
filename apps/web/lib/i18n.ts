@@ -7,7 +7,7 @@ import { LocaleContext } from "@/lib/locale-context";
 
 /**
  * Тексты интерфейса на трёх языках (этап 3, решение владельца 30.11.2026): кыргызский, русский,
- * английский. Юридические документы (раздел legal) — только на русском: у ky и en берутся из ru.
+ * английский. Юридические документы (раздел legal) — тоже на трёх языках (с 05.12.2026).
  *
  * getMessages(locale) — словарь нужного языка. getMessages() без аргумента — «ленивый» словарь:
  * язык выбирается в момент чтения строки, поэтому `const text = getMessages().review` на уровне
@@ -25,8 +25,8 @@ export const LOCALE_COOKIE = "locale";
 
 const dictionaries: Record<Locale, Messages> = {
   ru,
-  en: { ...(en as unknown as Messages), legal: ru.legal },
-  ky: { ...(ky as unknown as Messages), legal: ru.legal },
+  en: en as Messages,
+  ky: ky as Messages,
 };
 
 export function isLocale(value: unknown): value is Locale {

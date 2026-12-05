@@ -15,16 +15,32 @@ function keys(value: unknown, prefix = ""): string[] {
 }
 
 describe("языки", () => {
-  it("у ky и en те же ключи, что у ru (кроме документов: они только на русском)", () => {
-    const { legal, ...ruWithoutLegal } = ru;
-    expect(legal).toBeDefined();
-    expect(keys(en).sort()).toEqual(keys(ruWithoutLegal).sort());
-    expect(keys(ky).sort()).toEqual(keys(ruWithoutLegal).sort());
+  it("у ky и en те же ключи, что у ru, включая документы", () => {
+    expect(keys(en).sort()).toEqual(keys(ru).sort());
+    expect(keys(ky).sort()).toEqual(keys(ru).sort());
   });
 
-  it("у ky и en документы — русские", () => {
-    expect(getMessages("en").legal).toBe(ru.legal);
-    expect(getMessages("ky").legal).toBe(ru.legal);
+  it("условия и политика переведены: те же разделы и абзацы, без пометки «(RU)»", () => {
+    for (const locale of ["en", "ky"] as const) {
+      const legal = getMessages(locale).legal;
+      expect(legal).not.toBe(ru.legal);
+      for (const kind of ["terms", "privacy"] as const) {
+        expect(legal[kind].title).not.toBe(ru.legal[kind].title);
+        expect(legal[kind].sections.map((section) => section.paragraphs.length)).toEqual(
+          ru.legal[kind].sections.map((section) => section.paragraphs.length),
+        );
+        // Подстановки продавца и почты есть в переводе там же, где в русском тексте.
+        const placeholders = (text: typeof legal) =>
+          JSON.stringify(text[kind]).match(/\{(seller|email)\}/g) ?? [];
+        expect(placeholders(legal)).toEqual(placeholders(ru.legal));
+      }
+      expect(JSON.stringify(getMessages(locale))).not.toContain("(RU)");
+      // Актуальные обработчики данных названы в переводе.
+      const privacy = JSON.stringify(legal.privacy);
+      for (const name of ["Hetzner", "Supabase", "Sentry", "Turnstile", "Groq", "Gemini"]) {
+        expect(privacy).toContain(name);
+      }
+    }
   });
 
   it("ленивый словарь отдаёт строки, массивы и вложенные разделы", () => {

@@ -1568,3 +1568,19 @@ def test_topic_comes_from_report_in_general_and_project_chat(
     _done(_events(_chat(client, auth_headers, project_id=str(project.id), message="О чём ролик?")))
     assert '"topic": "Обзор Mazda"' in model.systems[1]
     assert '"recent_projects"' not in model.systems[1]
+
+
+def test_frame_format_comes_from_report_inputs() -> None:
+    """Тренер знает формат кадра ролика (правило 24): из входов отчёта, без новой колонки."""
+    from app.services.agent.tools import frame_format
+
+    wide = Report(
+        inputs={"analysis": {"probe": {"width": 1920, "height": 1080, "orientation": "horizontal"}}}
+    )
+    assert frame_format(wide) == {
+        "aspect_ratio": "16:9",
+        "orientation": "horizontal",
+        "resolution": "1920x1080",
+    }
+    assert frame_format(Report(inputs=None)) is None
+    assert frame_format(Report(inputs={"analysis": {"probe": {"width": "x"}}})) is None

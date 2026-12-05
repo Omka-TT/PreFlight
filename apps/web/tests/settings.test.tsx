@@ -52,11 +52,11 @@ describe("условия и политика", () => {
   it("помечены как черновик, без обещаний результата, с подстановкой продавца", async () => {
     const { LegalPage } = await import("@/components/legal-page");
     const legal = getMessages().legal;
-    const terms = render(<LegalPage document={legal.terms} />);
+    const terms = render(<LegalPage text={legal} document={legal.terms} />);
     expect(terms).toContain("Черновик");
     expect(terms).toContain("не гарантируют просмотры");
     expect(terms).not.toContain("{seller}");
-    const privacy = render(<LegalPage document={legal.privacy} />);
+    const privacy = render(<LegalPage text={legal} document={legal.privacy} />);
     // Обязательства из CLAUDE.md: обработчики, обложки, оплаты без привязки, удаление.
     for (const fragment of [
       "Groq",
@@ -67,6 +67,21 @@ describe("условия и политика", () => {
     ]) {
       expect(privacy).toContain(fragment);
     }
+  });
+
+  it("на английском и кыргызском — переведённый текст без плашки «только на русском»", async () => {
+    const { LegalPage } = await import("@/components/legal-page");
+    const en = getMessages("en").legal;
+    const enTerms = render(<LegalPage text={en} document={en.terms} />);
+    expect(enTerms).toContain("Terms of Service");
+    expect(enTerms).toContain("do not guarantee views");
+    expect(enTerms).toContain("Draft");
+    expect(enTerms).not.toContain("Условия использования");
+    const ky = getMessages("ky").legal;
+    const kyPrivacy = render(<LegalPage text={ky} document={ky.privacy} />);
+    expect(kyPrivacy).toContain("Купуялык саясаты");
+    expect(kyPrivacy).toContain("Франкфурт");
+    expect(kyPrivacy).not.toContain("Политика конфиденциальности");
   });
 });
 

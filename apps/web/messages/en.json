@@ -93,9 +93,9 @@
       }
     },
     "termsBefore": "I accept the ",
-    "termsLink": "Terms of Service (RU)",
+    "termsLink": "Terms of Service",
     "termsMiddle": " and ",
-    "privacyLink": "Privacy Policy (RU)",
+    "privacyLink": "Privacy Policy",
     "termsAfter": "",
     "errors": {
       "emailInvalid": "Enter a valid email",
@@ -152,11 +152,11 @@
   },
   "home": {
     "title": "Check your video before posting",
-    "modeReviewHint": "Upload a finished vertical video and get a diagnosis before you post.",
+    "modeReviewHint": "Upload a finished video in any format (9:16, 16:9, 4:3 or 1:1) and get a diagnosis before you post.",
     "dropTitle": "Drop your video here",
     "dropButton": "Choose file",
-    "dropHint": "MP4 or MOV, up to {limit} MB",
-    "dropHintUnknown": "MP4 or MOV",
+    "dropHint": "MP4 or MOV, up to {limit} MB · any frame format: 9:16, 16:9, 4:3, 1:1",
+    "dropHintUnknown": "MP4 or MOV · any frame format: 9:16, 16:9, 4:3, 1:1",
     "optionsTitle": "Options",
     "language": "Video language",
     "languages": {
@@ -234,8 +234,8 @@
   },
   "settings": {
     "documents": "Documents",
-    "terms": "Terms of Service (RU)",
-    "privacy": "Privacy Policy (RU)",
+    "terms": "Terms of Service",
+    "privacy": "Privacy Policy",
     "deleteData": {
       "title": "Delete all my data",
       "description": "We'll delete your projects, videos, covers, reports, coach chats, notes and post results. This can't be undone.",
@@ -673,8 +673,8 @@
       "steps": [
         {
           "title": "Upload a draft",
-          "text": "A vertical video up to {paidLength}. Only you see the check, and the file is deleted after two days.",
-          "textFallback": "A vertical video straight from your phone. Only you see the check, and the file is deleted after two days."
+          "text": "A video in any format (9:16, 16:9, 4:3, 1:1) up to {paidLength}. Only you see the check, and the file is deleted after two days.",
+          "textFallback": "A video in any format (9:16, 16:9, 4:3 or 1:1) straight from your phone. Only you see the check, and the file is deleted after two days."
         },
         {
           "title": "Get a timestamped breakdown",
@@ -758,8 +758,8 @@
       "tagline": "Check and polish your short video before you post.",
       "product": "Product",
       "legal": "Documents",
-      "terms": "Terms of Service (RU)",
-      "privacy": "Privacy Policy (RU)",
+      "terms": "Terms of Service",
+      "privacy": "Privacy Policy",
       "copyright": "© {year} PreFlight"
     },
     "currency": {
@@ -793,8 +793,7 @@
   "locale": {
     "label": "Interface language",
     "settingsTitle": "Language",
-    "settingsHint": "Your interface, video breakdowns and coach answers will be in this language. Reports you already have stay in the language they were made in.",
-    "legalOnlyRussian": "This document is available in Russian only for now. Below is the Russian text."
+    "settingsHint": "Your interface, video breakdowns and coach answers will be in this language. Reports you already have stay in the language they were made in."
   },
   "brandPage": {
     "subtitle": "Tell us about your channel — reviews and the coach will take your niche, audience and style into account. Scores are calculated the same way for everyone; only the wording of the tips changes.",
@@ -906,5 +905,130 @@
     "title": "This page doesn't exist",
     "description": "The link may be outdated, or there's a typo in the address.",
     "back": "Go to home"
+  },
+  "legal": {
+    "draft": "Draft. This document has not yet been reviewed by a lawyer and will be finalized before launch.",
+    "updated": "Version of {date}",
+    "back": "Back to home",
+    "sellerUnknown": "[the provider will be named]",
+    "emailUnknown": "[a contact email will be provided]",
+    "terms": {
+      "title": "Terms of Service",
+      "sections": [
+        {
+          "title": "1. About the service",
+          "paragraphs": [
+            "PreFlight is a web service for creators of short videos. It checks a video before you post it: it measures technical parameters (duration, loudness, pauses, cuts) and uses artificial intelligence to assess the hook, pace, sound, subtitles, clarity and call to action, and then suggests what to fix. Videos in any frame format are accepted (9:16, 16:9, 4:3, 1:1). An AI coach is also available to answer questions about the report.",
+            "The service is provided by {seller} (\"we\"). Contact: {email}."
+          ]
+        },
+        {
+          "title": "2. The score is a diagnosis, not a forecast",
+          "paragraphs": [
+            "The score and the advice are a diagnosis based on video analysis. They do not guarantee views, reach, followers or income. Platform algorithms, your audience and the time of posting are beyond our control.",
+            "Some assessments are made by artificial intelligence, and it can make mistakes. The report shows what was measured by code and what was assessed by AI. The decision to publish is yours."
+          ]
+        },
+        {
+          "title": "3. Account",
+          "paragraphs": [
+            "You need an account to use the service: with an email and password or through Google. You are responsible for keeping your password safe and for actions taken in your account. You must be at least 16 years old to use the service.",
+            "We may suspend an account if it is used to violate these terms or the law."
+          ]
+        },
+        {
+          "title": "4. Your videos and your rights to them",
+          "paragraphs": [
+            "You keep the rights to your videos. By uploading a video, you confirm that you are entitled to use it and allow us to process it only to run the service: analysis, the report, the project cover and the coach's answers.",
+            "You may not upload material that breaks the law or infringes the rights of others: other people's videos without permission, child abuse material, calls for violence, or other people's personal data without their consent."
+          ]
+        },
+        {
+          "title": "5. Free checks and payment",
+          "paragraphs": [
+            "A limited number of checks is free for the lifetime of the account (currently 3), for videos of limited length. Deleting your data or registering again does not restore free checks.",
+            "Paid access is valid for 30 days from payment and does not renew automatically. The price, the number of checks and other limits are shown on the \"Plan\" page at the time of payment. Access is currently granted manually after the transfer.",
+            "[Refund terms will be added before launch.]"
+          ]
+        },
+        {
+          "title": "6. Availability and liability",
+          "paragraphs": [
+            "The service is provided \"as is\". We try to keep it running without interruptions, but a check may be delayed or fail because of outages of external services (speech recognition, video analysis, storage). If a check fails, it is not counted against your limit.",
+            "We are not responsible for the results of your posts or for decisions made on the basis of the report or the coach's answers."
+          ]
+        },
+        {
+          "title": "7. Changes to these terms",
+          "paragraphs": [
+            "We may change these terms. We will announce significant changes in advance in the service or by email. By continuing to use the service, you accept the new version.",
+            "[The governing law and the dispute procedure will be added before launch.]"
+          ]
+        }
+      ]
+    },
+    "privacy": {
+      "title": "Privacy Policy",
+      "sections": [
+        {
+          "title": "1. Who processes your data",
+          "paragraphs": [
+            "The data controller is {seller}. For questions about your data, write to {email}."
+          ]
+        },
+        {
+          "title": "2. What data we collect",
+          "paragraphs": [
+            "Account: your email; if you sign in with Google, your name and profile picture from Google. Your password is stored by the Supabase sign-in service as a hash; we never see it. The date you accepted the terms.",
+            "Your answers after registration and your channel profile (\"Brand\" section): platforms, niche, audience, tone and goal. The AI and the coach use them to make the advice relevant.",
+            "Your content plan (\"Calendar\" section): titles of posts and ideas, dates, platforms, statuses and notes.",
+            "Videos and everything derived from them: the file itself, a cover frame, recognized speech (words and timing), measurements, the report and the advice.",
+            "Coach: your messages, the coach's answers and the notes it has saved.",
+            "Post results, if you enter them (views per platform).",
+            "Service data: an activity log (checks, comparisons, exports, links), limit counters and technical error logs. Videos, audio and speech text never go into the logs.",
+            "Payments: amount, date and payment number."
+          ]
+        },
+        {
+          "title": "3. Who we share data with",
+          "paragraphs": [
+            "Supabase: database, sign-in and file storage. Data is stored in the European Union (Frankfurt, Germany).",
+            "Groq: the audio track of the video, for speech recognition.",
+            "Google (Gemini API): the video and frames, for analysis; the coach's messages, if the coach runs on Gemini. [Before launch: the paid API tier, under which Google does not use the data to improve its products; verify before publishing.]",
+            "Anthropic: the coach's messages, if the coach runs on Claude.",
+            "Sentry: technical details of errors (the error, page, browser, account identifier), without the content of videos, speech, chats, email addresses or IP addresses. Data is stored in the European Union.",
+            "Hetzner: the servers the service runs on (Germany). [The email provider will be named once chosen.]",
+            "Cloudflare (Turnstile): the \"not a robot\" check at sign-in and registration: technical details about your browser and your IP address for the duration of the check.",
+            "Each of them receives data only to process it on our behalf. We do not sell data or share it for advertising."
+          ]
+        },
+        {
+          "title": "4. How long we keep data",
+          "paragraphs": [
+            "The original video is deleted from storage 48 hours after the check. The report, recognized speech, measurements and the cover frame are kept until you delete the project or all your data.",
+            "Chats, notes, results, the channel profile and the content plan are kept until you delete them. Error logs are kept for no longer than 90 days."
+          ]
+        },
+        {
+          "title": "5. Deleting your data",
+          "paragraphs": [
+            "In \"Settings\" there is a \"Delete all my data\" button. It deletes your projects, videos, covers, reports, speech, chats, notes, results, channel profile, content plan and activity log, and, if you wish, the account itself.",
+            "What remains after deletion: the free-check counter as a hash of your email, not linked to an account (otherwise deletion would give new free checks); the limit counter for the current month; and payment records not linked to an account (amount, date and payment number), which are required for accounting."
+          ]
+        },
+        {
+          "title": "6. Cookies and browser storage",
+          "paragraphs": [
+            "We use only necessary cookies: to keep you signed in and to remember the interface language you chose. The browser also stores the list of reports you have already opened (for the animation). There are no advertising or third-party trackers."
+          ]
+        },
+        {
+          "title": "7. Your rights",
+          "paragraphs": [
+            "You can find out what data we store about you, correct it or delete it. Deletion is available in \"Settings\"; anything else on request to {email}. We will reply within 30 days."
+          ]
+        }
+      ]
+    }
   }
 }
