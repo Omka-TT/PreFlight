@@ -9,11 +9,32 @@ COPY package.json package-lock.json ./
 COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
 # Точные версии из package-lock.json (он должен совпадать с package.json).
-RUN npm ci --no-audit --no-fund
+# package-lock.json пишется на Windows, и npm кладёт в него только нативные пакеты Windows
+# (lightningcss-win32-x64-msvc, @next/swc-win32-x64-msvc…): на Linux `npm ci` их пропускает,
+# а линуксовых в lock нет. Поэтому после ci ставятся те же пакеты для Linux той же версии
+# (первая выкладка 07.12.2026: «Cannot find module ../lightningcss.linux-x64-gnu.node»).
+# Пакеты, которые npm положил внутрь apps/web (другая версия, чем в корне), — тоже в сборку.
+RUN npm ci --no-audit --no-fund \
+ && native="$(node -e ' \
+      const lock = require("./package-lock.json").packages; \
+      const arch = process.arch; \
+      const out = []; \
+      for (const [path, info] of Object.entries(lock)) { \
+        const name = path.replace(/^.*node_modules\//, ""); \
+        if (!/win32-x64/.test(name)) continue; \
+        if (!/^(@next\/swc|lightningcss|@tailwindcss\/oxide|@img\/sharp)-/.test(name)) continue; \
+        const linux = name.replace("win32-x64-msvc", `linux-${arch}-gnu`).replace("win32-x64", `linux-${arch}`); \
+        out.push(`${linux}@${info.version}`); \
+      } \
+      console.log(out.join(" "));')" \
+ && echo "Нативные пакеты Linux: $native" \
+ && npm install --no-save --no-audit --no-fund $native \
+ && mkdir -p apps/web/node_modules
 
 FROM node:22-trixie-slim AS build
 WORKDIR /repo
 COPY --from=deps /repo/node_modules ./node_modules
+COPY --from=deps /repo/apps/web/node_modules ./apps/web/node_modules
 COPY package.json package-lock.json ./
 COPY packages/shared ./packages/shared
 COPY apps/web ./apps/web
