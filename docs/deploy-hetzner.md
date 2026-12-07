@@ -89,6 +89,20 @@ docker compose -f docker-compose.prod.yml exec api python /srv/scripts/latency_c
 загрузка и проверка ролика, тренер, оплата (кнопки в Telegram), публичная ссылка, Sentry
 (ошибка в консоли браузера доходит в проект `preflight-web`).
 
+### Первая выкладка 07.12.2026 (preflight-ai.site): что сломалось
+
+- `api` и `worker` собирали один образ параллельно («preflight-api:latest already exists») —
+  теперь образ собирает только `api`, воркер берёт готовый (`pull_policy: never`).
+- `package-lock.json` с Windows содержит только нативные пакеты win32 (lightningcss,
+  `@next/swc`, `@tailwindcss/oxide`, sharp) — Dockerfile web ставит их линуксовые версии
+  той же версии после `npm ci`; `apps/web/node_modules` копируется в сборку.
+- `DATABASE_URL` без хоста пулера: строку брать целиком из Connect → Session pooler
+  (`postgresql://postgres.<ref>:<пароль>@aws-…pooler.supabase.com:5432/postgres`).
+- Репозиторий закрытый, а клон сделан по https без доступа: `git pull` на сервере не
+  работает, пока не добавлен Deploy key из раздела 3 и `git remote set-url origin
+git@github.com:Omka-TT/PreFlight.git`.
+- Сервер не обязательно Hetzner: на DigitalOcean правила firewall — Cloud Firewall дроплета.
+
 ## 6. Обновление и откат
 
 С компьютера: коммит и `git push`. На сервере:
