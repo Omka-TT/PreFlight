@@ -74,6 +74,25 @@ INTERRUPTED_NOTE = "\n\n(Ответ прервался: тренер време�
 INTERNAL_ERROR = "Что-то пошло не так. Попробуй ещё раз"
 BROKEN_ANSWER = "Ответ прервался: тренер временно недоступен. Нажми «Повторить»"
 DEADLINE_ANSWER = "Тренер не успел ответить вовремя. Нажми «Повторить»"
+# Тексты сбоя провайдера для пользователя — по коду ошибки (08.12.2026): без названий моделей
+# и ответов провайдера (они только в логе). Переводятся каталогом app/core/messages.py.
+COACH_UNAVAILABLE = "AI-тренер временно недоступен. Попробуй ещё раз чуть позже"
+COACH_LIMIT = "Слишком много запросов к AI-тренеру. Попробуй чуть позже"
+COACH_NO_ANSWER = "Не удалось получить ответ. Попробуй повторить запрос"
+
+
+def coach_error_message(exc: ExternalServiceError) -> str:
+    """Текст для пользователя по коду ошибки; техническая причина остаётся в логе."""
+    if exc.message == DEADLINE_ANSWER:
+        return DEADLINE_ANSWER
+    if exc.code == "interrupted":
+        return BROKEN_ANSWER
+    if exc.code in {"rate_limited", "quota_exceeded"}:
+        return COACH_LIMIT
+    if exc.code in {"invalid_response", "rejected"}:
+        return COACH_NO_ANSWER
+    return COACH_UNAVAILABLE
+
 
 Event = dict[str, Any]
 
@@ -176,7 +195,7 @@ def run_answer(
     limits = config.limits
     run = db.get(AgentRun, setup.run_id)
     if run is None or run.user_id != user.id:
-        yield {"type": "error", "message": INTERNAL_ERROR, "retryable": True}
+        yield {"type": "error", "code": "internal", "message": INTERNAL_ERROR, "retryable": True}
         return
     ctx = ToolContext(
         db=db,
@@ -212,7 +231,7 @@ def run_answer(
             "Тренер не уложился в срок ответа",
             extra={"run_id": str(run.id), "deadline_sec": limits.answer_deadline_sec},
         )
-        return ExternalServiceError("Тренер", DEADLINE_ANSWER, retryable=True)
+        return ExternalServiceError("Тренер", DEADLINE_ANSWER, retryable=True, code="timeout")
 
     try:
         yield {"type": "start", "run_id": str(run.id)}
@@ -271,7 +290,9 @@ def run_answer(
                     else:
                         end = event
                 if end is None:
-                    raise ExternalServiceError("Тренер", "Ответ оборвался", retryable=True)
+                    raise ExternalServiceError(
+                        "Тренер", "Ответ оборвался", retryable=True, code="interrupted"
+                    )
             except ExternalServiceError as exc:
                 # До первого слова повторы и запасные модели уже были (retry.py). Обрыв
                 # посреди показанного текста — один раз пишем ответ заново целиком.
@@ -419,14 +440,21 @@ def run_answer(
         log_provider_error("Тренер не ответил", exc, run.id, totals.steps + 1)
         _fail(db, run, setup, totals, exc.service, deps)
         finished = True
-        message = BROKEN_ANSWER if shown and exc.message != DEADLINE_ANSWER else exc.message
-        yield {"type": "error", "message": message, "retryable": exc.retryable or shown}
+        message = (
+            BROKEN_ANSWER if shown and exc.message != DEADLINE_ANSWER else coach_error_message(exc)
+        )
+        yield {
+            "type": "error",
+            "code": "interrupted" if message == BROKEN_ANSWER else exc.code,
+            "message": message,
+            "retryable": exc.retryable or shown,
+        }
     except Exception:
         db.rollback()
         logger.exception("Сбой цикла тренера")
         _fail(db, run, setup, totals, "internal", deps)
         finished = True
-        yield {"type": "error", "message": INTERNAL_ERROR, "retryable": True}
+        yield {"type": "error", "code": "internal", "message": INTERNAL_ERROR, "retryable": True}
     finally:
         if not finished:
             # Клиент закрыл соединение: запуск отменён, показанный текст не сохраняется.
@@ -598,7 +626,7 @@ def _rewrite(
         if isinstance(event, TurnEnd):
             end = event
     if end is None:
-        raise ExternalServiceError("Тренер", "Ответ оборвался", retryable=True)
+        raise ExternalServiceError("Тренер", "Ответ оборвался", retryable=True, code="interrupted")
     totals.add(end, deps.config)
     logger.info(
         "Ответ тренера написан заново",
@@ -606,7 +634,9 @@ def _rewrite(
     )
     text = end.message.text.strip()
     if not text:
-        raise ExternalServiceError("Тренер", "Пустой ответ после обрыва", retryable=True)
+        raise ExternalServiceError(
+            "Тренер", "Пустой ответ после обрыва", retryable=True, code="invalid_response"
+        )
     return text
 
 

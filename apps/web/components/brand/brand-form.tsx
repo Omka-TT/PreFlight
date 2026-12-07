@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { useUserId } from "@/components/shell/user-context";
 import { ErrorRetry } from "@/components/ui/error-retry";
@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getBrand, updateBrand } from "@/lib/api-client";
 import type { BrandProfileInput } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { clearDraft, readDraft, writeDraft } from "@/lib/form-draft";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +60,51 @@ const EMPTY: Required<BrandProfileInput> = {
   platforms: [],
 };
 
-/** «Бренд»: профиль канала. Сохраняется целиком; учитывается в разборах и тренере. */
+type BrandValue = Required<BrandProfileInput>;
+
+const oneOf = <T extends string>(items: readonly T[], value: unknown): T | null =>
+  typeof value === "string" && (items as readonly string[]).includes(value) ? (value as T) : null;
+const textOf = (value: unknown, max: number): string =>
+  typeof value === "string" ? value.slice(0, max) : "";
+
+/** Черновик из sessionStorage: только известные значения, иначе — нет черновика. */
+export function parseBrandDraft(raw: unknown): BrandValue | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  return {
+    niche: oneOf(NICHES, item.niche),
+    niche_details: textOf(item.niche_details, LIMITS.niche_details),
+    audience: textOf(item.audience, LIMITS.audience),
+    tone: oneOf(TONES, item.tone),
+    tone_details: textOf(item.tone_details, LIMITS.tone_details),
+    goal: oneOf(GOALS, item.goal),
+    platforms: Array.isArray(item.platforms)
+      ? PLATFORMS.filter((platform) => (item.platforms as unknown[]).includes(platform))
+      : [],
+  };
+}
+
+/** Одинаковы ли два профиля (платформы — без учёта порядка). */
+export function sameBrand(a: BrandValue, b: BrandValue): boolean {
+  return (
+    a.niche === b.niche &&
+    a.niche_details === b.niche_details &&
+    a.audience === b.audience &&
+    a.tone === b.tone &&
+    a.tone_details === b.tone_details &&
+    a.goal === b.goal &&
+    a.platforms.length === b.platforms.length &&
+    a.platforms.every((platform) => b.platforms.includes(platform))
+  );
+}
+
+const draftKey = (userId: string) => `brand:${userId}`;
+
+/**
+ * «Бренд»: профиль канала. Сохраняется целиком; учитывается в разборах и тренере.
+ * Несохранённые правки — черновик вкладки (переживают смену языка и обновление страницы),
+ * рядом с кнопкой видно, сохранено ли всё.
+ */
 export function BrandForm() {
   const userId = useUserId();
   const queryClient = useQueryClient();
@@ -78,9 +123,17 @@ export function BrandForm() {
     },
   });
   // null — пользователь ещё не правил форму: показываем сохранённый профиль.
-  const [draft, setDraft] = useState<Required<BrandProfileInput> | null>(null);
+  const [draft, setDraft] = useState<BrandValue | null>(() =>
+    readDraft(draftKey(userId), parseBrandDraft),
+  );
   const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
+  // «Сохранено» — ключом словаря: после смены языка текст тоже переводится.
+  const [status, setStatus] = useState<{ ok: true } | { ok: false; message: string } | null>(null);
+
+  useEffect(() => {
+    if (draft) writeDraft(draftKey(userId), draft);
+    else clearDraft(draftKey(userId));
+  }, [draft, userId]);
 
   if (brand.isPending) {
     return (
@@ -103,7 +156,7 @@ export function BrandForm() {
   }
 
   const saved = brand.data;
-  const value: Required<BrandProfileInput> = draft ?? {
+  const stored: BrandValue = {
     niche: saved.niche ?? null,
     niche_details: saved.niche_details ?? "",
     audience: saved.audience ?? "",
@@ -112,10 +165,18 @@ export function BrandForm() {
     goal: saved.goal ?? null,
     platforms: saved.platforms ?? [],
   };
+  const value: BrandValue = draft ?? stored;
+  const dirty = draft !== null && !sameBrand(draft, stored);
 
   function change(patch: Partial<BrandProfileInput>) {
     setStatus(null);
-    setDraft({ ...EMPTY, ...value, ...patch });
+    // От последнего черновика, а не от значения этой отрисовки: две быстрые правки подряд
+    // (выбор и ввод до перерисовки) не затирают друг друга.
+    setDraft((previous) => {
+      const next = { ...EMPTY, ...(previous ?? stored), ...patch };
+      // Вернули как было — черновика нет, форма снова «всё сохранено».
+      return sameBrand(next, stored) ? null : next;
+    });
   }
 
   async function save(event: FormEvent) {
@@ -133,7 +194,7 @@ export function BrandForm() {
     }
     queryClient.setQueryData([BRAND_QUERY_KEY, userId], result.data);
     setDraft(null);
-    setStatus({ ok: true, message: text.saved });
+    setStatus({ ok: true });
   }
 
   return (
@@ -235,14 +296,21 @@ export function BrandForm() {
         <Button type="submit" loading={pending}>
           {text.save}
         </Button>
-        <p className="text-muted-foreground text-xs">{text.usedBy}</p>
+        <p
+          data-testid="brand-save-state"
+          aria-live="polite"
+          className={cn("text-xs font-medium", dirty ? "text-warning" : "text-muted-foreground")}
+        >
+          {dirty ? text.unsaved : text.upToDate}
+        </p>
       </div>
+      <p className="text-muted-foreground -mt-4 text-xs">{text.usedBy}</p>
       {status ? (
         <p
           role={status.ok ? "status" : "alert"}
           className={status.ok ? "text-success text-sm" : "text-danger text-sm"}
         >
-          {status.message}
+          {status.ok ? text.saved : status.message}
         </p>
       ) : null}
     </form>

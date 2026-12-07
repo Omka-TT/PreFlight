@@ -107,6 +107,34 @@ EXACT: dict[str, tuple[str, str]] = {
         "The source wasn't found in storage. Upload the video again",
         "Баштапкы файл сактагычтан табылган жок. Видеону кайра жүктө",
     ),
+    # Сбои ИИ по коду ошибки (08.12.2026): проверка видео (processing.analysis_error) и тренер
+    # (loop.coach_error_message). Без названий моделей и ответов провайдера.
+    "AI-анализ временно недоступен. Проверка не списана. Попробуй немного позже": (
+        "AI analysis is temporarily unavailable. No check was used. Please try again shortly",
+        "ЖИ-талдоо убактылуу жеткиликсиз. Текшерүү чегерилген жок. Бир аздан кийин кайра "
+        "аракет кылып көр",
+    ),
+    "Превышен лимит запросов к AI-анализу. Проверка не списана. Попробуй позже": (
+        "The AI analysis request limit has been reached. No check was used. Please try again later",
+        "ЖИ-талдоого суроо-талаптардын чеги ашты. Текшерүү чегерилген жок. Кийинчерээк кайра "
+        "аракет кылып көр",
+    ),
+    "Не удалось проанализировать видео. Проверка не списана. Попробуй ещё раз": (
+        "Video analysis failed. No check was used. Please try again",
+        "Видеону талдоо мүмкүн болгон жок. Текшерүү чегерилген жок. Кайра аракет кылып көр",
+    ),
+    "AI-тренер временно недоступен. Попробуй ещё раз чуть позже": (
+        "The AI coach is temporarily unavailable. Please try again shortly",
+        "ЖИ-тренер убактылуу жеткиликсиз. Бир аздан кийин кайра аракет кылып көр",
+    ),
+    "Слишком много запросов к AI-тренеру. Попробуй чуть позже": (
+        "Too many requests to the AI coach. Please try again a little later",
+        "ЖИ-тренерге суроо-талаптар өтө көп. Бир аздан кийин кайра аракет кылып көр",
+    ),
+    "Не удалось получить ответ. Попробуй повторить запрос": (
+        "We couldn't get an answer. Please try again",
+        "Жооп алуу мүмкүн болгон жок. Кайра аракет кылып көр",
+    ),
     "Сервис оценки сейчас недоступен. Нажми «Проверить» ещё раз через несколько минут": (
         "The rating service is unavailable right now. Tap “Check” again in a few minutes",
         "Баалоо кызматы азыр иштебей жатат. Бир нече мүнөттөн кийин «Текшерүүнү» кайра бас",

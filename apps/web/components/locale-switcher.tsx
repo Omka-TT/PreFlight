@@ -2,10 +2,27 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ChevronDown, Globe, LoaderCircle } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+  type KeyboardEvent,
+} from "react";
 
 import { updateLocale } from "@/lib/api-client";
-import { LOCALE_COOKIE, LOCALES, currentLocale, getMessages, type Locale } from "@/lib/i18n";
+import {
+  LOCALE_COOKIE,
+  LOCALES,
+  currentLocale,
+  getMessages,
+  setBrowserLocale,
+  type Locale,
+} from "@/lib/i18n";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 import { cn } from "@/lib/utils";
 
@@ -24,15 +41,48 @@ export const MENU_MOTION = {
   transition: { duration: 0.15, ease: [0.16, 1, 0.3, 1] },
 } as const;
 
-/** Запоминает язык в cookie (и в профиле, если вошёл) и перезагружает страницу. */
+/**
+ * Запоминает язык в cookie (и в профиле, если вошёл) и переключает интерфейс без перезагрузки
+ * страницы. До 08.12.2026 страница перезагружалась, и пропадали выбранный файл чека и
+ * несохранённые поля форм.
+ */
 export async function chooseLocale(locale: Locale, persist: boolean): Promise<void> {
   document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=${YEAR_SEC}; samesite=lax`;
+  setBrowserLocale(locale);
   if (persist) {
     const token = await getBrowserAccessToken();
     // Не сохранилось в профиле — язык всё равно сменится (cookie), повторится при следующей смене.
     if (token) await updateLocale(token, locale).catch(() => undefined);
   }
-  window.location.reload();
+}
+
+/** Перезапросить ли запрос при смене языка: запросы-записи и ссылки на видео — нет. */
+export function refetchOnLocaleChange(query: { meta?: Record<string, unknown> }): boolean {
+  return query.meta?.keepOnLocaleChange !== true;
+}
+
+/**
+ * Смена языка с обновлением экрана: серверная часть страницы приходит заново (router.refresh,
+ * без перезагрузки — состояние клиентских компонентов сохраняется), данные с сервера с текстами
+ * на языке запроса перезапрашиваются. Возвращает признак «идёт смена».
+ */
+export function useChangeLocale(): [
+  pending: boolean,
+  change: (locale: Locale, persist: boolean) => Promise<void>,
+] {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [pending, startTransition] = useTransition();
+  const change = useCallback(
+    async (locale: Locale, persist: boolean) => {
+      await chooseLocale(locale, persist);
+      startTransition(() => router.refresh());
+      // Запросы-записи (открытие платежа) помечены keepOnLocaleChange и не повторяются.
+      await queryClient.invalidateQueries({ predicate: refetchOnLocaleChange });
+    },
+    [router, queryClient],
+  );
+  return [pending, change];
 }
 
 /**
@@ -59,6 +109,7 @@ export function LocaleSwitcher({
   const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<Locale | null>(null);
+  const [, changeLocale] = useChangeLocale();
 
   useEffect(() => {
     if (!open) return;
@@ -81,8 +132,12 @@ export function LocaleSwitcher({
       close();
       return;
     }
+    if (pending) return; // повторное нажатие во время смены не запускает вторую
     setPending(locale);
-    void chooseLocale(locale, persist);
+    void changeLocale(locale, persist).finally(() => {
+      setPending(null);
+      setOpen(false);
+    });
   }
 
   function onMenuKey(event: KeyboardEvent<HTMLDivElement>) {

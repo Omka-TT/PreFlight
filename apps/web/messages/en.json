@@ -373,7 +373,21 @@
       "title": "The check failed",
       "overloaded": "The analysis service is overloaded",
       "retry": "Try again",
-      "notRetryable": "Upload a different file on the home page."
+      "notRetryable": "Upload a different file on the home page.",
+      "reasons": {
+        "ai_unavailable": {
+          "title": "AI analysis is temporarily unavailable",
+          "text": "No check was used. Please try again shortly."
+        },
+        "ai_rate_limited": {
+          "title": "The AI analysis request limit has been reached",
+          "text": "No check was used. Please try again later."
+        },
+        "analysis_failed": {
+          "title": "Video analysis failed",
+          "text": "No check was used. Please try again."
+        }
+      }
     },
     "sourceGone": "The video was deleted: source files are kept for 48 hours after a check. To check again, upload the video again.",
     "report": {
@@ -486,7 +500,13 @@
       "logResultConfirmed": "Saved"
     },
     "typing": "The producer is typing",
-    "streamTimeout": "No answer came: the connection to the server dropped. Tap “Try again”"
+    "streamTimeout": "No answer came: the connection to the server dropped. Tap “Try again”",
+    "errors": {
+      "unavailable": "The AI coach is temporarily unavailable. Please try again shortly",
+      "limit": "Too many requests to the AI coach. Please try again a little later",
+      "noAnswer": "We couldn't get an answer. Please try again",
+      "interrupted": "The answer was cut off: the coach is temporarily unavailable. Tap “Try again”"
+    }
   },
   "versions": {
     "label": "Version",
@@ -850,7 +870,9 @@
       "sales": "Sales and leads",
       "reach": "Reach",
       "other": "Other"
-    }
+    },
+    "unsaved": "You have unsaved changes",
+    "upToDate": "All changes saved"
   },
   "calendarPage": {
     "subtitle": "Plan when and where your videos go out. The check score is right there — put your strongest videos on the next few days.",
@@ -910,7 +932,8 @@
       "November",
       "December"
     ],
-    "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    "emptyDay": "Nothing planned for this day"
   },
   "notFound": {
     "title": "This page doesn't exist",

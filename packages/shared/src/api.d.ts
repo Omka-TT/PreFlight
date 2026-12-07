@@ -1345,7 +1345,7 @@ export interface components {
             /** Progress */
             progress: number;
             /** Reason */
-            reason?: ("overloaded" | "paywall") | null;
+            reason?: ("overloaded" | "paywall" | "ai_unavailable" | "ai_rate_limited" | "analysis_failed") | null;
             /** Retryable */
             retryable: boolean;
             /**

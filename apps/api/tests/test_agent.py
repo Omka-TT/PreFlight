@@ -488,7 +488,13 @@ def test_failure_before_first_word_is_not_counted_and_leaves_no_duplicate(
 
     events = _events(_chat(client, auth_headers, message="Привет"))
 
-    assert events[-1] == {"type": "error", "message": "Тренер сейчас недоступен", "retryable": True}
+    # Пользователь видит текст по коду, без технической причины и названий моделей.
+    assert events[-1] == {
+        "type": "error",
+        "code": "unavailable",
+        "message": "AI-тренер временно недоступен. Попробуй ещё раз чуть позже",
+        "retryable": True,
+    }
     run = db.scalars(select(AgentRun)).one()
     assert run.status == "failed" and run.counted is False
     assert db.scalars(select(ChatMessage)).all() == []
@@ -1458,7 +1464,11 @@ def test_stream_errors_follow_language(
         json={"project_id": str(project.id), "message": "Хукту кантип оңдойм?"},
     )
     errors = [event for event in _events(response) if event["type"] == "error"]
-    assert errors and errors[-1]["message"] == "Жооп үзүлүп калды"
+    assert (
+        errors
+        and errors[-1]["message"]
+        == "ЖИ-тренер убактылуу жеткиликсиз. Бир аздан кийин кайра аракет кылып көр"
+    )
 
 
 def test_code_answers_and_checks_in_other_languages() -> None:

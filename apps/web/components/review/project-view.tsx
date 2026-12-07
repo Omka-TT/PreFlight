@@ -34,6 +34,7 @@ import {
 import { getProject, listVersions, startReview } from "@/lib/api-client";
 import type { Job, ProjectStatus, VersionList } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { analysisFailure, isAnalysisFailReason } from "@/lib/user-errors";
 import { PROJECTS_QUERY_KEY } from "@/lib/projects-query";
 import {
   ApiQueryError,
@@ -302,7 +303,12 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
   }
 
   const again = start.again;
-  const overloaded = status.job?.status === "failed" && status.job.reason === "overloaded";
+  // Временный сбой сервиса: кнопка «Повторить» вместо «Проверить ещё раз».
+  const overloaded =
+    status.job?.status === "failed" &&
+    (status.job.reason === "overloaded" ||
+      status.job.reason === "ai_unavailable" ||
+      status.job.reason === "ai_rate_limited");
   return (
     <section className="surface p-5 md:p-6">
       {again ? null : (
@@ -436,6 +442,8 @@ export function etaText(seconds: number): string {
 }
 
 function FailedPanel({ job }: { job: Job }) {
+  // Сбой ИИ-анализа — заголовок и текст по причине из словаря, без технических деталей.
+  const analysis = isAnalysisFailReason(job.reason) ? analysisFailure(job.reason) : null;
   return (
     <section
       role="alert"
@@ -444,13 +452,15 @@ function FailedPanel({ job }: { job: Job }) {
       <CircleAlert className="text-danger mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
       <div>
         <h2 className="font-semibold">
-          {job.reason === "overloaded"
-            ? text.failed.overloaded
-            : job.reason === "paywall"
-              ? text.start.paywallTitle
-              : text.failed.title}
+          {analysis
+            ? analysis.title
+            : job.reason === "overloaded"
+              ? text.failed.overloaded
+              : job.reason === "paywall"
+                ? text.start.paywallTitle
+                : text.failed.title}
         </h2>
-        <p className="mt-1 text-sm">{job.error}</p>
+        <p className="mt-1 text-sm">{analysis ? analysis.text : job.error}</p>
         {job.reason === "paywall" ? <PayLink /> : null}
         {job.retryable ? null : (
           <p className="text-muted-foreground mt-1 text-sm">

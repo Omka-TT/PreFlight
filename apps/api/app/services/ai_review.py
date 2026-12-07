@@ -262,6 +262,7 @@ def review_with_ai(
             SERVICE,
             f"Видео длиннее {config.ai_review.max_video_sec:g} с не отправляется на оценку",
             retryable=False,
+            code="input_rejected",
         )
 
     metrics_json = metrics_for_prompt(analysis, speech, language)
@@ -332,7 +333,10 @@ def review_with_ai(
 
     if last_valid is None:
         raise ExternalServiceError(
-            SERVICE, "Модель не вернула корректный ответ. Попробуй ещё раз", retryable=True
+            SERVICE,
+            "Модель не вернула корректный ответ. Попробуй ещё раз",
+            retryable=True,
+            code="invalid_response",
         )
     sanitized, replaced = _sanitize(last_valid, patterns, texts(report_language).hidden_promise)
     return AiReviewOutcome(

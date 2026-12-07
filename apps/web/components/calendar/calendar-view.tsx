@@ -35,13 +35,14 @@ const dayTitle = dateFormat({ weekday: "long", day: "numeric", month: "long" });
 
 type Editing = { post: CalendarPost | null; date: string } | null;
 
-/** «Календарь»: месяц сеткой (на телефоне — список по дням), балл у каждого ролика. */
+/** «Календарь»: месяц сеткой (на телефоне — компактная сетка и день), балл у каждого ролика. */
 export function CalendarView() {
   const userId = useUserId();
   const queryClient = useQueryClient();
   const today = isoDate(new Date());
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
   const [editing, setEditing] = useState<Editing>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const range = gridRange(month);
 
   const calendar = useQuery({
@@ -83,7 +84,15 @@ export function CalendarView() {
   const weeks = monthGrid(month);
   const monthKey = month.getMonth();
   const monthDays = weeks.flat().filter((day) => day.getMonth() === monthKey);
-  const listDays = monthDays.filter((day) => byDay.has(isoDate(day)) || isoDate(day) === today);
+  // Выбранный день на телефоне: свой выбор, если он в этом месяце, иначе сегодня или 1-е число.
+  const inMonth = (key: string | null) =>
+    key !== null && monthDays.some((day) => isoDate(day) === key);
+  const selected = inMonth(selectedDay)
+    ? (selectedDay as string)
+    : inMonth(today)
+      ? today
+      : isoDate(monthDays[0] ?? month);
+  const selectedItems = byDay.get(selected) ?? [];
 
   async function refresh() {
     setEditing(null);
@@ -191,47 +200,99 @@ export function CalendarView() {
               </div>
             </div>
 
-            {/* Телефон: список дней месяца с публикациями (и сегодня). */}
-            <div className="mt-4 space-y-4 md:hidden">
-              {listDays.length === 0 ? (
-                <p className="text-muted-foreground text-sm">{text.emptyMonth}</p>
-              ) : (
-                listDays.map((day) => {
+            {/* Телефон: компактная сетка месяца (точки — дни с публикациями), под ней
+                публикации выбранного дня. До 08.12.2026 был только список дней с записями,
+                и пустой месяц выглядел как пустой экран без календаря. */}
+            <div className="mt-4 md:hidden" data-testid="calendar-mobile">
+              <div className="text-muted-foreground grid grid-cols-7 text-center text-xs font-medium">
+                {text.weekdays.map((name) => (
+                  <div key={name} className="py-1">
+                    {name}
+                  </div>
+                ))}
+              </div>
+              <div
+                className="grid grid-cols-7 gap-y-1"
+                role="group"
+                aria-label={`${text.months[monthKey]} ${month.getFullYear()}`}
+              >
+                {weeks.flat().map((day) => {
                   const key = isoDate(day);
-                  const items = byDay.get(key) ?? [];
+                  const count = byDay.get(key)?.length ?? 0;
+                  const outside = day.getMonth() !== monthKey;
+                  const active = key === selected;
                   return (
-                    <div key={key}>
-                      <div className="flex items-center justify-between gap-2">
-                        <h3
-                          className={cn(
-                            "text-sm font-semibold first-letter:uppercase",
-                            key === today && "text-primary",
-                          )}
-                        >
-                          {dayTitle.format(day)}
-                        </h3>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`${text.add}: ${dayTitle.format(day)}`}
-                          onClick={() => setEditing({ post: null, date: key })}
-                        >
-                          <CalendarPlus className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                      </div>
-                      <div className="mt-1 space-y-2">
-                        {items.map((item) => (
-                          <PostChip
-                            key={item.id}
-                            post={item}
-                            onOpen={() => setEditing({ post: item, date: key })}
-                          />
-                        ))}
-                      </div>
-                    </div>
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={active}
+                      aria-label={formatMessage(text.dayLabel, {
+                        date: dayTitle.format(day),
+                        count,
+                      })}
+                      onClick={() => {
+                        if (outside) setMonth(startOfMonth(day));
+                        setSelectedDay(key);
+                      }}
+                      className={cn(
+                        "focus-visible:ring-ring mx-auto flex h-11 w-11 flex-col items-center justify-center rounded-full text-sm tabular-nums transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none",
+                        outside && "text-muted-foreground opacity-50",
+                        key === today && !active && "text-primary font-semibold",
+                        active
+                          ? "bg-primary text-primary-foreground font-semibold"
+                          : "hover:bg-muted",
+                      )}
+                    >
+                      {day.getDate()}
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "mt-0.5 h-1 w-1 rounded-full",
+                          count === 0
+                            ? "bg-transparent"
+                            : active
+                              ? "bg-primary-foreground"
+                              : "bg-primary",
+                        )}
+                      />
+                    </button>
                   );
-                })
-              )}
+                })}
+              </div>
+
+              <div className="border-border mt-4 border-t pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3
+                    className={cn(
+                      "text-sm font-semibold first-letter:uppercase",
+                      selected === today && "text-primary",
+                    )}
+                  >
+                    {dayTitle.format(parseIsoDate(selected))}
+                  </h3>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`${text.add}: ${dayTitle.format(parseIsoDate(selected))}`}
+                    onClick={() => setEditing({ post: null, date: selected })}
+                  >
+                    <CalendarPlus className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
+                <div className="mt-2 space-y-2">
+                  {selectedItems.length === 0 ? (
+                    <p className="text-muted-foreground text-sm">{text.emptyDay}</p>
+                  ) : (
+                    selectedItems.map((item) => (
+                      <PostChip
+                        key={item.id}
+                        post={item}
+                        onOpen={() => setEditing({ post: item, date: selected })}
+                      />
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
             {!calendar.data?.items.some(
               (item) => parseIsoDate(item.planned_date).getMonth() === monthKey,

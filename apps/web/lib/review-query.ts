@@ -121,6 +121,8 @@ export function playbackQueryOptions(projectId: string, deps: ReviewQueryDeps, v
     // Ссылка живёт час (config/processing.yaml); обновляем заранее.
     staleTime: 50 * 60_000,
     refetchInterval: 50 * 60_000,
+    // Ссылка на видео не зависит от языка: при смене языка плеер не перезапускается.
+    meta: { keepOnLocaleChange: true },
     retry: (count, error) => !(error instanceof ApiQueryError && error.status === 410) && count < 2,
   });
 }

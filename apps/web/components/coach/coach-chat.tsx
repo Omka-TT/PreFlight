@@ -35,6 +35,7 @@ import {
 } from "@/lib/agent-stream";
 import { readMeta, segmentMessage } from "@/lib/coach-format";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { coachErrorText } from "@/lib/user-errors";
 import { formatTimecode, formatViews, PROJECT_STATUS_QUERY_KEY } from "@/lib/review-query";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 import { showDevBadges } from "@/lib/dev-badges";
@@ -215,7 +216,10 @@ export function CoachChat({
           state ? { ...state, actions: [...state.actions, event.action] } : state,
         );
       } else if (event.type === "error") {
-        failure = { message: event.message, retryable: event.retryable };
+        failure = {
+          message: coachErrorText(event.code, event.message),
+          retryable: event.retryable,
+        };
       }
     };
     const result =

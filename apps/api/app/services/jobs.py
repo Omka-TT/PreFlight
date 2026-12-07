@@ -8,7 +8,7 @@ import datetime as dt
 import logging
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast, get_args
 
 from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import IntegrityError
@@ -517,9 +517,8 @@ def project_status(
 
 
 def _fail_reason(value: object) -> JobFailReason | None:
-    """Известные причины для экрана: перегрузка сервиса и нужна оплата."""
-    if value == "overloaded":
-        return "overloaded"
-    if value == "paywall":
-        return "paywall"
+    """Известные причины для экрана (JobFailReason); прочее — без причины, только текст."""
+    for reason in get_args(JobFailReason):
+        if value == reason:
+            return cast(JobFailReason, reason)
     return None

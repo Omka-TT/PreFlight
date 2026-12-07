@@ -161,6 +161,8 @@ type Stage =
   | { kind: "approved" }
   | { kind: "rejected" };
 
+type ReceiptError = { key: "receiptType" | "receiptSize" | "generic" } | { message: string };
+
 function PaymentPanel({
   initial,
   offer,
@@ -180,6 +182,8 @@ function PaymentPanel({
       return result.data;
     },
     staleTime: Infinity,
+    // Открытие платежа — запись на сервере: при смене языка не перезапрашивается.
+    meta: { keepOnLocaleChange: true },
   });
   const payment = initial ?? opened.data ?? null;
   const [stage, setStage] = useState<Stage>(
@@ -187,7 +191,14 @@ function PaymentPanel({
   );
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Ошибка — ключом словаря или текстом сервера: ключ переводится и после смены языка.
+  const [receiptError, setError] = useState<ReceiptError | null>(null);
+  const error =
+    receiptError === null
+      ? null
+      : "key" in receiptError
+        ? text.errors[receiptError.key]
+        : receiptError.message;
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -231,11 +242,11 @@ function PaymentPanel({
     setError(null);
     if (!chosen) return;
     if (!RECEIPT_TYPES.includes(chosen.type)) {
-      setError(text.errors.receiptType);
+      setError({ key: "receiptType" });
       return;
     }
     if (chosen.size > RECEIPT_MAX_BYTES) {
-      setError(text.errors.receiptSize);
+      setError({ key: "receiptSize" });
       return;
     }
     setFile(chosen);
@@ -261,7 +272,7 @@ function PaymentPanel({
     onSuccess: () => setStage({ kind: "waiting" }),
     onError: (failure) => {
       setStage({ kind: "form" });
-      setError(failure instanceof Error ? failure.message : text.errors.generic);
+      setError(failure instanceof Error ? { message: failure.message } : { key: "generic" });
     },
   });
 

@@ -8,9 +8,13 @@ from pydantic import BaseModel
 
 from app.schemas.review import ReviewReport
 
-# Известная причина ошибки: у неё свой заголовок и кнопка «Повторить».
-# paywall — нет проверок или ролик длиннее разрешённого тарифом (кнопка «Оплатить»).
-JobFailReason = Literal["overloaded", "paywall"]
+# Известная причина ошибки — стабильный код для фронтенда (свой текст на ru/en/ky и кнопка
+# «Повторить»). paywall — нет проверок или ролик длиннее тарифа (кнопка «Оплатить»).
+# С 08.12.2026 и сбои ИИ: ai_unavailable (сервис недоступен, таймаут, сеть), ai_rate_limited
+# (лимит запросов или суточная квота), analysis_failed (ответ ИИ не годится или отклонён).
+JobFailReason = Literal[
+    "overloaded", "paywall", "ai_unavailable", "ai_rate_limited", "analysis_failed"
+]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 # Шаги для экрана обработки. Порядок совпадает с ходом работы воркера.
 JobStep = Literal[

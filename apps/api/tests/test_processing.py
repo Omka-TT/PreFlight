@@ -616,7 +616,11 @@ def test_service_failure_is_retried_then_reported(
     assert transcriber.calls == processing_config.worker.max_attempts
     assert job["status"] == "failed"
     assert job["retryable"] is True
-    assert "Проверить" in str(job["error"])
+    # Текст по коду ошибки: без названия сервиса и модели, проверка не списана.
+    assert (
+        job["error"] == "AI-анализ временно недоступен. Проверка не списана. Попробуй немного позже"
+    )
+    assert job["reason"] == "ai_unavailable"
     assert db.scalars(select(Report)).all() == []
     assert db.scalars(select(UsageCounter)).all() == []
     assert _status(client, auth_headers, project_id)["can_start"] is True

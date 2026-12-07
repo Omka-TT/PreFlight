@@ -73,6 +73,27 @@ PIPELINE_FAILED_MESSAGE = (
 OVERLOADED_MESSAGE = (
     "Сервис анализа сейчас перегружен. Проверка не списана. Нажми «Повторить» через несколько минут"
 )
+# Сбои ИИ (Groq, Gemini) — тексты по коду ошибки (08.12.2026): без названий моделей и
+# технических ответов провайдера (они в логе воркера). Перевод — каталог app/core/messages.py.
+AI_UNAVAILABLE_MESSAGE = (
+    "AI-анализ временно недоступен. Проверка не списана. Попробуй немного позже"
+)
+AI_LIMIT_MESSAGE = "Превышен лимит запросов к AI-анализу. Проверка не списана. Попробуй позже"
+ANALYSIS_FAILED_MESSAGE = "Не удалось проанализировать видео. Проверка не списана. Попробуй ещё раз"
+
+
+def analysis_error(exc: ExternalServiceError) -> tuple[str, JobFailReason | None]:
+    """Текст и причина для экрана по коду ошибки. input_rejected — текст о самом файле
+    (формат, размер, длина): его показываем как есть, в нём нет названий моделей."""
+    if exc.code == "input_rejected":
+        return exc.message, None
+    if exc.code in {"rate_limited", "quota_exceeded"}:
+        return AI_LIMIT_MESSAGE, "ai_rate_limited"
+    if exc.code in {"invalid_response", "rejected"}:
+        return ANALYSIS_FAILED_MESSAGE, "analysis_failed"
+    return AI_UNAVAILABLE_MESSAGE, "ai_unavailable"
+
+
 DATABASE_DOWN_MESSAGE = (
     "Пропала связь с базой во время проверки. Проверка не списана. Нажми «Проверить» ещё раз"
 )
@@ -212,14 +233,14 @@ def process_job(db: Session, job: Job, deps: ProcessingDeps) -> None:
     ) -> JobOutcome:
         return JobOutcome(job_id, attempt, message, retryable, reason)
 
-    def again_or_failed(message: str) -> JobOutcome:
+    def again_or_failed(message: str, reason: JobFailReason | None = None) -> JobOutcome:
         if can_retry:
             logger.warning(
                 "Сбой сервиса, задача вернётся в очередь",
                 extra={"job_id": str(job_id), "attempt": attempt},
             )
             return JobOutcome(job_id, attempt)
-        return failed(message)
+        return failed(message, reason=reason)
 
     timings = Timings()
     timings.meta["attempt"] = attempt
@@ -255,7 +276,13 @@ def process_job(db: Session, job: Job, deps: ProcessingDeps) -> None:
         )
     except ExternalServiceError as exc:
         logger.warning("Внешний сервис отказал", extra={"job_id": str(job_id), **exc.log_fields()})
-        outcome = again_or_failed(SERVICE_DOWN_MESSAGE) if exc.retryable else failed(exc.message)
+        message, reason = analysis_error(exc)
+        # Временный сбой — один автоповтор задачи (max_attempts), постоянный — сразу ошибка.
+        outcome = (
+            again_or_failed(message, reason)
+            if exc.retryable
+            else failed(message, retryable=exc.code != "input_rejected", reason=reason)
+        )
     except _Retry as exc:
         outcome = again_or_failed(str(exc))
     except PipelineError as exc:

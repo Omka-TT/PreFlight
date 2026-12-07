@@ -21,13 +21,17 @@ import { createClient } from "@/lib/supabase/client";
 const messages = getMessages();
 const text = messages.auth;
 
-const emailField = z.string().trim().email(text.errors.emailInvalid);
-const passwordField = z.string().min(8, text.errors.passwordTooShort);
+// Тексты ошибок — функциями: язык можно сменить без перезагрузки страницы.
+const emailField = z
+  .string()
+  .trim()
+  .email({ error: () => text.errors.emailInvalid });
+const passwordField = z.string().min(8, { error: () => text.errors.passwordTooShort });
 
 const signInSchema = z.object({ email: emailField, password: passwordField });
 const signUpSchema = signInSchema.extend({
   // Галочка обязательна: без согласия аккаунт не создаётся.
-  terms: z.literal(true, { error: text.errors.termsRequired }),
+  terms: z.literal(true, { error: () => text.errors.termsRequired }),
 });
 const resetSchema = z.object({ email: emailField });
 

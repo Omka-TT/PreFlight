@@ -2,10 +2,22 @@
  * Лендинг для гостей: блоки, числа тарифов из API (config/plans.yaml) и запасной вид без них.
  */
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import type { PublicPlans } from "@/lib/api-types";
 import { countRu, durationRu } from "@/lib/plural";
+
+// Переключатель языка в шапке обновляет страницу роутером (без перезагрузки, 08.12.2026);
+// в приложении роутер и QueryClient есть всегда (корневой layout).
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn(), push: vi.fn() }),
+}));
+
+function withProviders(node: ReactNode): ReactNode {
+  return <QueryClientProvider client={new QueryClient()}>{node}</QueryClientProvider>;
+}
 
 const plans: PublicPlans = {
   price: 1000,
@@ -39,7 +51,7 @@ describe("склонение", () => {
 describe("лендинг", () => {
   it("все блоки, честные формулировки и тарифы из API", async () => {
     const { Landing } = await import("@/components/landing/landing");
-    const html = renderToStaticMarkup(<Landing plans={plans} />);
+    const html = renderToStaticMarkup(withProviders(<Landing plans={plans} />));
     for (const id of ['id="how"', 'id="features"', 'id="pricing"']) {
       expect(html).toContain(id);
     }
@@ -71,7 +83,7 @@ describe("лендинг", () => {
 
   it("без ответа API — без чисел, но страница открывается", async () => {
     const { Landing } = await import("@/components/landing/landing");
-    const html = renderToStaticMarkup(<Landing plans={null} />);
+    const html = renderToStaticMarkup(withProviders(<Landing plans={null} />));
     expect(html).toContain("Бесплатный старт · без привязки карты");
     expect(html).not.toContain("1000");
   });

@@ -12,7 +12,8 @@ import { LocaleContext } from "@/lib/locale-context";
  * getMessages(locale) — словарь нужного языка. getMessages() без аргумента — «ленивый» словарь:
  * язык выбирается в момент чтения строки, поэтому `const text = getMessages().review` на уровне
  * модуля работает для любого пользователя:
- * - в браузере — язык страницы (<html lang>; смена языка перезагружает страницу);
+ * - в браузере — язык страницы (<html lang>); смена языка — setBrowserLocale и обновление
+ *   данных страницы без перезагрузки (спринт 08.12.2026: файлы и формы не теряются);
  * - при серверной отрисовке клиентских компонентов — LocaleContext запроса (LocaleProvider);
  * - в серверных компонентах контекста нет: там язык передаётся явно (lib/locale-server.ts).
  */
@@ -34,6 +35,15 @@ export function isLocale(value: unknown): value is Locale {
 }
 
 let browserLocale: Locale | null = null;
+
+/**
+ * Сменить язык интерфейса в браузере без перезагрузки: следующие отрисовки читают строки
+ * нового языка. Перерисовку и новые данные с сервера запускает вызывающий (useChangeLocale).
+ */
+export function setBrowserLocale(locale: Locale): void {
+  browserLocale = locale;
+  if (typeof document !== "undefined") document.documentElement.lang = locale;
+}
 
 /** Язык, на котором сейчас рисуется интерфейс (см. описание модуля). */
 export function currentLocale(): Locale {

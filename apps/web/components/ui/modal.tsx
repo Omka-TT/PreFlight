@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -15,16 +15,50 @@ import { cn } from "@/lib/utils";
 export const MODAL_SECONDS = 0.2;
 const EASE_OUT = [0.16, 1, 0.3, 1] as const;
 
+const NARROW_QUERY = "(max-width: 639px)";
+
+function matchesNarrow(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia(NARROW_QUERY).matches
+    : false;
+}
+
+/**
+ * Ширина экрана — сразу при первой отрисовке. До 08.12.2026 значение было false до эффекта:
+ * на телефоне окно начинало анимацию «из прозрачности», затем цель анимации менялась на
+ * «выезд снизу» без opacity, и окно оставалось невидимым поверх тёмной подложки
+ * («Запланировать» в календаре давало тёмный экран).
+ */
 function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(false);
+  const [narrow, setNarrow] = useState(matchesNarrow);
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 639px)");
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia(NARROW_QUERY);
     const update = () => setNarrow(query.matches);
     update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
   return narrow;
+}
+
+// Открытые окна (их может быть два: окно и подтверждение поверх): прокрутка страницы под
+// ними выключена, пока открыто хотя бы одно.
+let openModals = 0;
+let savedOverflow = "";
+
+function useScrollLock(): void {
+  useEffect(() => {
+    if (openModals === 0) {
+      savedOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    openModals += 1;
+    return () => {
+      openModals -= 1;
+      if (openModals === 0) document.body.style.overflow = savedOverflow;
+    };
+  }, []);
 }
 
 export function Modal({
@@ -47,6 +81,14 @@ export function Modal({
 }) {
   const narrow = useNarrow();
   const fromBottom = sheet && narrow;
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useScrollLock();
+
+  // Фокус в окно: Escape и Tab работают сразу, без клика внутри. Поле с autoFocus — главнее.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true });
+  }, []);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
@@ -69,17 +111,22 @@ export function Modal({
       onClick={onClose}
     >
       <motion.div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
         onKeyDown={onKeyDown}
         onClick={(event) => event.stopPropagation()}
-        initial={fromBottom ? { y: "100%" } : { opacity: 0, scale: 0.97, y: 8 }}
-        animate={fromBottom ? { y: 0 } : { opacity: 1, scale: 1, y: 0 }}
-        exit={fromBottom ? { y: "100%" } : { opacity: 0, scale: 0.97, y: 8 }}
+        // Одинаковый набор свойств в обоих режимах: смена режима не оставит окно прозрачным.
+        initial={
+          fromBottom ? { opacity: 1, scale: 1, y: "100%" } : { opacity: 0, scale: 0.97, y: 8 }
+        }
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={fromBottom ? { opacity: 1, scale: 1, y: "100%" } : { opacity: 0, scale: 0.97, y: 8 }}
         transition={{ duration: fromBottom ? 0.28 : MODAL_SECONDS, ease: EASE_OUT }}
-        className={cn("surface shadow-overlay w-full", className)}
+        className={cn("surface shadow-overlay w-full outline-none", className)}
       >
         {children}
       </motion.div>

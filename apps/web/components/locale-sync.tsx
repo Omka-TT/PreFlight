@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { chooseLocale } from "@/components/locale-switcher";
+import { useChangeLocale } from "@/components/locale-switcher";
 import { LOCALE_COOKIE, currentLocale, isLocale } from "@/lib/i18n";
 import { meQueryOptions } from "@/lib/me-query";
 import { browserMeDeps } from "@/lib/me-query.browser";
@@ -15,13 +15,14 @@ import { browserMeDeps } from "@/lib/me-query.browser";
 export function LocaleSync({ userId }: { userId: string }) {
   const me = useQuery(meQueryOptions(userId, browserMeDeps));
   const saved = me.data?.locale;
+  const [, changeLocale] = useChangeLocale();
 
   useEffect(() => {
     const chosen = document.cookie.split("; ").some((item) => item.startsWith(`${LOCALE_COOKIE}=`));
     if (!chosen && isLocale(saved) && saved !== currentLocale()) {
-      void chooseLocale(saved, false);
+      void changeLocale(saved, false);
     }
-  }, [saved]);
+  }, [saved, changeLocale]);
 
   return null;
 }

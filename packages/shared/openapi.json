@@ -1357,7 +1357,10 @@
               {
                 "enum": [
                   "overloaded",
-                  "paywall"
+                  "paywall",
+                  "ai_unavailable",
+                  "ai_rate_limited",
+                  "analysis_failed"
                 ],
                 "type": "string"
               },

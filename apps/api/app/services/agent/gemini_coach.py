@@ -192,6 +192,7 @@ class StreamAccumulator:
                 SERVICE,
                 "Gemini прервал ответ тренера",
                 retryable=True,
+                code="interrupted",
                 details={
                     "http_status": error.get("code")
                     if isinstance(error.get("code"), int)

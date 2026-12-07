@@ -18,12 +18,12 @@ const text = getMessages().auth;
 
 const schema = z
   .object({
-    password: z.string().min(8, text.errors.passwordTooShort),
+    password: z.string().min(8, { error: () => text.errors.passwordTooShort }),
     repeat: z.string(),
   })
   .refine((values) => values.password === values.repeat, {
     path: ["repeat"],
-    message: text.errors.passwordsDiffer,
+    error: () => text.errors.passwordsDiffer,
   });
 
 type Values = z.infer<typeof schema>;

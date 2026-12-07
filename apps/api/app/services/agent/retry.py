@@ -2,6 +2,11 @@
 
 Повтор возможен только до первого показанного пользователю слова: после него ошибка
 отдаётся наверх, и цикл тренера сообщает о сбое (текст не дублируется).
+
+Постоянные ошибки (400, 404) на одной модели не повторяются на ней же, но запасная модель
+пробуется (с 08.12.2026): запрос, отклонённый одной моделью (неподдерживаемый параметр,
+модель снята), другая обычно принимает. Ключ не подошёл (401, 403) — запасные не помогут:
+ошибка сразу наверх. Ни одного повтора сверх списка моделей и retry_delays_sec.
 """
 
 import logging
@@ -15,6 +20,16 @@ from app.services.external import ExternalServiceError
 from app.services.model_quota import ModelQuota
 
 logger = logging.getLogger(__name__)
+
+# Ошибки одной модели: на запасной модели запрос может пройти.
+PER_MODEL_STATUSES = {400, 404}
+# Текст для лога и ручных скриптов; пользователь видит текст по коду (loop.coach_error_message).
+ALL_MODELS_FAILED = "Тренер сейчас недоступен. Попробуй через пару минут"
+
+
+def _per_model(error: ExternalServiceError) -> bool:
+    return error.details.get("http_status") in PER_MODEL_STATUSES
+
 
 # Открыть поток для модели: (имя модели, таймаут) → события.
 StreamOpener = Callable[[str, float], Iterator[ModelEvent]]
@@ -75,9 +90,11 @@ def stream_with_retries(
                     quota.record_success(model)
                 return
             except ExternalServiceError as service_error:
-                if emitted or not service_error.retryable:
+                if emitted or (not service_error.retryable and not _per_model(service_error)):
                     raise
                 last_error = service_error
+                if not service_error.retryable:
+                    break
                 delay_hint = None
                 timed_out = False
             except Exception as exc:  # SDK бросают разные классы ошибок
@@ -99,9 +116,12 @@ def stream_with_retries(
                     quota.mark_daily_exhausted(model)
                     last_error = mapped
                     break
-                if emitted or not mapped.retryable:
+                if emitted or (not mapped.retryable and not _per_model(mapped)):
                     raise mapped from exc
                 last_error = mapped
+                if not mapped.retryable:
+                    # 400 или 404 этой модели: на ней не повторяем, сразу запасная.
+                    break
                 delay_hint = retry_after(exc)
                 timed_out = is_timeout(exc)
             if attempt == len(delays) or timed_out:
@@ -114,10 +134,18 @@ def stream_with_retries(
                 break
             sleep(delay)
         logger.warning("Модель тренера недоступна, пробуем следующую", extra={"model": model})
-    tried = ", ".join(models)
+    logger.warning(
+        "Все модели тренера не ответили",
+        extra={
+            "models": ", ".join(models),
+            "error_code": last_error.code if last_error else None,
+        },
+    )
     raise ExternalServiceError(
         service,
-        f"Тренер сейчас недоступен (модели: {tried}). Попробуй через пару минут",
+        ALL_MODELS_FAILED,
         retryable=True,
         details=last_error.details if last_error else None,
+        # Причина последней модели (лимит, таймаут…) — по ней пользователь видит свой текст.
+        code=last_error.code if last_error else "unavailable",
     )
