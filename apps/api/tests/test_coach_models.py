@@ -270,11 +270,11 @@ def test_gemini_timeout_goes_straight_to_fallback(config: AgentConfig) -> None:
 
 def test_coach_speed_settings(config: AgentConfig) -> None:
     # Решение владельца 07.12.2026: первое слово за 1,5-4 с, весь ответ за 6-15 с;
-    # попытка — 14 с, весь ответ — не дольше 22 с, размышление минимальное.
-    assert config.requests.request_timeout_sec <= 14
-    assert config.requests.total_time_budget_sec <= 22
+    # попытка — 17 с, весь ответ — не дольше 25 с, размышление минимальное.
+    assert config.requests.request_timeout_sec <= 17
+    assert config.requests.total_time_budget_sec <= 25
     assert config.requests.retry_delays_sec == (1,)
-    assert config.limits.answer_deadline_sec <= 22
+    assert config.limits.answer_deadline_sec <= 25
     assert config.gemini.thinking_level == "minimal"
     assert 900 <= config.limits.max_output_tokens <= 1100
 

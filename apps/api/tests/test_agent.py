@@ -683,6 +683,8 @@ def test_system_prompt_has_honesty_and_data_rules() -> None:
     assert "3 варианта новой первой фразы" in SYSTEM_RULES
     assert "без выдуманных фактов" in SYSTEM_RULES
     assert "предложи следующий логичный шаг" in SYSTEM_RULES
+    # v10.6: переписывая хук, сначала цитата текущей первой фразы из речи.
+    assert "всегда сначала процитируй дословно" in SYSTEM_RULES
 
 
 def test_injection_in_transcript_reaches_model_only_as_data_and_is_not_obeyed(
