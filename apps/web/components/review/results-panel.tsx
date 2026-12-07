@@ -2,11 +2,13 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { ErrorRetry } from "@/components/ui/error-retry";
 import { PageSpinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Select } from "@/components/ui/select";
 import { deleteResult, listResults, saveResult } from "@/lib/api-client";
 import type { Platform, ResultItem, ResultList } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
@@ -61,6 +63,7 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
       return result.data;
     },
   });
+  const fieldId = useId();
   const [platform, setPlatform] = useState<Platform>("tiktok");
   const [views48, setViews48] = useState("");
   const [views7, setViews7] = useState("");
@@ -163,31 +166,32 @@ export function ResultsPanel({ projectId, videoId }: { projectId: string; videoI
           </ul>
         )}
         <form onSubmit={submit} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="text-sm">
-            <span className="text-muted-foreground text-xs">{text.platform}</span>
-            <select
+          <div className="text-sm">
+            <label htmlFor={`${fieldId}-platform`} className="text-muted-foreground text-xs">
+              {text.platform}
+            </label>
+            <Select
+              id={`${fieldId}-platform`}
               value={platform}
-              onChange={(event) => setPlatform(event.target.value as Platform)}
-              className="rounded-control border-input bg-background mt-1 h-10 w-full border px-2 md:h-9"
-            >
-              {PLATFORMS.map((item) => (
-                <option key={item} value={item}>
-                  {text.platforms[item]}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={setPlatform}
+              options={PLATFORMS.map((item) => ({ value: item, label: text.platforms[item] }))}
+              className="mt-1 h-10"
+            />
+          </div>
           <NumberField label={text.views48h} value={views48} onChange={setViews48} />
           <NumberField label={text.views7d} value={views7} onChange={setViews7} />
-          <label className="text-sm">
-            <span className="text-muted-foreground text-xs">{text.publishedAt}</span>
-            <input
-              type="date"
+          <div className="text-sm">
+            <label htmlFor={`${fieldId}-published`} className="text-muted-foreground text-xs">
+              {text.publishedAt}
+            </label>
+            <DatePicker
+              id={`${fieldId}-published`}
               value={publishedAt}
-              onChange={(event) => setPublishedAt(event.target.value)}
-              className="rounded-control border-input bg-background mt-1 h-10 w-full border px-2 md:h-9"
+              onChange={setPublishedAt}
+              clearable
+              className="mt-1 h-10"
             />
-          </label>
+          </div>
           <div className="flex items-center gap-3 sm:col-span-2 lg:col-span-4">
             <Button type="submit" size="sm" loading={save.isPending}>
               {text.save}

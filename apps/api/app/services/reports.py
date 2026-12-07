@@ -17,6 +17,7 @@ from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services import usage as usage_service
+from app.services.report_locale import localize_report, report_language
 from app.services.storage import Storage, StorageObjectMissing
 
 NO_REPORT_MESSAGE = "Отчёта пока нет: нажми «Проверить»"
@@ -100,10 +101,15 @@ def _from_cache(db: Session, user_id: uuid.UUID, video: Video, report: Report) -
 
 
 def get_report(
-    db: Session, user_id: uuid.UUID, project_id: uuid.UUID, video_id: uuid.UUID | None = None
+    db: Session,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID,
+    video_id: uuid.UUID | None = None,
+    locale: Locale = "ru",
 ) -> ReportOut:
+    """Отчёт; тексты кода — на языке запроса (report_locale), тексты ИИ — как сделаны."""
     video, report = _project_video_report(db, user_id, project_id, video_id)
-    stored = parse_report(report)
+    stored = localize_report(parse_report(report), report_language(report.rubric_version), locale)
     public = PublicReviewReport.model_validate(stored.model_dump(exclude={"usage"}))
     return ReportOut(
         id=report.id,

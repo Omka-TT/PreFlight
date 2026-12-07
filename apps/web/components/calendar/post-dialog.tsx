@@ -9,9 +9,11 @@ import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { ChoiceChip } from "@/components/ui/choice-chip";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { Select } from "@/components/ui/select";
+import { TimePicker } from "@/components/ui/time-picker";
 import {
   createCalendarPost,
   deleteCalendarPost,
@@ -136,25 +138,22 @@ export function PostDialog({ post, date, onClose, onSaved }: PostDialogProps) {
               <label htmlFor={`${id}-date`} className="text-sm font-medium">
                 {text.date}
               </label>
-              <Input
+              <DatePicker
                 id={`${id}-date`}
-                type="date"
-                required
                 value={plannedDate}
-                onChange={(event) => setPlannedDate(event.target.value)}
-                className="mt-1.5 px-3"
+                onChange={setPlannedDate}
+                className="mt-1.5"
               />
             </div>
             <div>
               <label htmlFor={`${id}-time`} className="text-sm font-medium">
                 {text.time}
               </label>
-              <Input
+              <TimePicker
                 id={`${id}-time`}
-                type="time"
                 value={plannedTime}
-                onChange={(event) => setPlannedTime(event.target.value)}
-                className="mt-1.5 px-3"
+                onChange={setPlannedTime}
+                className="mt-1.5"
               />
             </div>
           </div>
@@ -185,19 +184,18 @@ export function PostDialog({ post, date, onClose, onSaved }: PostDialogProps) {
                 <Select
                   id={`${id}-project`}
                   value={projectId}
-                  onChange={(event) => setProjectId(event.target.value)}
+                  onChange={setProjectId}
+                  placeholder={text.projectPlaceholder}
+                  options={choices.map((item) => ({
+                    value: item.id,
+                    label: item.title || messages.projects.openProject,
+                    hint:
+                      item.score !== null && item.score !== undefined
+                        ? `${item.score}/100`
+                        : text.notChecked,
+                  }))}
                   className="mt-1.5"
-                >
-                  <option value="">{text.projectPlaceholder}</option>
-                  {choices.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title || messages.projects.openProject}
-                      {item.score !== null && item.score !== undefined
-                        ? ` · ${item.score}/100`
-                        : ` · ${text.notChecked}`}
-                    </option>
-                  ))}
-                </Select>
+                />
               )}
             </div>
           ) : (

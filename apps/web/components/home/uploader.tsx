@@ -256,19 +256,12 @@ export function Uploader() {
               id={`${fieldId}-language`}
               value={language}
               disabled={busy}
-              onChange={(event) => {
-                const next = LANGUAGES.find((item) => item === event.target.value);
-                if (next) {
-                  setLanguage(next);
-                }
-              }}
-            >
-              {LANGUAGES.map((item) => (
-                <option key={item} value={item}>
-                  {messages.home.languages[item]}
-                </option>
-              ))}
-            </Select>
+              onChange={setLanguage}
+              options={LANGUAGES.map((item) => ({
+                value: item,
+                label: messages.home.languages[item],
+              }))}
+            />
           </div>
         </div>
       </details>

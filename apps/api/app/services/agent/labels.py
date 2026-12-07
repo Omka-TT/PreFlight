@@ -47,7 +47,7 @@ _INSIDE = re.compile(rf"\s*,\s*{_WORDS}(?:\s*[+;,/и&]\s*{_WORDS})*(?=\s*\))", r
 _EMPTY = re.compile(r"[ \t]*(?:\[[\s+;,]*\]|\([\s+;,]*\))")
 _TIMECODE = re.compile(r"(?<![\d:])\d{1,2}:[0-5]\d(?![\d:])")
 _UNIT = re.compile(
-    r"\s*(?:LUFS|LU\b|dBTP|слов/мин|words/min|%|с\b|s\b|сек\w*|из\s+\d+|out\s+of\s+\d+|балл\w*)"
+    r"\s*(?:LUFS|LU\b|dBTP|слов/мин|words/min|сөз/мүн|%|с\b|s\b|сек\w*|из\s+\d+|out\s+of\s+\d+|балл\w*)"
 )
 _VERB_PAIR = re.compile(r"\b([а-яё]{4,})\s+(или|и)\s+([а-яё]{4,})\b", re.IGNORECASE)
 

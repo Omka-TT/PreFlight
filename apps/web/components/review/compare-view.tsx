@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { PaywallMessage } from "@/components/billing/pay-link";
 import { UPSELL_QUERY_KEY } from "@/components/billing/upsell-banner";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select } from "@/components/ui/select";
 import { getCompare } from "@/lib/api-client";
 import type { AdviceMove, Compare, ScoreDelta, Version } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
@@ -53,23 +54,24 @@ export function CompareView({ projectId, versions, onAskCoach }: CompareViewProp
   });
 
   const picker = (value: string, onChange: (next: string) => void, label: string) => (
-    <label className="flex items-center gap-2 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <select
+    <div className="flex items-center gap-2 text-sm">
+      <span className="text-muted-foreground" aria-hidden="true">
+        {label}
+      </span>
+      <Select
+        aria-label={label}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="rounded-control border-input bg-background h-9 border px-2 text-sm"
-      >
-        {checked.map((item) => (
-          <option key={item.video_id} value={item.video_id}>
-            {formatMessage(getMessages().versions.optionScore, {
-              number: item.version_number,
-              score: item.score ?? 0,
-            })}
-          </option>
-        ))}
-      </select>
-    </label>
+        onChange={onChange}
+        options={checked.map((item) => ({
+          value: item.video_id,
+          label: formatMessage(getMessages().versions.optionScore, {
+            number: item.version_number,
+            score: item.score ?? 0,
+          }),
+        }))}
+        className="h-9 w-auto min-w-40"
+      />
+    </div>
   );
 
   return (

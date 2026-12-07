@@ -54,9 +54,13 @@ VideoQuery = Annotated[uuid.UUID | None, Query(description="версия; по �
 
 @router.get("/{project_id}/report")
 def get_report(
-    project_id: uuid.UUID, user: CurrentUser, db: DbSession, video_id: VideoQuery = None
+    project_id: uuid.UUID,
+    user: CurrentUser,
+    db: DbSession,
+    locale: RequestLocale,
+    video_id: VideoQuery = None,
 ) -> ReportOut:
-    return reports_service.get_report(db, user.id, project_id, video_id)
+    return reports_service.get_report(db, user.id, project_id, video_id, locale)
 
 
 @router.get("/{project_id}/playback")

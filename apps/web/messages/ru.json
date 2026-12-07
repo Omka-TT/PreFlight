@@ -17,6 +17,16 @@
     "validationError": "Проверь введённые данные и попробуй ещё раз",
     "copyFailed": "Не удалось скопировать — выдели и скопируй вручную"
   },
+  "pickers": {
+    "datePlaceholder": "дд.мм.гггг",
+    "timePlaceholder": "чч:мм",
+    "chooseDate": "Выбор даты",
+    "chooseTime": "Выбор времени",
+    "today": "Сегодня",
+    "clear": "Очистить",
+    "hours": "Часы",
+    "minutes": "Минуты"
+  },
   "nav": {
     "home": "Home",
     "projects": "Проекты",

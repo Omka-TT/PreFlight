@@ -9,7 +9,8 @@ import { getRequestLocale, getServerMessages } from "@/lib/locale-server";
 import "./globals.css";
 
 const inter = Inter({
-  subsets: ["latin", "cyrillic"],
+  // cyrillic-ext — кыргызские ө, ү, ң: без него они рисовались запасным шрифтом.
+  subsets: ["latin", "cyrillic", "cyrillic-ext"],
   variable: "--font-inter",
   display: "swap",
 });

@@ -5,6 +5,7 @@ import { LoaderCircle, Upload } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { createVersion, signUpload } from "@/lib/api-client";
 import type { Version } from "@/lib/api-types";
 import { sha256OfFile } from "@/lib/hash";
@@ -150,27 +151,27 @@ export function VersionPicker({ versions, selectedVideoId, onSelect }: VersionPi
   if (versions.length < 2) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <label className="flex items-center gap-2 text-sm">
-        <span className="text-muted-foreground">{text.label}</span>
-        <select
+      <div className="flex items-center gap-2 text-sm">
+        <span className="text-muted-foreground" aria-hidden="true">
+          {text.label}
+        </span>
+        <Select
+          aria-label={text.label}
           value={selected?.video_id ?? ""}
-          onChange={(event) =>
-            onSelect(event.target.value === latest?.video_id ? null : event.target.value)
-          }
-          className="rounded-control border-input bg-background h-9 border px-2 text-sm"
-        >
-          {versions.map((item) => (
-            <option key={item.video_id} value={item.video_id}>
-              {item.score === null
+          onChange={(value) => onSelect(value === latest?.video_id ? null : value)}
+          options={versions.map((item) => ({
+            value: item.video_id,
+            label:
+              item.score === null
                 ? formatMessage(text.optionUnchecked, { number: item.version_number })
                 : formatMessage(text.optionScore, {
                     number: item.version_number,
                     score: item.score,
-                  })}
-            </option>
-          ))}
-        </select>
-      </label>
+                  }),
+          }))}
+          className="h-9 w-auto min-w-40"
+        />
+      </div>
       {selected && latest && selected.video_id !== latest.video_id ? (
         <p className="text-warning flex flex-wrap items-center gap-2 text-sm">
           {formatMessage(text.viewingOld, {

@@ -17,6 +17,16 @@
     "validationError": "Check what you entered and try again",
     "copyFailed": "Couldn't copy — select it and copy manually"
   },
+  "pickers": {
+    "datePlaceholder": "dd.mm.yyyy",
+    "timePlaceholder": "hh:mm",
+    "chooseDate": "Choose a date",
+    "chooseTime": "Choose a time",
+    "today": "Today",
+    "clear": "Clear",
+    "hours": "Hours",
+    "minutes": "Minutes"
+  },
   "nav": {
     "home": "Home",
     "projects": "Projects",

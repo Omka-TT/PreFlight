@@ -30,6 +30,7 @@ from app.schemas.versions import (
 from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
+from app.services.report_locale import localize_report, report_language
 from app.services.reports import parse_report
 from app.services.versions import own_review_project, own_video
 
@@ -147,7 +148,9 @@ def _active_share(
     return share, report, video, project
 
 
-def public_report(db: Session, token: str, *, now: dt.datetime) -> PublicReportOut:
+def public_report(
+    db: Session, token: str, *, now: dt.datetime, locale: Locale = "ru"
+) -> PublicReportOut:
     share, report, video, project = _active_share(db, token, now)
     db.execute(
         update(ReportShare)
@@ -155,7 +158,7 @@ def public_report(db: Session, token: str, *, now: dt.datetime) -> PublicReportO
         .values(view_count=ReportShare.view_count + 1, last_viewed_at=now)
     )
     db.commit()
-    parsed = parse_report(report)
+    parsed = localize_report(parse_report(report), report_language(report.rubric_version), locale)
     # Публично — без расходов и без названий моделей и инструментов.
     public = PublicReviewReport.model_validate(
         parsed.model_dump(exclude={"usage"}) | {"model_versions": {}}

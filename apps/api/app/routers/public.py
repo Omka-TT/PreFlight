@@ -38,11 +38,16 @@ LimiterDep = Annotated[RateLimiter, Depends(get_public_limiter)]
 
 @router.get("/reports/{token}")
 def public_report(
-    token: str, request: Request, db: DbSession, clock: ClockDep, limiter: LimiterDep
+    token: str,
+    request: Request,
+    db: DbSession,
+    clock: ClockDep,
+    limiter: LimiterDep,
+    locale: RequestLocale,
 ) -> PublicReportOut:
     """Отчёт по публичной ссылке. Неверная, просроченная и отозванная ссылка — 404."""
     _check_rate(request, limiter)
-    return shares_service.public_report(db, token, now=clock())
+    return shares_service.public_report(db, token, now=clock(), locale=locale)
 
 
 @router.get(

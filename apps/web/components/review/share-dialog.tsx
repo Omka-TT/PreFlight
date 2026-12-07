@@ -7,6 +7,7 @@ import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { Select } from "@/components/ui/select";
 import { createShare, listShares, revokeShare } from "@/lib/api-client";
 import type { CreatedShare, ShareList } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
@@ -96,20 +97,21 @@ export function ShareDialog({
       </div>
       <p className="text-muted-foreground mt-1 text-sm">{text.description}</p>
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm">
-          <span className="text-muted-foreground text-xs">{text.days}</span>
-          <select
-            value={days}
-            onChange={(event) => setDays(Number(event.target.value) as (typeof DAYS)[number])}
-            className="rounded-control border-input bg-background mt-1 block h-9 border px-2"
-          >
-            {DAYS.map((value) => (
-              <option key={value} value={value}>
-                {text.daysOption[String(value) as "1" | "7" | "30"]}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="text-sm">
+          <span className="text-muted-foreground text-xs" aria-hidden="true">
+            {text.days}
+          </span>
+          <Select
+            aria-label={text.days}
+            value={String(days) as "1" | "7" | "30"}
+            onChange={(value) => setDays(Number(value) as (typeof DAYS)[number])}
+            options={DAYS.map((value) => ({
+              value: String(value) as "1" | "7" | "30",
+              label: text.daysOption[String(value) as "1" | "7" | "30"],
+            }))}
+            className="mt-1 h-9 w-auto min-w-32"
+          />
+        </div>
         <Button loading={create.isPending} onClick={() => create.mutate()}>
           {text.create}
         </Button>
