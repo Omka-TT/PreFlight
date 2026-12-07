@@ -9,10 +9,11 @@ x-logging: &logging
     max-size: "20m"
     max-file: "5"
 
+# Один образ на API и воркер. Собирает его только api: при build у обоих сервисов compose
+# собирал бы их параллельно и падал на общем теге («preflight-api:latest already exists»,
+# первая выкладка 07.12.2026). Воркер берёт готовый образ и никогда его не скачивает.
 x-backend: &backend
   image: preflight-api:latest
-  build:
-    context: ./apps/api
   env_file: .env
   environment:
     APP_ENV: production
@@ -83,6 +84,8 @@ services:
 
   api:
     <<: *backend
+    build:
+      context: ./apps/api
     mem_limit: 1g
     healthcheck:
       test:
@@ -96,6 +99,9 @@ services:
 
   worker:
     <<: *backend
+    pull_policy: never
+    depends_on:
+      - api
     command: ["python", "-m", "app.worker"]
     # Анализ ролика: ffmpeg и OpenCV в нескольких потоках.
     mem_limit: 3g
