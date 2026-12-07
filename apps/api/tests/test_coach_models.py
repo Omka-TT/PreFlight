@@ -15,7 +15,7 @@ from app.services.agent.anthropic_coach import (
     AnthropicCoachModel,
     history_to_messages,
 )
-from app.services.agent.gemini_coach import GeminiCoachModel, history_to_steps
+from app.services.agent.gemini_coach import GeminiCoachModel, build_request, history_to_steps
 from app.services.agent.model import (
     AssistantMessage,
     ModelEvent,
@@ -269,12 +269,31 @@ def test_gemini_timeout_goes_straight_to_fallback(config: AgentConfig) -> None:
 
 
 def test_coach_speed_settings(config: AgentConfig) -> None:
-    # Решение владельца 02.12.2026: ответ за 10-25 с, не дольше 30.
-    assert config.requests.request_timeout_sec <= 20
+    # Решение владельца 07.12.2026: первое слово за 1,5-4 с, весь ответ за 6-15 с;
+    # попытка — 14 с, весь ответ — не дольше 22 с, размышление минимальное.
+    assert config.requests.request_timeout_sec <= 14
+    assert config.requests.total_time_budget_sec <= 22
     assert config.requests.retry_delays_sec == (1,)
-    assert config.limits.answer_deadline_sec <= 30
-    assert config.gemini.thinking_level == "low"
+    assert config.limits.answer_deadline_sec <= 22
+    assert config.gemini.thinking_level == "minimal"
     assert 900 <= config.limits.max_output_tokens <= 1100
+
+
+def test_thinking_level_per_model(config: AgentConfig) -> None:
+    # gemini-3.8-flash не знает minimal (документация Google, 07.12.2026): ему low.
+    assert config.gemini.thinking_level_for("gemini-3.8-flash") == "low"
+    assert config.gemini.thinking_level_for("gemini-3.6-flash") == "minimal"
+    assert config.gemini.thinking_level_for("gemini-3.5-flash-lite") == "minimal"
+    for model, level in (("gemini-3.8-flash", "low"), ("gemini-3.6-flash", "minimal")):
+        request = build_request(
+            model=model,
+            system="s",
+            history=[UserMessage("?")],
+            tools=[],
+            max_output_tokens=100,
+            config=config,
+        )
+        assert request["generation_config"]["thinking_level"] == level
 
 
 def test_gemini_does_not_retry_after_text_was_shown(config: AgentConfig) -> None:

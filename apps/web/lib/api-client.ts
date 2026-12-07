@@ -34,7 +34,7 @@ import type {
   SignUploadRequest,
   SignUploadResponse,
 } from "@/lib/api-types";
-import { currentLocale, getMessages, type Locale } from "@/lib/i18n";
+import { currentLocale, formatMessage, getMessages, type Locale } from "@/lib/i18n";
 
 const DEFAULT_API_URL = "http://localhost:8000";
 const API_PREFIX = "/api/v1";
@@ -123,7 +123,7 @@ export async function readErrorDetail(response: Response): Promise<string> {
   } catch {
     // Тело ответа не JSON: вернём код состояния.
   }
-  return `Ошибка сервера (HTTP ${response.status})`;
+  return formatMessage(getMessages().common.serverError, { status: response.status });
 }
 
 export function getMe(token: string): Promise<ApiResult<Me>> {

@@ -55,16 +55,76 @@ def split_sentences(text: str) -> list[str]:
 MIN_STRIPPED_CHARS = 120
 
 
+# Цитата в ответе: «…», “…”, „…“, "…".
+_QUOTED = re.compile(r"«[^«»\n]{1,300}»|“[^“”\n]{1,300}”|„[^„“\n]{1,300}“|\"[^\"\n]{1,300}\"")
+_WORD = re.compile(r"[\w']+")
+# Доля слов цитаты, которые должны быть в речи ролика или вопросе автора: модель цитирует
+# не дословно («пообещай миллион просмотров» вместо «пообещай мне миллион просмотров»).
+QUOTE_MATCH_SHARE = 0.8
+
+
+def _words(text: str) -> list[str]:
+    return _WORD.findall(text.lower().replace("ё", "е"))
+
+
 class PromiseFilter:
-    def __init__(self, patterns: Iterable[str]) -> None:
+    """Обещания результата в ответе тренера (forbidden_phrases).
+
+    С 07.12.2026 цитата из речи самого ролика или из вопроса автора обещанием не считается:
+    в замере 02.12.2026 4 ответа из 5 переписывались заново, потому что тренер цитировал
+    фразу ролика «пообещай миллион просмотров». Обещание от лица тренера (без кавычек или в
+    кавычках, но не из речи) ловится как раньше.
+    """
+
+    def __init__(self, patterns: Iterable[str], quotable: Iterable[str] = ()) -> None:
         self._compiled = [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
+        self._quotable_text = " ".join(" ".join(_words(item)) for item in quotable)
+        self._quotable_words = set(self._quotable_text.split())
+
+    def allowing(self, *sources: str) -> "PromiseFilter":
+        """Тот же фильтр, которому можно цитировать эти тексты (речь ролика, вопрос автора)."""
+        copy = PromiseFilter((), ())
+        copy._compiled = self._compiled
+        text = " ".join(" ".join(_words(item)) for item in sources if item)
+        copy._quotable_text = f"{self._quotable_text} {text}".strip()
+        copy._quotable_words = set(copy._quotable_text.split())
+        return copy
+
+    def _is_quote_of_sources(self, inner: str) -> bool:
+        words = _words(inner)
+        if not words or not self._quotable_text:
+            return False
+        if f" {' '.join(words)} " in f" {self._quotable_text} ":
+            return True
+        known = sum(1 for word in words if word in self._quotable_words)
+        return len(words) >= 2 and known / len(words) >= QUOTE_MATCH_SHARE
+
+    def _own_words(self, text: str) -> str:
+        """Текст без цитат из речи ролика и вопроса автора — проверяются только свои слова."""
+        if not self._quotable_text:
+            return text
+        return _QUOTED.sub(
+            lambda match: (
+                " " if self._is_quote_of_sources(match.group(0)[1:-1]) else match.group(0)
+            ),
+            text,
+        )
 
     def violates(self, text: str) -> bool:
-        return any(regex.search(text) for regex in self._compiled)
+        own = self._own_words(text)
+        return any(regex.search(own) for regex in self._compiled)
+
+    def violates_so_far(self, text: str) -> bool:
+        """Проверка текста, который ещё печатается: незакрытая цитата в конце ждёт своей
+        кавычки (иначе «пообещай миллион просм… срабатывала бы до закрывающей »)."""
+        if self._quotable_text and text.count("«") > text.count("»"):
+            text = text[: text.rindex("«")]
+        return self.violates(text)
 
     def first_match(self, text: str) -> str | None:
         """Какое правило сработало (для диагностики: шаблон, без текста ответа)."""
-        return next((regex.pattern for regex in self._compiled if regex.search(text)), None)
+        own = self._own_words(text)
+        return next((regex.pattern for regex in self._compiled if regex.search(own)), None)
 
     def strip(self, text: str) -> tuple[str, int]:
         """Ответ без предложений с обещаниями (пункт списка без текста убирается целиком).

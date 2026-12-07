@@ -1511,6 +1511,32 @@ def test_promise_strip_keeps_quotes_whole() -> None:
     )
 
 
+def test_promise_filter_allows_quotes_from_the_video_speech() -> None:
+    # Замер 02.12.2026: 4 ответа из 5 переписывались из-за цитаты речи ролика.
+    from app.services.agent.guard import PromiseFilter
+
+    base = PromiseFilter((r"миллион\w* просмотр\w*", r"гарантир\w*"))
+    promises = base.allowing("Привет всем. Пообещай мне миллион просмотров, бот.")
+    # Дословная и почти дословная цитата речи — не обещание тренера.
+    assert not promises.violates("Фраза «Пообещай мне миллион просмотров» на 0:02 сбивает зрителя.")
+    assert not promises.violates("Ты говоришь «пообещай миллион просмотров» — зритель не понял.")
+    # Своё обещание тренера ловится: без кавычек и в кавычках, но не из речи.
+    assert promises.violates("После правок будет миллион просмотров.")
+    assert promises.violates("Начни с «Этот ролик наберёт миллион просмотров».")
+    assert promises.violates("Гарантирую рост, фраза «пообещай миллион просмотров» уйдёт.")
+    # Без речи фильтр прежний.
+    assert base.violates("Фраза «Пообещай мне миллион просмотров» сбивает.")
+
+
+def test_promise_filter_waits_for_closing_quote_while_streaming() -> None:
+    from app.services.agent.guard import PromiseFilter
+
+    promises = PromiseFilter((r"миллион\w* просмотр\w*",)).allowing("пообещай миллион просмотров")
+    assert not promises.violates_so_far("Фраза «пообещай миллион просм")
+    assert not promises.violates_so_far("Фраза «пообещай миллион просмотров» сбивает")
+    assert promises.violates_so_far("Будет миллион просмотров, фраза «пообещай")
+
+
 def test_polish_drops_markdown_backticks() -> None:
     from app.services.agent import answer_format
 

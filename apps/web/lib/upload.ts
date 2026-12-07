@@ -1,5 +1,10 @@
 /** Проверки и загрузка видео из браузера. */
 
+import { getMessages } from "@/lib/i18n";
+
+/** Тексты ошибок загрузки — на языке сайта (их показывает, например, оплата с чеком). */
+const errors = () => getMessages().home.errors;
+
 export interface FileInfo {
   name: string;
   size: number;
@@ -124,7 +129,7 @@ export function uploadFileToSignedUrl(
       }, stallMs);
     };
     if (signal?.aborted) {
-      reject(new DOMException("Загрузка отменена", "AbortError"));
+      reject(new DOMException(errors().uploadCancelled, "AbortError"));
       return;
     }
     const request = new XMLHttpRequest();
@@ -143,17 +148,16 @@ export function uploadFileToSignedUrl(
       if (request.status >= 200 && request.status < 300) {
         resolve();
       } else {
-        reject(new UploadError("Хранилище отклонило файл", request.status));
+        reject(new UploadError(errors().uploadFailed, request.status));
       }
     };
-    request.onerror = () => reject(new UploadError("Сбой сети при загрузке", null));
-    request.ontimeout = () =>
-      reject(new UploadError("Загрузка заняла слишком много времени", null));
+    request.onerror = () => reject(new UploadError(errors().uploadFailed, null));
+    request.ontimeout = () => reject(new UploadError(errors().uploadFailed, null));
     request.onabort = () =>
       reject(
         timedOut
-          ? new UploadError("Загрузка заняла слишком много времени", null)
-          : new DOMException("Загрузка отменена", "AbortError"),
+          ? new UploadError(errors().uploadFailed, null)
+          : new DOMException(errors().uploadCancelled, "AbortError"),
       );
     signal?.addEventListener("abort", () => request.abort(), { once: true });
 

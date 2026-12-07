@@ -38,9 +38,17 @@ class RequestsConfig(_Strict):
     total_time_budget_sec: float = Field(gt=0)
 
 
+ThinkingLevel = Literal["minimal", "low", "medium", "high"]
+
+
 class GeminiAgentConfig(_Strict):
     api_version: str
-    thinking_level: Literal["minimal", "low", "medium", "high"]
+    thinking_level: ThinkingLevel
+    # Модели, у которых нет уровня thinking_level (gemini-3.8-flash не знает minimal).
+    thinking_level_overrides: dict[str, ThinkingLevel] = Field(default_factory=dict)
+
+    def thinking_level_for(self, model: str) -> ThinkingLevel:
+        return self.thinking_level_overrides.get(model, self.thinking_level)
 
 
 class ModelPrice(_Strict):

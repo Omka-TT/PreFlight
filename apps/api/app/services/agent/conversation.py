@@ -89,6 +89,14 @@ def _project_context(
     return ProjectContext(project=project, report=report, refs=refs, data=data)
 
 
+def _speech_texts(context: ProjectContext) -> tuple[str, ...]:
+    """Речь ролика фразами (её тренер может цитировать, см. PromiseFilter.allowing)."""
+    if not context.data:
+        return ()
+    speech = context.data.get("speech") or []
+    return tuple(str(item.get("text", "")) for item in speech if isinstance(item, dict))
+
+
 def _conversation_filter(
     user_id: uuid.UUID, project_id: uuid.UUID | None
 ) -> list[ColumnElement[bool]]:
@@ -261,6 +269,7 @@ def prepare_chat(
         ),
         hook_request=request.quick_action == "rewrite_hook" or is_hook_request(text),
         locale=locale,
+        quotable=(*_speech_texts(context), text),
     )
 
 

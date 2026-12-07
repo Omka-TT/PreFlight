@@ -42,10 +42,13 @@ export function SourceIcon({ source, className }: { source: string; className?: 
   );
 }
 
-/** Одна строка расшифровки значков. */
+/**
+ * Одна строка расшифровки значков. 14 px, а не 12: при 12 px черта в кыргызской «ө» тоньше
+ * пикселя, и «өлчөндү» читалось как «елчөндү» (проверка владельца 07.12.2026).
+ */
 export function SourceLegend({ kinds }: { kinds: readonly SourceKind[] }) {
   return (
-    <p className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
+    <p className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-sm">
       {kinds.map((kind) => (
         <span key={kind} className="inline-flex items-center gap-1">
           <Glyphs kind={kind} />

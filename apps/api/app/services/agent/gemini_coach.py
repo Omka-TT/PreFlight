@@ -106,7 +106,7 @@ def build_request(
         "system_instruction": system,
         "generation_config": {
             "max_output_tokens": max_output_tokens,
-            "thinking_level": config.gemini.thinking_level,
+            "thinking_level": config.gemini.thinking_level_for(model),
         },
         "store": False,
     }

@@ -107,6 +107,9 @@ class AnswerSetup:
     hook_request: bool = False
     # Язык ответа (язык пользователя, этап 3).
     locale: Locale = "ru"
+    # Тексты, которые тренер может цитировать без срабатывания фильтра обещаний: речь
+    # ролика и вопрос автора (07.12.2026).
+    quotable: tuple[str, ...] = ()
 
 
 @dataclass
@@ -184,6 +187,8 @@ def run_answer(
         now=deps.now,
         refs=setup.refs,
     )
+    # Цитаты из речи ролика и вопроса автора обещанием не считаются (07.12.2026).
+    promises = deps.promise_filter.allowing(*setup.quotable)
     totals = _Totals()
     messages: list[Message] = [*setup.history, UserMessage(setup.request_text)]
     texts: list[str] = []
@@ -254,7 +259,7 @@ def run_answer(
                         live += event.text
                         if violated:
                             continue
-                        if deps.promise_filter.violates("".join(texts) + live):
+                        if promises.violates_so_far("".join(texts) + live):
                             # Дочитываем поток молча: нужен итог с расходом токенов.
                             violated = True
                             if shown:
@@ -277,9 +282,9 @@ def run_answer(
                 yield {"type": "rewriting"}
                 release_connection(db)
                 text = _rewrite(deps, system, messages, totals, left())
-                if deps.promise_filter.violates("\n\n".join([*texts, text])):
+                if promises.violates("\n\n".join([*texts, text])):
                     replaced = True
-                    text = _regenerate(deps, system, messages, totals)
+                    text = _regenerate(deps, system, messages, totals, promises)
                 texts.append(text)
                 live_parts.clear()
                 yield {"type": "replace", "text": "\n\n".join(texts)}
@@ -301,7 +306,7 @@ def run_answer(
             if violated:
                 replaced = True
                 release_connection(db)
-                texts = [_regenerate(deps, system, messages, totals)]
+                texts = [_regenerate(deps, system, messages, totals, promises)]
                 break
             if end.message.text.strip():
                 texts.append(end.message.text.strip())
@@ -323,7 +328,7 @@ def run_answer(
             break
 
         final_text = coded or "\n\n".join(texts).strip() or EMPTY_ANSWER
-        if deps.promise_filter.violates(final_text):
+        if promises.violates(final_text):
             replaced = True
             final_text = SAFE_FALLBACK
         known_numbers = _known_numbers(setup, ctx, messages)
@@ -351,7 +356,7 @@ def run_answer(
             except ExternalServiceError as exc:
                 log_provider_error("Не удалось переписать ответ", exc, run.id, 0)
                 fixed = ""
-            if fixed and not deps.promise_filter.violates(fixed):
+            if fixed and not promises.violates(fixed):
                 final_text = fixed
                 quality["rewritten"] = True
                 yield {"type": "replace", "text": final_text}
@@ -605,7 +610,13 @@ def _rewrite(
     return text
 
 
-def _regenerate(deps: CoachDeps, system: str, messages: list[Message], totals: _Totals) -> str:
+def _regenerate(
+    deps: CoachDeps,
+    system: str,
+    messages: list[Message],
+    totals: _Totals,
+    promises: PromiseFilter,
+) -> str:
     """Один новый вариант без инструментов, с поправкой. Не прошёл — безопасный текст."""
     end: TurnEnd | None = None
     for event in deps.model.stream_turn(
@@ -622,12 +633,12 @@ def _regenerate(deps: CoachDeps, system: str, messages: list[Message], totals: _
     text = end.message.text.strip()
     if not text:
         return SAFE_FALLBACK
-    if deps.promise_filter.violates(text):
+    if promises.violates(text):
         # Второй вариант тоже с обещанием: убираем только такие предложения (с v10 цепкие
         # формулировки хука чаще съезжают в «точно залетит»), а не весь ответ.
-        stripped, removed = deps.promise_filter.strip(text)
+        stripped, removed = promises.strip(text)
         logger.info("Из ответа тренера убраны обещания", extra={"sentences": removed})
-        if len(stripped) < MIN_STRIPPED_CHARS or deps.promise_filter.violates(stripped):
+        if len(stripped) < MIN_STRIPPED_CHARS or promises.violates(stripped):
             return SAFE_FALLBACK
         return stripped
     return text

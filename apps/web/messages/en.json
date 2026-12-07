@@ -15,7 +15,8 @@
     "delete": "Delete",
     "networkError": "Couldn't reach the server. Check your connection",
     "validationError": "Check what you entered and try again",
-    "copyFailed": "Couldn't copy — select it and copy manually"
+    "copyFailed": "Couldn't copy — select it and copy manually",
+    "serverError": "Server error (HTTP {status})"
   },
   "pickers": {
     "datePlaceholder": "dd.mm.yyyy",
