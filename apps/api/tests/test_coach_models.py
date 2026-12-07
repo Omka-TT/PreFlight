@@ -269,22 +269,22 @@ def test_gemini_timeout_goes_straight_to_fallback(config: AgentConfig) -> None:
 
 
 def test_coach_speed_settings(config: AgentConfig) -> None:
-    # Решение владельца 07.12.2026: первое слово за 1,5-4 с, весь ответ за 6-15 с;
-    # попытка — 17 с, весь ответ — не дольше 25 с, размышление минимальное.
-    assert config.requests.request_timeout_sec <= 17
-    assert config.requests.total_time_budget_sec <= 25
+    # Решение владельца 07.12.2026 (Tier 1): размышление low, попытка 22 с, весь ответ —
+    # не дольше 35 с, потолок 1350 токенов (три варианта хука без обрезки).
+    assert config.requests.request_timeout_sec <= 22
+    assert config.requests.total_time_budget_sec <= 35
     assert config.requests.retry_delays_sec == (1,)
-    assert config.limits.answer_deadline_sec <= 25
-    assert config.gemini.thinking_level == "minimal"
-    assert 900 <= config.limits.max_output_tokens <= 1100
+    assert config.limits.answer_deadline_sec <= 35
+    assert config.gemini.thinking_level == "low"
+    assert 1100 <= config.limits.max_output_tokens <= 1350
 
 
 def test_thinking_level_per_model(config: AgentConfig) -> None:
     # gemini-3.8-flash не знает minimal (документация Google, 07.12.2026): ему low.
     assert config.gemini.thinking_level_for("gemini-3.8-flash") == "low"
-    assert config.gemini.thinking_level_for("gemini-3.6-flash") == "minimal"
-    assert config.gemini.thinking_level_for("gemini-3.5-flash-lite") == "minimal"
-    for model, level in (("gemini-3.8-flash", "low"), ("gemini-3.6-flash", "minimal")):
+    assert config.gemini.thinking_level_for("gemini-3.6-flash") == "low"
+    assert config.gemini.thinking_level_for("gemini-3.5-flash-lite") == "low"
+    for model, level in (("gemini-3.8-flash", "low"), ("gemini-3.6-flash", "low")):
         request = build_request(
             model=model,
             system="s",

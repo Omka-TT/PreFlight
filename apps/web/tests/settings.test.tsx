@@ -80,7 +80,7 @@ describe("условия и политика", () => {
     const ky = getMessages("ky").legal;
     const kyPrivacy = render(<LegalPage text={ky} document={ky.privacy} />);
     expect(kyPrivacy).toContain("Купуялык саясаты");
-    expect(kyPrivacy).toContain("Франкфурт");
+    expect(kyPrivacy).toContain("Ирландия, eu-west-1");
     expect(kyPrivacy).not.toContain("Политика конфиденциальности");
   });
 });

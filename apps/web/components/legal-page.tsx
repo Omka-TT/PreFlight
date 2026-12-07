@@ -3,7 +3,7 @@ import Link from "next/link";
 import { formatMessage, type Messages } from "@/lib/i18n";
 
 // Дата редакции черновика; меняется вместе с текстом.
-const UPDATED = "05.12.2026";
+const UPDATED = "07.12.2026";
 
 type LegalText = Messages["legal"];
 type Document = LegalText["terms"];

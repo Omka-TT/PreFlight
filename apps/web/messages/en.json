@@ -1003,7 +1003,7 @@
         {
           "title": "3. Who we share data with",
           "paragraphs": [
-            "Supabase: database, sign-in and file storage. Data is stored in the European Union (Frankfurt, Germany).",
+            "Supabase: database, sign-in and file storage. Data is stored in the European Union (Ireland, eu-west-1).",
             "Groq: the audio track of the video, for speech recognition.",
             "Google (Gemini API): the video and frames, for analysis; the coach's messages, if the coach runs on Gemini. [Before launch: the paid API tier, under which Google does not use the data to improve its products; verify before publishing.]",
             "Anthropic: the coach's messages, if the coach runs on Claude.",
