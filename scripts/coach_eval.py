@@ -49,7 +49,12 @@ from app.db.session import dispose_engines  # noqa: E402
 from app.services.agent import wordcheck  # noqa: E402
 from app.services.agent.answer_format import polish  # noqa: E402
 from app.services.agent.clients import build_coach_model  # noqa: E402
-from app.services.agent.guard import MIN_STRIPPED_CHARS, KnownRefs, PromiseFilter  # noqa: E402
+from app.services.agent.guard import (  # noqa: E402
+    MIN_STRIPPED_CHARS,
+    KnownRefs,
+    PromiseFilter,
+    split_sentences,
+)
 from app.services.agent.hook_facts import (  # noqa: E402
     build_vocabulary,
     invented_in_answer,
@@ -584,6 +589,9 @@ def ask(
     calls += 1
     new_text = regenerated.message.text.strip() if regenerated else ""
     print(f"       фильтр обещаний: {promises.first_match(text)}", file=sys.stderr)
+    # Какое предложение сработало: видно, обещает ли тренер сам или цитирует (только консоль).
+    hit = next((part for part in split_sentences(text) if promises.violates(part)), "")
+    print(f"       предложение: {hit.strip()[:200]}", file=sys.stderr)
     if new_text and promises.violates(new_text):
         # Как в приложении: убираются только предложения с обещаниями.
         print(
@@ -667,7 +675,11 @@ def main() -> int:
                 system,
                 scenario.question,
                 config.limits.max_steps,
-                promises,
+                # Как в приложении (conversation.prepare_chat, 07.12.2026): цитаты речи
+                # ролика и вопроса автора обещанием не считаются.
+                promises.allowing(
+                    *(item["text"] for item in speech_segments(WORDS)), scenario.question
+                ),
                 scenario.prior,
                 config.limits.max_output_tokens,
             )
