@@ -1,17 +1,18 @@
 import { getServerMessages } from "@/lib/locale-server";
 import { CoachChat } from "@/components/coach/coach-chat";
 
+/**
+ * Общий чат тренера на весь экран, как в ChatGPT (решение владельца 08.12.2026): без карточки
+ * и заголовка, переписка во всю ширину, поле ввода внизу. На телефоне страница закреплена между
+ * верхней панелью (4rem) и нижним меню (3.5rem и рамка 1px, плюс «полоска» iPhone); на
+ * компьютере — высота экрана без верхней панели и отступов main (по 2rem сверху и снизу).
+ */
 export default async function CoachPage() {
   const section = (await getServerMessages()).sections.coach;
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col">
-      <h1 className="text-2xl font-semibold tracking-tight">{section.title}</h1>
-      {/* На телефоне описание скрыто: место отдаётся переписке (высота — экран без верхней
-          панели 4rem, отступов страницы и нижнего меню 6rem). */}
-      <p className="text-muted-foreground mt-2 hidden text-sm sm:block">{section.description}</p>
-      <div className="surface mt-3 flex h-[calc(100dvh-14rem-env(safe-area-inset-bottom))] min-h-[320px] flex-col sm:mt-6 sm:h-[calc(100dvh-19rem)] md:h-[70vh] md:min-h-[420px]">
-        <CoachChat className="flex-1" projectId={null} />
-      </div>
+    <div className="bg-background fixed inset-x-0 top-16 bottom-[calc(3.5625rem+env(safe-area-inset-bottom))] z-10 flex flex-col md:static md:-my-4 md:h-[calc(100dvh-6rem)]">
+      <h1 className="sr-only">{section.title}</h1>
+      <CoachChat className="flex-1" projectId={null} layout="page" />
     </div>
   );
 }

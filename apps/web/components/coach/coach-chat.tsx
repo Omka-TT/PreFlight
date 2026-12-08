@@ -88,6 +88,8 @@ interface CoachChatProps {
   onSeek?: (seconds: number) => void;
   onAdvice?: (adviceId: string) => void;
   className?: string;
+  /** panel — панель рядом с отчётом; page — страница «Тренер» на весь экран, как в ChatGPT. */
+  layout?: "panel" | "page";
 }
 
 function conversationKey(projectId: string | null) {
@@ -133,7 +135,9 @@ export function CoachChat({
   onSeek,
   onAdvice,
   className,
+  layout = "panel",
 }: CoachChatProps) {
+  const page = layout === "page";
   const quickActions = canCompare ? [...QUICK_ACTIONS, COMPARE_ACTION] : QUICK_ACTIONS;
   const queryClient = useQueryClient();
   const key = conversationKey(projectId);
@@ -354,83 +358,98 @@ export function CoachChat({
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="relative min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:p-4"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
         aria-live="polite"
       >
-        {conversation.isPending ? (
-          <div role="status" aria-label={messages.common.loading} className="space-y-3">
-            <Skeleton className="h-16" />
-            <Skeleton className="ml-auto h-10 w-2/3" />
-          </div>
-        ) : conversation.isError ? (
-          <div role="alert" className="text-sm">
-            <p className="text-danger">{text.loadError}</p>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="mt-2"
-              onClick={() => void conversation.refetch()}
-            >
-              {messages.common.retry}
-            </Button>
-          </div>
-        ) : (
-          <>
-            {conversation.data.items.length === 0 && !live ? (
-              projectId || conversation.data.greeting === "pending" ? (
-                <p className="text-muted-foreground text-sm">
-                  {conversation.data.greeting === "pending" ? text.greetingWriting : text.empty}
-                </p>
-              ) : (
-                <CoachWelcome
-                  disabled={busy || outOfMessages}
-                  onPick={(prompt) => send({ project_id: null, message: prompt }, prompt)}
-                />
-              )
-            ) : null}
-            {conversation.data.items.map((item) => (
-              <MessageBubble
-                key={item.id}
-                message={item}
-                projectKey={key}
-                onSeek={onSeek}
-                onAdvice={onAdvice}
-              />
-            ))}
-            {live ? (
-              <div ref={liveRef} className="space-y-4">
-                <LiveBubble live={live} />
-              </div>
-            ) : null}
-          </>
-        )}
-        {error ? (
-          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-            {error.question && error.retry ? (
-              <p className="text-muted-foreground w-full text-xs whitespace-pre-wrap">
-                {formatMessage(text.failedQuestion, { question: error.question })}
-              </p>
-            ) : null}
-            <CircleAlert className="text-danger h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="text-danger">{error.message}</span>
-            {error.retry ? (
+        <div
+          className={
+            page
+              ? "mx-auto w-full max-w-3xl space-y-6 px-4 pt-4 pb-6 md:px-6"
+              : "space-y-4 p-3 sm:p-4"
+          }
+        >
+          {conversation.isPending ? (
+            <div role="status" aria-label={messages.common.loading} className="space-y-3">
+              <Skeleton className="h-16" />
+              <Skeleton className="ml-auto h-10 w-2/3" />
+            </div>
+          ) : conversation.isError ? (
+            <div role="alert" className="text-sm">
+              <p className="text-danger">{text.loadError}</p>
               <Button
                 size="sm"
-                variant="ghost"
-                onClick={() => {
-                  const retry = error.retry;
-                  if (retry) send(retry, error.question ?? retry.message ?? "");
-                }}
+                variant="secondary"
+                className="mt-2"
+                onClick={() => void conversation.refetch()}
               >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                {text.retry}
+                {messages.common.retry}
               </Button>
-            ) : null}
-          </div>
-        ) : null}
+            </div>
+          ) : (
+            <>
+              {conversation.data.items.length === 0 && !live ? (
+                projectId || conversation.data.greeting === "pending" ? (
+                  <p className="text-muted-foreground text-sm">
+                    {conversation.data.greeting === "pending" ? text.greetingWriting : text.empty}
+                  </p>
+                ) : (
+                  <CoachWelcome
+                    disabled={busy || outOfMessages}
+                    onPick={(prompt) => send({ project_id: null, message: prompt }, prompt)}
+                  />
+                )
+              ) : null}
+              {conversation.data.items.map((item) => (
+                <MessageBubble
+                  key={item.id}
+                  plain={page}
+                  message={item}
+                  projectKey={key}
+                  onSeek={onSeek}
+                  onAdvice={onAdvice}
+                />
+              ))}
+              {live ? (
+                <div ref={liveRef} className="space-y-4">
+                  <LiveBubble live={live} plain={page} />
+                </div>
+              ) : null}
+            </>
+          )}
+          {error ? (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+              {error.question && error.retry ? (
+                <p className="text-muted-foreground w-full text-xs whitespace-pre-wrap">
+                  {formatMessage(text.failedQuestion, { question: error.question })}
+                </p>
+              ) : null}
+              <CircleAlert className="text-danger h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="text-danger">{error.message}</span>
+              {error.retry ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    const retry = error.retry;
+                    if (retry) send(retry, error.question ?? retry.message ?? "");
+                  }}
+                >
+                  <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                  {text.retry}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
 
-      <div className="border-border space-y-2 border-t p-3 sm:space-y-3 sm:p-4">
+      <div
+        className={
+          page
+            ? "mx-auto w-full max-w-3xl space-y-1.5 px-3 pt-2 pb-2 md:px-6 md:pb-0"
+            : "border-border space-y-2 border-t p-3 sm:space-y-3 sm:p-4"
+        }
+      >
         {projectId ? (
           // На телефоне быстрые действия — одна строка с прокруткой вбок, а не три строки кнопок.
           <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
@@ -450,7 +469,15 @@ export function CoachChat({
             ))}
           </div>
         ) : null}
-        <form onSubmit={submit} className="flex items-end gap-2">
+        <form
+          onSubmit={submit}
+          className={cn(
+            "flex items-end gap-2",
+            // Как в ChatGPT: поле и кнопка в одной скруглённой рамке.
+            page &&
+              "border-input bg-card focus-within:ring-ring rounded-2xl border p-1.5 focus-within:ring-2",
+          )}
+        >
           <label className="sr-only" htmlFor={`coach-input-${projectId ?? "general"}`}>
             {projectId ? text.placeholder : text.placeholderGeneral}
           </label>
@@ -470,7 +497,12 @@ export function CoachChat({
             }
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
-            className="rounded-control border-input bg-background focus-visible:ring-ring max-h-40 min-h-11 flex-1 resize-none border px-3 py-2.5 text-base sm:text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60"
+            className={cn(
+              "max-h-40 min-h-11 flex-1 resize-none px-3 py-2.5 text-base focus-visible:outline-none disabled:opacity-60 sm:text-sm",
+              page
+                ? "bg-transparent"
+                : "rounded-control border-input bg-background focus-visible:ring-ring border focus-visible:ring-2",
+            )}
           />
           {busy ? (
             <Button
@@ -595,12 +627,17 @@ function ChatFooter({
 const ANSWER_BUBBLE =
   "bg-muted rounded-card px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap sm:px-3 sm:py-2 sm:text-sm sm:leading-normal";
 
+/** Ответ на странице «Тренер»: обычный текст во всю ширину колонки, без подложки. */
+const ANSWER_PLAIN = "text-[15px] leading-relaxed whitespace-pre-wrap md:text-base";
+
 function MessageBubble({
+  plain = false,
   message,
   projectKey,
   onSeek,
   onAdvice,
 }: {
+  plain?: boolean;
   message: ChatMessage;
   projectKey: readonly string[];
   onSeek?: (seconds: number) => void;
@@ -619,8 +656,8 @@ function MessageBubble({
   }
   const cards = meta.actions.filter(isActionCard);
   return (
-    <div className="animate-rise-in space-y-2 sm:max-w-[92%]">
-      <div className={ANSWER_BUBBLE}>
+    <div className={cn("animate-rise-in space-y-2", !plain && "sm:max-w-[92%]")}>
+      <div className={plain ? ANSWER_PLAIN : ANSWER_BUBBLE}>
         <span className="sr-only">{text.coach}: </span>
         <RichText
           content={message.content}
@@ -641,7 +678,7 @@ function MessageBubble({
   );
 }
 
-function LiveBubble({ live }: { live: LiveAnswer }) {
+function LiveBubble({ live, plain = false }: { live: LiveAnswer; plain?: boolean }) {
   const status = live.retracting
     ? text.retracting
     : live.rewriting
@@ -657,9 +694,9 @@ function LiveBubble({ live }: { live: LiveAnswer }) {
           </p>
         </div>
       ) : null}
-      <div className="animate-fade-in space-y-2 sm:max-w-[92%]">
+      <div className={cn("animate-fade-in space-y-2", !plain && "sm:max-w-[92%]")}>
         {live.text ? (
-          <div className={ANSWER_BUBBLE}>
+          <div className={plain ? ANSWER_PLAIN : ANSWER_BUBBLE}>
             {live.text}
             {/* Ответ ещё пишется: точки в конце текста. */}
             {!status ? (
