@@ -37,7 +37,14 @@ describe("языки", () => {
       expect(JSON.stringify(getMessages(locale))).not.toContain("(RU)");
       // Актуальные обработчики данных названы в переводе.
       const privacy = JSON.stringify(legal.privacy);
-      for (const name of ["Hetzner", "Supabase", "Sentry", "Turnstile", "Groq", "Gemini"]) {
+      for (const name of [
+        "DigitalOcean",
+        "Supabase",
+        "Sentry",
+        "Turnstile",
+        "Workers AI",
+        "Gemini",
+      ]) {
         expect(privacy).toContain(name);
       }
     }

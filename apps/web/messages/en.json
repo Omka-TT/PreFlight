@@ -1027,11 +1027,11 @@
           "title": "3. Who we share data with",
           "paragraphs": [
             "Supabase: database, sign-in and file storage. Data is stored in the European Union (Ireland, eu-west-1).",
-            "Groq: the audio track of the video, for speech recognition.",
+            "Cloudflare (Workers AI): the audio track of the video, for speech recognition.",
             "Google (Gemini API): the video and frames, for analysis; the coach's messages, if the coach runs on Gemini. [Before launch: the paid API tier, under which Google does not use the data to improve its products; verify before publishing.]",
             "Anthropic: the coach's messages, if the coach runs on Claude.",
             "Sentry: technical details of errors (the error, page, browser, account identifier), without the content of videos, speech, chats, email addresses or IP addresses. Data is stored in the European Union.",
-            "Hetzner: the servers the service runs on (Germany). [The email provider will be named once chosen.]",
+            "DigitalOcean: the servers the service runs on (United Kingdom, London). [The email provider will be named once chosen.]",
             "Cloudflare (Turnstile): the \"not a robot\" check at sign-in and registration: technical details about your browser and your IP address for the duration of the check.",
             "Each of them receives data only to process it on our behalf. We do not sell data or share it for advertising."
           ]

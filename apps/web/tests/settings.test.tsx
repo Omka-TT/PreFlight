@@ -59,7 +59,7 @@ describe("условия и политика", () => {
     const privacy = render(<LegalPage text={legal} document={legal.privacy} />);
     // Обязательства из CLAUDE.md: обработчики, обложки, оплаты без привязки, удаление.
     for (const fragment of [
-      "Groq",
+      "Workers AI",
       "Gemini",
       "кадр-обложка",
       "без привязки к аккаунту",

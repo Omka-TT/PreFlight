@@ -1,8 +1,12 @@
-"""Распознавание речи через Groq (Whisper) и метрики речи.
+"""Распознавание речи (Whisper у Groq или Cloudflare Workers AI) и метрики речи.
+
+Провайдер — TRANSCRIPTION_PROVIDER в .env (groq по умолчанию; cloudflare — с 08.12.2026: Groq
+отвечает 403 «Access denied. Please check your network settings» на адреса DigitalOcean).
 
 Аудио и текст речи в лог не пишутся: только размеры, длительности и коды ответа.
 """
 
+import base64
 import logging
 import re
 import time
@@ -20,6 +24,7 @@ from app.services.external import ExternalServiceError, code_for_status
 logger = logging.getLogger(__name__)
 
 SERVICE = "Groq"
+CLOUDFLARE = "Cloudflare"
 BYTES_IN_MB = 1024 * 1024
 # Новая строка транскрипта для Gemini: пауза длиннее этой или слишком много слов.
 LINE_GAP_SEC = 0.8
@@ -33,8 +38,10 @@ class Transcriber(Protocol):
     def transcribe(self, audio_path: Path, language: str | None) -> Transcript: ...
 
 
-class GroqTranscriber:
-    """Groq Speech-to-Text (совместим с OpenAI): verbose_json со словами и тайм-кодами."""
+class _HttpTranscriber:
+    """Общее: проверка размера, повторы при сети, 429 и 5xx, ошибки по коду ответа."""
+
+    service = SERVICE
 
     def __init__(
         self,
@@ -55,17 +62,80 @@ class GroqTranscriber:
     def model(self) -> str:
         return self._model
 
-    def transcribe(self, audio_path: Path, language: str | None) -> Transcript:
+    def _check_size(self, audio_path: Path) -> None:
         size = audio_path.stat().st_size
         if size > self._config.max_file_mb * BYTES_IN_MB:
             raise ExternalServiceError(
-                SERVICE,
+                self.service,
                 f"Аудио слишком большое для распознавания: {size / BYTES_IN_MB:.1f} МБ, "
                 f"предел {self._config.max_file_mb:g} МБ",
                 retryable=False,
                 code="input_rejected",
             )
 
+    def _send_with_retries(self, send: Callable[[], httpx.Response]) -> dict[str, Any]:
+        attempts = self._config.max_attempts
+        for attempt in range(1, attempts + 1):
+            wait: float | None = None
+            try:
+                response = send()
+            except httpx.TransportError as exc:
+                logger.warning(
+                    "Сбой связи с сервисом распознавания",
+                    extra={
+                        "service": self.service,
+                        "attempt": attempt,
+                        "error": type(exc).__name__,
+                    },
+                )
+                if attempt == attempts:
+                    raise ExternalServiceError(
+                        self.service,
+                        "Сервис распознавания речи недоступен",
+                        retryable=True,
+                        code="network",
+                    ) from exc
+            else:
+                status = response.status_code
+                logger.info(
+                    "Ответ распознавания",
+                    extra={"service": self.service, "status": status, "attempt": attempt},
+                )
+                if status == httpx.codes.OK:
+                    return _json_object(response, self.service)
+                details = _error_details(response)
+                if _is_daily_allocation(details):
+                    # Бесплатный суточный объём Cloudflare кончился: до 00:00 UTC повтор не поможет.
+                    raise ExternalServiceError(
+                        self.service,
+                        "Суточный объём распознавания речи исчерпан",
+                        retryable=False,
+                        code="quota_exceeded",
+                        details=details,
+                    )
+                if status == httpx.codes.TOO_MANY_REQUESTS or status >= 500:
+                    if attempt == attempts:
+                        raise ExternalServiceError(
+                            self.service,
+                            "Сервис распознавания речи перегружен. Попробуй позже",
+                            retryable=True,
+                            code=code_for_status(status),
+                            details=details,
+                        )
+                    wait = _retry_after(response, self._config.max_retry_after_sec)
+                else:
+                    raise _client_error(status, details, self.service)
+            self._sleep(wait if wait is not None else self._config.backoff_sec * 2 ** (attempt - 1))
+        raise ExternalServiceError(
+            self.service, "Сервис распознавания речи недоступен", retryable=True
+        )
+
+
+class GroqTranscriber(_HttpTranscriber):
+    """Groq Speech-to-Text (совместим с OpenAI): verbose_json со словами и тайм-кодами."""
+
+    def transcribe(self, audio_path: Path, language: str | None) -> Transcript:
+        self._check_size(audio_path)
         data: dict[str, Any] = {
             "model": self._model,
             "response_format": "verbose_json",
@@ -75,55 +145,85 @@ class GroqTranscriber:
         if language:
             data["language"] = language
 
-        response = self._post_with_retries(audio_path, data)
-        return _parse_transcript(response)
-
-    def _post_with_retries(self, audio_path: Path, data: dict[str, Any]) -> dict[str, Any]:
-        attempts = self._config.max_attempts
-        for attempt in range(1, attempts + 1):
-            wait: float | None = None
-            try:
-                with audio_path.open("rb") as audio:
-                    response = self._client.post(
-                        self._config.endpoint,
-                        headers={"Authorization": f"Bearer {self._api_key}"},
-                        data=data,
-                        files={"file": (audio_path.name, audio, "audio/wav")},
-                    )
-            except httpx.TransportError as exc:
-                logger.warning(
-                    "Сбой связи с Groq", extra={"attempt": attempt, "error": type(exc).__name__}
+        def send() -> httpx.Response:
+            with audio_path.open("rb") as audio:
+                return self._client.post(
+                    self._config.endpoint,
+                    headers={"Authorization": f"Bearer {self._api_key}"},
+                    data=data,
+                    files={"file": (audio_path.name, audio, "audio/wav")},
                 )
-                if attempt == attempts:
-                    raise ExternalServiceError(
-                        SERVICE,
-                        "Сервис распознавания речи недоступен",
-                        retryable=True,
-                        code="network",
-                    ) from exc
-            else:
-                status = response.status_code
-                logger.info("Ответ Groq", extra={"status": status, "attempt": attempt})
-                if status == httpx.codes.OK:
-                    return _json_object(response)
-                if status == httpx.codes.TOO_MANY_REQUESTS or status >= 500:
-                    if attempt == attempts:
-                        raise ExternalServiceError(
-                            SERVICE,
-                            "Сервис распознавания речи перегружен. Попробуй позже",
-                            retryable=True,
-                            code=code_for_status(status),
-                            details=_error_details(response),
-                        )
-                    wait = _retry_after(response, self._config.max_retry_after_sec)
-                else:
-                    raise _client_error(status, _error_details(response))
-            self._sleep(wait if wait is not None else self._config.backoff_sec * 2 ** (attempt - 1))
-        raise ExternalServiceError(SERVICE, "Сервис распознавания речи недоступен", retryable=True)
+
+        return _parse_transcript(self._send_with_retries(send), self.service)
+
+
+class CloudflareTranscriber(_HttpTranscriber):
+    """Cloudflare Workers AI (@cf/openai/whisper-large-v3-turbo): аудио base64 в JSON, слова —
+    внутри segments[].words, ответ в обёртке {"result", "success", "errors"}."""
+
+    service = CLOUDFLARE
+
+    def __init__(
+        self,
+        *,
+        account_id: str,
+        api_key: str,
+        model: str,
+        config: TranscriptionConfig,
+        client: httpx.Client | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        super().__init__(api_key=api_key, model=model, config=config, client=client, sleep=sleep)
+        self._url = config.cloudflare_endpoint.format(account_id=account_id, model=model)
+
+    def transcribe(self, audio_path: Path, language: str | None) -> Transcript:
+        self._check_size(audio_path)
+        payload: dict[str, Any] = {
+            "audio": base64.b64encode(audio_path.read_bytes()).decode("ascii"),
+            "task": "transcribe",
+        }
+        if language:
+            payload["language"] = language
+
+        def send() -> httpx.Response:
+            return self._client.post(
+                self._url,
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json=payload,
+            )
+
+        body = self._send_with_retries(send)
+        result = body.get("result")
+        if body.get("success") is False or not isinstance(result, dict):
+            raise ExternalServiceError(
+                self.service,
+                "Сервис вернул неожиданный ответ",
+                retryable=True,
+                code="invalid_response",
+            )
+        info = result.get("transcription_info")
+        info = info if isinstance(info, dict) else {}
+        segments = result.get("segments")
+        words = [
+            word
+            for segment in (segments if isinstance(segments, list) else [])
+            if isinstance(segment, dict) and isinstance(segment.get("words"), list)
+            for word in segment["words"]
+        ]
+        return _parse_transcript(
+            {
+                "text": result.get("text"),
+                "language": info.get("language"),
+                "duration": info.get("duration"),
+                "words": words,
+            },
+            self.service,
+        )
 
 
 def _error_details(response: httpx.Response) -> dict[str, str | int | None]:
-    """Код, тип и текст ошибки из ответа Groq ({"error": {"message", "type", "code"}}).
+    """Код, тип и текст ошибки из ответа Groq ({"error": {"message", "type", "code"}})
+    или Cloudflare ({"errors": [{"code", "message"}]}).
 
     Только ответ сервиса: аудио и текст речи сюда не попадают. Ключи вырезаются."""
     status: str | None = None
@@ -133,6 +233,10 @@ def _error_details(response: httpx.Response) -> dict[str, str | int | None]:
     except ValueError:
         body = None
     error = body.get("error") if isinstance(body, dict) else None
+    errors = body.get("errors") if isinstance(body, dict) else None
+    if error is None and isinstance(errors, list) and errors and isinstance(errors[0], dict):
+        # Cloudflare: {"errors": [{"code": 1234, "message": "…"}], "success": false}.
+        error = errors[0]
     if isinstance(error, dict):
         raw_code = error.get("code") or error.get("type")
         status = str(raw_code) if raw_code else None
@@ -146,16 +250,27 @@ def _error_details(response: httpx.Response) -> dict[str, str | int | None]:
     return {"http_status": response.status_code, "status": status, "message": message}
 
 
+_DAILY_ALLOCATION = re.compile(r"neuron|daily (free )?allocation|free allocation", re.IGNORECASE)
+
+
+def _is_daily_allocation(details: dict[str, str | int | None]) -> bool:
+    message = details.get("message")
+    return isinstance(message, str) and bool(_DAILY_ALLOCATION.search(message))
+
+
 def _client_error(
-    status: int, details: dict[str, str | int | None] | None = None
+    status: int,
+    details: dict[str, str | int | None] | None = None,
+    service: str = SERVICE,
 ) -> ExternalServiceError:
+    key_name = "CLOUDFLARE_AI_TOKEN" if service == CLOUDFLARE else "GROQ_API_KEY"
     if status == httpx.codes.UNAUTHORIZED:
-        message = "Ключ Groq не подошёл. Проверь GROQ_API_KEY в .env"
+        message = f"Ключ {service} не подошёл. Проверь {key_name} в .env"
     elif status == httpx.codes.FORBIDDEN:
-        message = "Groq отказал в доступе (403): ограничение аккаунта, модели или сети сервера"
+        message = f"{service} отказал в доступе (403): ограничение аккаунта, ключа или сети сервера"
     elif status == httpx.codes.REQUEST_ENTITY_TOO_LARGE:
         return ExternalServiceError(
-            SERVICE,
+            service,
             "Аудио слишком большое для распознавания",
             retryable=False,
             code="input_rejected",
@@ -165,7 +280,7 @@ def _client_error(
     else:
         message = f"Сервис распознавания речи отклонил запрос (код {status})"
     return ExternalServiceError(
-        SERVICE, message, retryable=False, code=code_for_status(status), details=details
+        service, message, retryable=False, code=code_for_status(status), details=details
     )
 
 
@@ -180,21 +295,21 @@ def _retry_after(response: httpx.Response, cap: float) -> float | None:
     return min(max(seconds, 0.0), cap)
 
 
-def _json_object(response: httpx.Response) -> dict[str, Any]:
+def _json_object(response: httpx.Response, service: str = SERVICE) -> dict[str, Any]:
     try:
         body = response.json()
     except ValueError as exc:
         raise ExternalServiceError(
-            SERVICE, "Сервис вернул не JSON", retryable=True, code="invalid_response"
+            service, "Сервис вернул не JSON", retryable=True, code="invalid_response"
         ) from exc
     if not isinstance(body, dict):
         raise ExternalServiceError(
-            SERVICE, "Сервис вернул неожиданный ответ", retryable=True, code="invalid_response"
+            service, "Сервис вернул неожиданный ответ", retryable=True, code="invalid_response"
         )
     return body
 
 
-def _parse_transcript(body: dict[str, Any]) -> Transcript:
+def _parse_transcript(body: dict[str, Any], service: str = SERVICE) -> Transcript:
     """Слова берутся из words; если их нет, транскрипт считается пустым по словам."""
     raw_words = body.get("words")
     words_source = raw_words if isinstance(raw_words, list) else []
@@ -213,7 +328,7 @@ def _parse_transcript(body: dict[str, Any]) -> Transcript:
         )
     except (KeyError, TypeError, ValidationError) as exc:
         raise ExternalServiceError(
-            SERVICE,
+            service,
             "Не удалось разобрать ответ распознавания",
             retryable=True,
             code="invalid_response",

@@ -1,4 +1,5 @@
-"""Настоящие клиенты Groq и Gemini с ключами и моделями из .env (воркер и ручные скрипты)."""
+"""Настоящие клиенты распознавания речи (Groq или Cloudflare) и Gemini с ключами и моделями
+из .env (воркер и ручные скрипты)."""
 
 from app.core.ai_config import AiConfig
 from app.core.config import get_settings
@@ -10,15 +11,24 @@ def build_review_deps(ai_config: AiConfig) -> ReviewDeps:
     """Бросает ConfigurationError, если ключа или модели нет в .env."""
     # Импорт здесь: SDK Gemini нужен только для настоящего прогона, не для тестов и API.
     from app.services.gemini_client import GeminiVideoModel
-    from app.services.transcription import GroqTranscriber
+    from app.services.transcription import CloudflareTranscriber, GroqTranscriber
 
     settings = get_settings()
     whisper_model = settings.require_model("whisper_model")
-    transcriber = GroqTranscriber(
-        api_key=settings.require_secret("groq_api_key"),
-        model=whisper_model,
-        config=ai_config.transcription,
-    )
+    transcriber: GroqTranscriber | CloudflareTranscriber
+    if settings.transcription_provider == "cloudflare":
+        transcriber = CloudflareTranscriber(
+            account_id=settings.require_model("cloudflare_account_id"),
+            api_key=settings.require_secret("cloudflare_ai_token"),
+            model=whisper_model,
+            config=ai_config.transcription,
+        )
+    else:
+        transcriber = GroqTranscriber(
+            api_key=settings.require_secret("groq_api_key"),
+            model=whisper_model,
+            config=ai_config.transcription,
+        )
     video_model = GeminiVideoModel(
         api_key=settings.require_secret("gemini_api_key"),
         model=settings.require_model("gemini_model"),

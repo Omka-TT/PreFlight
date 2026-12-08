@@ -1,3 +1,4 @@
+import base64
 import json
 from pathlib import Path
 
@@ -7,10 +8,16 @@ import pytest
 from app.core.ai_config import TranscriptionConfig
 from app.schemas.review import Transcript, Word
 from app.services.external import ExternalServiceError
-from app.services.transcription import GroqTranscriber, speech_metrics, transcript_lines
+from app.services.transcription import (
+    CloudflareTranscriber,
+    GroqTranscriber,
+    speech_metrics,
+    transcript_lines,
+)
 
 CONFIG = TranscriptionConfig(
     endpoint="https://api.groq.test/openai/v1/audio/transcriptions",
+    cloudflare_endpoint="https://api.cloudflare.test/accounts/{account_id}/ai/run/{model}",
     max_file_mb=1,
     timeout_sec=5,
     max_attempts=3,
@@ -218,3 +225,135 @@ def test_transcript_lines_break_on_pauses() -> None:
 
     assert transcript_lines(transcript) == ["[0.0] Привет всем", "[2.0] Итак"]
     assert transcript_lines(None) == []
+
+
+# --- Cloudflare Workers AI ---------------------------------------------------------
+
+
+CF_MODEL = "@cf/openai/whisper-large-v3-turbo"
+CF_BODY = {
+    "success": True,
+    "errors": [],
+    "result": {
+        "text": "Привет, это тест",
+        "transcription_info": {"language": "ru", "duration": 3.2},
+        "segments": [
+            {
+                "start": 0.4,
+                "end": 1.4,
+                "text": "Привет, это",
+                "words": [
+                    {"word": " это", "start": 1.1, "end": 1.4},
+                    {"word": " Привет,", "start": 0.4, "end": 0.9},
+                ],
+            },
+            {
+                "start": 1.6,
+                "end": 2.0,
+                "text": "тест",
+                "words": [{"word": "тест", "start": 1.6, "end": 2.0}],
+            },
+        ],
+    },
+}
+
+
+def _cloudflare(handler: httpx.MockTransport, sleeps: list[float]) -> CloudflareTranscriber:
+    return CloudflareTranscriber(
+        account_id="acc123",
+        api_key="cf-token",
+        model=CF_MODEL,
+        config=CONFIG,
+        client=httpx.Client(transport=handler),
+        sleep=sleeps.append,
+    )
+
+
+def test_cloudflare_request_and_words_from_segments(audio: Path) -> None:
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=CF_BODY)
+
+    transcriber = _cloudflare(httpx.MockTransport(handle), [])
+    transcript = transcriber.transcribe(audio, "ru")
+
+    request = seen[0]
+    assert str(request.url) == f"https://api.cloudflare.test/accounts/acc123/ai/run/{CF_MODEL}"
+    assert request.headers["authorization"] == "Bearer cf-token"
+    payload = json.loads(request.content)
+    assert payload["language"] == "ru" and payload["task"] == "transcribe"
+    assert base64.b64decode(payload["audio"]) == audio.read_bytes()
+    assert [word.word for word in transcript.words] == ["Привет,", "это", "тест"]
+    assert transcript.duration_sec == 3.2 and transcript.language == "ru"
+    assert transcriber.model == CF_MODEL
+
+
+def test_cloudflare_language_omitted_for_auto_detection(audio: Path) -> None:
+    seen: list[bytes] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request.content)
+        return httpx.Response(200, json=CF_BODY)
+
+    _cloudflare(httpx.MockTransport(handle), []).transcribe(audio, None)
+    assert "language" not in json.loads(seen[0])
+
+
+def test_cloudflare_daily_allocation_is_quota_and_not_retried(audio: Path) -> None:
+    calls: list[int] = []
+    body = {
+        "success": False,
+        "errors": [
+            {
+                "code": 4006,
+                "message": "you have used up your daily free allocation of 10,000 neurons",
+            }
+        ],
+    }
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429, json=body)
+
+    with pytest.raises(ExternalServiceError) as error:
+        _cloudflare(httpx.MockTransport(handle), []).transcribe(audio, "ru")
+
+    assert len(calls) == 1
+    assert error.value.code == "quota_exceeded" and not error.value.retryable
+    assert error.value.log_fields()["provider_status"] == "4006"
+    assert error.value.service == "Cloudflare"
+
+
+def test_cloudflare_busy_is_retried(audio: Path) -> None:
+    responses = iter(
+        [
+            httpx.Response(503, json={"errors": [{"code": 3040, "message": "busy"}]}),
+            httpx.Response(200, json=CF_BODY),
+        ]
+    )
+    sleeps: list[float] = []
+    transcript = _cloudflare(httpx.MockTransport(lambda _r: next(responses)), sleeps).transcribe(
+        audio, "ru"
+    )
+    assert len(transcript.words) == 3 and sleeps == [0.5]
+
+
+def test_cloudflare_bad_token(audio: Path) -> None:
+    body = {"success": False, "errors": [{"code": 10000, "message": "Authentication error"}]}
+    with pytest.raises(ExternalServiceError) as error:
+        _cloudflare(httpx.MockTransport(lambda _r: httpx.Response(401, json=body)), []).transcribe(
+            audio, "ru"
+        )
+    assert "CLOUDFLARE_AI_TOKEN" in error.value.message
+    assert error.value.code == "configuration"
+
+
+def test_cloudflare_unsuccessful_envelope_is_invalid(audio: Path) -> None:
+    body = {"success": False, "errors": [], "result": None}
+    with pytest.raises(ExternalServiceError) as error:
+        _cloudflare(httpx.MockTransport(lambda _r: httpx.Response(200, json=body)), []).transcribe(
+            audio, "ru"
+        )
+    assert error.value.code == "invalid_response"

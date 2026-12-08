@@ -84,6 +84,22 @@ def test_production_requires_secrets_and_https_origins() -> None:
     Settings(app_env="development").check_production()
 
 
+def test_production_with_cloudflare_speech_needs_cloudflare_not_groq() -> None:
+    cloudflare = {
+        "transcription_provider": "cloudflare",
+        "groq_api_key": None,
+        "cloudflare_account_id": "acc",
+        "cloudflare_ai_token": SecretStr("t"),
+    }
+    _production(**cloudflare).check_production()
+    with pytest.raises(ConfigurationError) as missing:
+        _production(**{**cloudflare, "cloudflare_ai_token": None}).check_production()
+    assert "CLOUDFLARE_AI_TOKEN" in str(missing.value)
+    assert "GROQ_API_KEY" not in str(missing.value)
+    with pytest.raises(ConfigurationError, match="GROQ_API_KEY"):
+        _production(groq_api_key=None).check_production()
+
+
 def test_api_docs_are_hidden_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
     production = _production()
     monkeypatch.setattr("app.main.get_settings", lambda: production)

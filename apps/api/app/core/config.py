@@ -69,8 +69,13 @@ class Settings(BaseSettings):
     sentry_release: str | None = None
     # Доля запросов с замером скорости (0 — только ошибки; на бесплатном тарифе бережём квоту).
     sentry_traces_sample_rate: float = Field(default=0.0, ge=0.0, le=1.0)
-    # Распознавание речи (Groq) и оценка видео (Gemini). Названия моделей только из .env.
+    # Распознавание речи (Groq или Cloudflare Workers AI) и оценка видео (Gemini). Названия
+    # моделей только из .env; у Cloudflare WHISPER_MODEL — @cf/openai/whisper-large-v3-turbo.
+    transcription_provider: Literal["groq", "cloudflare"] = "groq"
     groq_api_key: SecretStr | None = None
+    cloudflare_account_id: str | None = None
+    # Токен API с правами Workers AI Read и Edit (шаблон «Workers AI» в панели Cloudflare).
+    cloudflare_ai_token: SecretStr | None = None
     whisper_model: str | None = None
     gemini_api_key: SecretStr | None = None
     gemini_model: str | None = None
@@ -123,7 +128,6 @@ class Settings(BaseSettings):
             "SUPABASE_URL": self.supabase_url,
             "SUPABASE_SERVICE_ROLE_KEY": self.supabase_service_role_key,
             "FREE_ALLOWANCE_SALT": self.free_allowance_salt,
-            "GROQ_API_KEY": self.groq_api_key,
             "WHISPER_MODEL": self.whisper_model,
             "GEMINI_API_KEY": self.gemini_api_key,
             "GEMINI_MODEL": self.gemini_model,
@@ -133,6 +137,11 @@ class Settings(BaseSettings):
             "TELEGRAM_ADMIN_CHAT_ID": self.telegram_admin_chat_id,
             "TELEGRAM_WEBHOOK_SECRET": self.telegram_webhook_secret,
         }
+        if self.transcription_provider == "cloudflare":
+            required["CLOUDFLARE_ACCOUNT_ID"] = self.cloudflare_account_id
+            required["CLOUDFLARE_AI_TOKEN"] = self.cloudflare_ai_token
+        else:
+            required["GROQ_API_KEY"] = self.groq_api_key
         if self.agent_provider == "anthropic":
             required["ANTHROPIC_API_KEY"] = self.anthropic_api_key
         missing = [name for name, value in required.items() if not _filled(value)]

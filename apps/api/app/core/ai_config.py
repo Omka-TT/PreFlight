@@ -15,6 +15,8 @@ class _Strict(BaseModel):
 
 class TranscriptionConfig(_Strict):
     endpoint: str = Field(min_length=1)
+    # Cloudflare Workers AI: {account_id} и {model} подставляются из .env.
+    cloudflare_endpoint: str = Field(min_length=1)
     max_file_mb: float = Field(gt=0)
     timeout_sec: float = Field(gt=0)
     max_attempts: int = Field(ge=1, le=10)
