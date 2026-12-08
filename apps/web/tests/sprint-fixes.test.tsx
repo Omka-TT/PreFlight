@@ -40,6 +40,10 @@ function stubBrowser({
       storage.set(key, value);
     },
     removeItem: (key: string) => void storage.delete(key),
+    get length() {
+      return storage.size;
+    },
+    key: (index: number) => [...storage.keys()][index] ?? null,
   };
   vi.stubGlobal("document", document);
   vi.stubGlobal("window", {
@@ -152,6 +156,16 @@ describe("черновик формы", () => {
 
     stubBrowser({ storageFails: true });
     expect(() => writeDraft("brand:u", { niche: "food" })).not.toThrow();
+  });
+
+  it("выход и «Удалить все мои данные» стирают все черновики, чужие ключи не трогают", async () => {
+    const browser = stubBrowser();
+    const { clearAllDrafts, writeDraft } = await import("@/lib/form-draft");
+    writeDraft("brand:a", { audience: "Студенты" });
+    writeDraft("brand:b", { audience: "Школьники" });
+    browser.storage.set("other-app", "keep");
+    clearAllDrafts();
+    expect([...browser.storage.keys()]).toEqual(["other-app"]);
   });
 
   it("черновик «Бренда» проверяется: чужие значения отбрасываются", async () => {

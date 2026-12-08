@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { getMessages } from "@/lib/i18n";
 import { meQueryOptions } from "@/lib/me-query";
 import { browserMeDeps } from "@/lib/me-query.browser";
+import { clearAllDrafts } from "@/lib/form-draft";
 import { createClient } from "@/lib/supabase/client";
 
 /** Имя (или почта, пока имени нет), статус Free/Pro и выход. */
@@ -33,6 +34,7 @@ export function UserMenu({ userId, email }: { userId: string; email: string | nu
       return;
     }
     queryClient.clear();
+    clearAllDrafts();
     router.replace("/login");
     router.refresh();
   }

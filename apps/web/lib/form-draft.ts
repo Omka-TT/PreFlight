@@ -41,3 +41,22 @@ export function clearDraft(key: string): void {
     // См. writeDraft.
   }
 }
+
+/**
+ * Стереть все черновики вкладки: при выходе из аккаунта и после «Удалить все мои данные»
+ * несохранённые тексты (например, аудитория в «Бренде») не остаются в браузере.
+ */
+export function clearAllDrafts(): void {
+  try {
+    const store = storage();
+    if (!store) return;
+    const keys: string[] = [];
+    for (let index = 0; index < store.length; index += 1) {
+      const key = store.key(index);
+      if (key?.startsWith(PREFIX)) keys.push(key);
+    }
+    for (const key of keys) store.removeItem(key);
+  } catch {
+    // См. writeDraft.
+  }
+}

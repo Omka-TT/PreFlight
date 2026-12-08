@@ -72,10 +72,12 @@ export function BillingView() {
       </div>
     );
   }
-  if (billing.isError) {
+  // Ошибка только первой загрузки: если данные уже есть (повторный запрос после смены языка
+  // или фокуса упал), блок оплаты остаётся на экране и выбранный чек не теряется.
+  if (!billing.data) {
     return (
       <p role="alert" className="text-danger text-sm">
-        {billing.error.message}
+        {billing.error?.message ?? messages.common.loading}
       </p>
     );
   }

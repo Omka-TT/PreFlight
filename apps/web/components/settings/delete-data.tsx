@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { deleteMyData } from "@/lib/api-client";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { clearAllDrafts } from "@/lib/form-draft";
 import { createClient } from "@/lib/supabase/client";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 
@@ -48,6 +49,7 @@ export function DeleteData() {
       return;
     }
     queryClient.clear();
+    clearAllDrafts();
     if (result.data.account_deleted) {
       // Аккаунта больше нет: выходим и показываем вход.
       await createClient()
