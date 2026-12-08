@@ -114,6 +114,40 @@ def test_bad_key_is_not_retried(audio: Path) -> None:
     assert error.value.retryable is False
 
 
+def test_forbidden_keeps_groq_reason_for_the_log(audio: Path) -> None:
+    body = {
+        "error": {
+            "message": "Organization  restricted for key gsk_abcdefghijklmnop1234",
+            "type": "permissions_error",
+        }
+    }
+
+    with pytest.raises(ExternalServiceError) as error:
+        _transcriber(httpx.MockTransport(lambda _r: httpx.Response(403, json=body)), []).transcribe(
+            audio, "ru"
+        )
+
+    fields = error.value.log_fields()
+    assert error.value.code == "configuration" and not error.value.retryable
+    assert fields["http_status"] == 403
+    assert fields["provider_status"] == "permissions_error"
+    assert fields["reason"] == "Organization restricted for key [ключ скрыт]"
+    assert "403" in error.value.message
+
+
+def test_forbidden_html_page_is_shortened(audio: Path) -> None:
+    page = "<html>Access denied " + "x" * 1000 + "</html>"
+
+    with pytest.raises(ExternalServiceError) as error:
+        _transcriber(httpx.MockTransport(lambda _r: httpx.Response(403, text=page)), []).transcribe(
+            audio, "ru"
+        )
+
+    reason = error.value.log_fields()["reason"]
+    assert isinstance(reason, str) and reason.startswith("<html>Access denied")
+    assert len(reason) == 300
+
+
 def test_network_failure_gives_up_after_attempts(audio: Path) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("нет сети", request=request)

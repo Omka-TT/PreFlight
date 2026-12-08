@@ -4,6 +4,7 @@
 """
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -23,6 +24,9 @@ BYTES_IN_MB = 1024 * 1024
 # Новая строка транскрипта для Gemini: пауза длиннее этой или слишком много слов.
 LINE_GAP_SEC = 0.8
 LINE_MAX_WORDS = 12
+# Текст ошибки Groq — в лог для диагностики, без ключей (gsk_…) и не длиннее предела.
+_GROQ_KEY = re.compile(r"gsk_[0-9A-Za-z]{8,}")
+ERROR_DETAIL_MAX_CHARS = 300
 
 
 class Transcriber(Protocol):
@@ -109,17 +113,46 @@ class GroqTranscriber:
                             "Сервис распознавания речи перегружен. Попробуй позже",
                             retryable=True,
                             code=code_for_status(status),
+                            details=_error_details(response),
                         )
                     wait = _retry_after(response, self._config.max_retry_after_sec)
                 else:
-                    raise _client_error(status)
+                    raise _client_error(status, _error_details(response))
             self._sleep(wait if wait is not None else self._config.backoff_sec * 2 ** (attempt - 1))
         raise ExternalServiceError(SERVICE, "Сервис распознавания речи недоступен", retryable=True)
 
 
-def _client_error(status: int) -> ExternalServiceError:
-    if status in {httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN}:
+def _error_details(response: httpx.Response) -> dict[str, str | int | None]:
+    """Код, тип и текст ошибки из ответа Groq ({"error": {"message", "type", "code"}}).
+
+    Только ответ сервиса: аудио и текст речи сюда не попадают. Ключи вырезаются."""
+    status: str | None = None
+    message: str | None = None
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    error = body.get("error") if isinstance(body, dict) else None
+    if isinstance(error, dict):
+        raw_code = error.get("code") or error.get("type")
+        status = str(raw_code) if raw_code else None
+        raw_message = error.get("message")
+        message = raw_message if isinstance(raw_message, str) else None
+    elif response.text:
+        # Не JSON: например, страница блокировки сети перед API.
+        message = response.text
+    if message is not None:
+        message = _GROQ_KEY.sub("[ключ скрыт]", " ".join(message.split()))[:ERROR_DETAIL_MAX_CHARS]
+    return {"http_status": response.status_code, "status": status, "message": message}
+
+
+def _client_error(
+    status: int, details: dict[str, str | int | None] | None = None
+) -> ExternalServiceError:
+    if status == httpx.codes.UNAUTHORIZED:
         message = "Ключ Groq не подошёл. Проверь GROQ_API_KEY в .env"
+    elif status == httpx.codes.FORBIDDEN:
+        message = "Groq отказал в доступе (403): ограничение аккаунта, модели или сети сервера"
     elif status == httpx.codes.REQUEST_ENTITY_TOO_LARGE:
         return ExternalServiceError(
             SERVICE,
@@ -131,7 +164,9 @@ def _client_error(status: int) -> ExternalServiceError:
         message = "Модель распознавания не найдена. Проверь WHISPER_MODEL в .env"
     else:
         message = f"Сервис распознавания речи отклонил запрос (код {status})"
-    return ExternalServiceError(SERVICE, message, retryable=False, code=code_for_status(status))
+    return ExternalServiceError(
+        SERVICE, message, retryable=False, code=code_for_status(status), details=details
+    )
 
 
 def _retry_after(response: httpx.Response, cap: float) -> float | None:
