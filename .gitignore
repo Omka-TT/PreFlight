@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # Node / Next.js
 node_modules/
@@ -26,6 +27,8 @@ dist/
 # Медиа и временные файлы обработки
 tmp/
 *.mp4
+# Ролик для примера отчёта на лендинге — в Git (решение владельца 29.11.2026).
+!apps/web/public/videos/demo-reels.mp4
 *.mov
 *.wav
 
@@ -36,3 +39,6 @@ desktop.ini
 .idea/
 .vscode/*
 !.vscode/extensions.json
+apps/web/AGENTS.md
+# Личный QR-код оплаты владельца — вне Git (заглушка: qr-payment.example.png).
+apps/web/public/images/qr-payment.png

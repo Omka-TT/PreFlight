@@ -7,6 +7,7 @@
 import re
 from typing import Literal
 
+from app.core.locale import Locale
 from app.core.scoring_config import (
     CRITERIA,
     FORMAT_COMPONENT,
@@ -14,7 +15,6 @@ from app.core.scoring_config import (
     CriterionKey,
     CurveName,
     ScoringConfig,
-    SubscoreKey,
 )
 from app.schemas.analysis import VideoAnalysis
 from app.schemas.review import (
@@ -31,6 +31,7 @@ from app.schemas.review import (
     SubscoreReport,
     Usage,
 )
+from app.services.report_texts import ReportTexts, texts
 
 Verdict = Literal["high", "medium", "low"]
 
@@ -54,10 +55,56 @@ _TIME_MENTIONS = [
 ]
 
 
-def strip_time_mentions(text: str) -> str:
-    """Убирает из текста совета упоминания секунд и тайм-кодов."""
+# Английский: «at 0:53», «around 12 seconds», «(0:53)».
+_EN_PREPOSITION = r"(?:,?\s*(?:e\.g\.|for example)?,?\s*(?:at|around|after|before|by|from|near))"
+_EN_SECONDS = r"(?:seconds?|secs?\.?|s(?=\W|$))"
+# Кыргызский: «0:53 убагында», «12-секундада», «12 секундда».
+_KY_SECONDS = r"(?:секунд\w*|сек\.?)"
+_TIME_MENTIONS_BY_LOCALE: dict[str, list[re.Pattern[str]]] = {
+    "en": [
+        re.compile(
+            _EN_PREPOSITION
+            + r"\s+(?:the\s+)?"
+            + _TIMECODE
+            + r"(?:\s*(?:mark|"
+            + _EN_SECONDS
+            + r"))?",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            _EN_PREPOSITION
+            + r"\s+(?:the\s+)?\d+(?:\.\d+)?(?:st|nd|rd|th)?\s*-?\s*"
+            + _EN_SECONDS
+            + r"(?:\s*mark)?",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\s*\(\s*" + _TIMECODE + r"\s*\)"),
+        re.compile(r"\s*\(\s*\d+(?:\.\d+)?\s*" + _EN_SECONDS + r"\s*\)", re.IGNORECASE),
+    ],
+    "ky": [
+        re.compile(
+            r",?\s*" + _TIMECODE + r"(?:\s*(?:убагында|-?да|-?де|чамасында|ченде))?",
+            re.IGNORECASE,
+        ),
+        # «3-секундада» (на 3-й секунде) и «12 секунд убагында»; «алгачкы 2 секундада»
+        # (в первые 2 секунды) — не место, а длительность, остаётся.
+        re.compile(r",?\s*\d+(?:[.,]\d+)?-" + _KY_SECONDS, re.IGNORECASE),
+        re.compile(
+            r",?\s*\d+(?:[.,]\d+)?\s*" + _KY_SECONDS + r"\s*(?:убагында|чамасында)",
+            re.IGNORECASE,
+        ),
+        re.compile(r"\s*\(\s*" + _TIMECODE + r"\s*\)"),
+    ],
+}
+
+
+def strip_time_mentions(text: str, t: ReportTexts | None = None) -> str:
+    """Убирает из текста совета упоминания секунд и тайм-кодов (по языку отчёта)."""
     cleaned = text
-    for pattern in _TIME_MENTIONS:
+    patterns = (
+        _TIME_MENTIONS if t is None else _TIME_MENTIONS_BY_LOCALE.get(t.locale, _TIME_MENTIONS)
+    )
+    for pattern in patterns:
         cleaned = pattern.sub("", cleaned)
     cleaned = re.sub(r"\s+([,.;:!?])", r"\1", cleaned)
     cleaned = re.sub(r",\s*([.;!?])", r"\1", cleaned)
@@ -65,44 +112,10 @@ def strip_time_mentions(text: str) -> str:
     return cleaned
 
 
-DISCLAIMER = "Диагностика на основе анализа видео. Не гарантирует результат"
-CALIBRATION_NOTE = "Не откалибровано: веса оценки пока не проверены на реальных просмотрах"
+DISCLAIMER = texts("ru").disclaimer
+CALIBRATION_NOTE = texts("ru").calibration_note
 AI_LABEL = "по оценке ИИ"
 ESTIMATE_LABEL = "оценка"
-
-CRITERION_TITLES: dict[CriterionKey, str] = {
-    "hook": "Хук",
-    "pace": "Темп",
-    "sound": "Звук",
-    "subtitles": "Субтитры",
-    "clarity": "Ясность темы",
-    "cta": "Призыв к действию",
-}
-SUBSCORE_TITLES: dict[SubscoreKey, str] = {
-    "hook": "Хук",
-    "flow": "Темп",
-    "value": "Ценность",
-    "trend": "Актуальность форматов",
-}
-VERDICT_TITLES: dict[Verdict, str] = {
-    "high": "Высокий потенциал",
-    "medium": "Средний потенциал",
-    "low": "Низкий потенциал",
-}
-SUBTITLE_VALUES = {"yes": "есть", "partial": "частично", "no": "нет"}
-SUBTITLE_POSITIONS = {
-    "top": "вверху",
-    "center": "по центру",
-    "bottom": "внизу",
-    "mixed": "меняется",
-    "none": "нет субтитров",
-    "unsure": "не уверен",
-}
-ORIENTATION_VALUES = {
-    "vertical": "вертикальный",
-    "square": "квадратный",
-    "horizontal": "горизонтальный",
-}
 
 
 def _clamp_score(value: float) -> int:
@@ -191,6 +204,7 @@ def _criterion(
     duration_sec: float,
     *,
     cta_present: bool,
+    t: ReportTexts,
 ) -> CriterionReport:
     weight = config.criteria[key].measured_weight
     ai_score = float(ai.score)
@@ -200,7 +214,7 @@ def _criterion(
         cap = config.rules.cta_absent_max_score
         if ai_score > cap:
             ai_score = float(cap)
-            labels.append(f"не выше {cap}: призыва нет")
+            labels.append(t.cta_cap_label.format(cap=cap))
     if measured is None or weight == 0:
         score = _clamp_score(ai_score)
         source: SourceLabel = "по оценке ИИ"
@@ -212,14 +226,14 @@ def _criterion(
         # Склейки считает детектор с пропусками и ложными срабатываниями (см. CLAUDE.md).
         labels.insert(0, ESTIMATE_LABEL)
     # Совет только для слабого критерия, и без упоминания времени: его подставит код.
-    fix = strip_time_mentions(ai.fix) if score < config.advice.max_score else ""
+    fix = strip_time_mentions(ai.fix, t) if score < config.advice.max_score else ""
     evidence = ai.evidence_sec
     if evidence is not None:
         evidence = round(min(evidence, duration_sec), 1)
 
     return CriterionReport(
         key=key,
-        title=CRITERION_TITLES[key],
+        title=t.criteria[key],
         score=score,
         source=source,
         measured_score=_clamp_score(measured) if measured is not None and weight > 0 else None,
@@ -239,18 +253,16 @@ def _verdict(score: int, config: ScoringConfig) -> Verdict:
     return "low"
 
 
-def _ru_number(value: float, digits: int = 1) -> str:
-    """Число по-русски: десятичная запятая и знак минуса «−»."""
-    return f"{value:.{digits}f}".replace(".", ",").replace("-", "−")
-
-
 def _timecode(seconds: float) -> str:
     total = max(round(seconds), 0)
     return f"{total // 60}:{total % 60:02d}"
 
 
 def _advice(
-    criteria: list[CriterionReport], analysis: VideoAnalysis, config: ScoringConfig
+    criteria: list[CriterionReport],
+    analysis: VideoAnalysis,
+    config: ScoringConfig,
+    t: ReportTexts,
 ) -> list[AdviceItem]:
     """Советы только по слабым критериям и только с конкретным местом ролика.
 
@@ -267,11 +279,11 @@ def _advice(
         evidence = item.evidence_sec
         if evidence is None and item.key == "cta":
             evidence = round(max(duration - rules.cta_tail_sec, 0.0), 1)
-            place = f"В конце ролика (около {_timecode(evidence)})"
+            place = t.advice_at_end.format(time=_timecode(evidence))
         elif evidence is None:
             continue
         else:
-            place = f"На {_timecode(evidence)}"
+            place = t.advice_at.format(time=_timecode(evidence))
         items.append(
             AdviceItem(
                 id=f"ai-{item.key}",
@@ -292,12 +304,8 @@ def _advice(
             AdviceItem(
                 id="measured-loudness",
                 criterion="sound",
-                title="Громкость",
-                text=(
-                    f"Общая громкость {_ru_number(lufs)} LUFS ниже типичного уровня для "
-                    "соцсетей (ориентир справочный). Если голос слышен нормально, смотри на "
-                    "баланс голоса и фона."
-                ),
+                title=t.loudness_title,
+                text=t.loudness_text.format(lufs=t.number(lufs)),
                 evidence_sec=None,
                 # Самый низкий приоритет: это измерение всей смеси, а не вывод о голосе.
                 impact=0.0,
@@ -307,77 +315,94 @@ def _advice(
     return items
 
 
-def _main_weakness(criteria: list[CriterionReport], config: ScoringConfig) -> MainWeakness | None:
+def _main_weakness(
+    criteria: list[CriterionReport], config: ScoringConfig, t: ReportTexts
+) -> MainWeakness | None:
     """Самый слабый критерий ниже порога verdict.weak_criterion_below."""
     weak = [item for item in criteria if item.score < config.verdict.weak_criterion_below]
     if not weak:
         return None
     item = min(weak, key=lambda criterion: criterion.score)
     return MainWeakness(
+        title=t.main_weakness_title,
         criterion=item.key,
         criterion_title=item.title,
         score=item.score,
-        text=f"{item.title}: {item.score} из 100. {item.reason}",
+        text=t.weakness_text.format(title=item.title, score=item.score, reason=item.reason),
         evidence_sec=item.evidence_sec,
     )
 
 
-def _observations(ai: AiReviewResult) -> list[ObservationReport]:
+def _observations(ai: AiReviewResult, t: ReportTexts) -> list[ObservationReport]:
     obs = ai.observations
     # Только разборчивость и чистота голоса: громкость измеряется кодом отдельно.
-    audio = f"{obs.audio_quality_score} из 100"
+    audio = t.out_of_100.format(score=obs.audio_quality_score)
     if obs.audio_issues:
         audio += ": " + "; ".join(obs.audio_issues)
-    cta = "нет"
+    cta = t.no
     if obs.cta_present:
-        cta = f"есть, на {obs.cta_sec:.0f} с" if obs.cta_sec is not None else "есть"
-    position = SUBTITLE_POSITIONS[obs.subtitles_position]
+        present = t.extra["cta_present"]
+        cta = t.cta_at.format(sec=f"{obs.cta_sec:.0f}") if obs.cta_sec is not None else present
+    position = t.subtitle_positions[obs.subtitles_position]
     if obs.subtitles_position_frames:
         numbers = ", ".join(str(number) for number in obs.subtitles_position_frames)
-        position += f" (кадры {numbers})"
+        position += " (" + t.frames.format(numbers=numbers) + ")"
     return [
-        ObservationReport(key="topic", title="Тема", value=obs.topic),
+        ObservationReport(key="topic", title=t.observation_titles["topic"], value=obs.topic),
         ObservationReport(
             key="burned_subtitles",
-            title="Субтитры в кадре",
-            value=SUBTITLE_VALUES[obs.burned_subtitles],
+            title=t.observation_titles["burned_subtitles"],
+            value=t.subtitle_values[obs.burned_subtitles],
         ),
-        ObservationReport(key="subtitles_position", title="Положение субтитров", value=position),
+        ObservationReport(
+            key="subtitles_position",
+            title=t.observation_titles["subtitles_position"],
+            value=position,
+        ),
         ObservationReport(
             key="face_in_first_3s",
-            title="Лицо в первые 3 секунды",
-            value="да" if obs.face_in_first_3s else "нет",
+            title=t.observation_titles["face_in_first_3s"],
+            value=t.yes if obs.face_in_first_3s else t.no,
         ),
         ObservationReport(
-            key="audio_quality", title="Разборчивость и чистота голоса на слух", value=audio
+            key="audio_quality", title=t.observation_titles["audio_quality"], value=audio
         ),
-        ObservationReport(key="cta", title="Призыв к действию", value=cta),
+        ObservationReport(key="cta", title=t.observation_titles["cta"], value=cta),
     ]
 
 
-def _measured_values(analysis: VideoAnalysis, speech: SpeechMetrics) -> list[MeasuredValue]:
+def _measured_values(
+    analysis: VideoAnalysis, speech: SpeechMetrics, t: ReportTexts
+) -> list[MeasuredValue]:
+    m = t.measured_titles
     probe = analysis.probe
     metrics = analysis.metrics
     values = [
-        MeasuredValue(key="duration", title="Длительность", value=f"{probe.duration_sec:.1f} с"),
+        MeasuredValue(
+            key="duration",
+            title=m["duration"],
+            value=t.seconds.format(value=f"{probe.duration_sec:.1f}"),
+        ),
         MeasuredValue(
             key="resolution",
-            title="Кадр",
-            value=f"{probe.width}×{probe.height}, {ORIENTATION_VALUES[probe.orientation]}",
+            title=m["resolution"],
+            value=f"{probe.width}×{probe.height}, {t.orientations[probe.orientation]}",
         ),
     ]
     if metrics.cuts is not None:
         values += [
             MeasuredValue(
                 key="cuts",
-                title="Склейки",
-                value=f"около {metrics.cuts.cut_count}",
+                title=m["cuts"],
+                value=t.about.format(value=metrics.cuts.cut_count),
                 label=ESTIMATE_LABEL,
             ),
             MeasuredValue(
                 key="avg_shot",
-                title="Средняя длина плана",
-                value=f"около {metrics.cuts.avg_shot_length_sec:.1f} с",
+                title=m["avg_shot"],
+                value=t.about.format(
+                    value=t.seconds.format(value=f"{metrics.cuts.avg_shot_length_sec:.1f}")
+                ),
                 label=ESTIMATE_LABEL,
             ),
         ]
@@ -386,53 +411,55 @@ def _measured_values(analysis: VideoAnalysis, speech: SpeechMetrics) -> list[Mea
         if audio.integrated_lufs is not None:
             values.append(
                 MeasuredValue(
-                    key="loudness", title="Громкость", value=f"{audio.integrated_lufs:.1f} LUFS"
+                    key="loudness", title=m["loudness"], value=f"{audio.integrated_lufs:.1f} LUFS"
                 )
             )
         if audio.loudness_range_lu is not None:
             values.append(
                 MeasuredValue(
                     key="loudness_range",
-                    title="Разброс громкости",
+                    title=m["loudness_range"],
                     value=f"{audio.loudness_range_lu:.1f} LU",
                 )
             )
         if audio.true_peak_dbtp is not None:
             values.append(
                 MeasuredValue(
-                    key="true_peak", title="Истинный пик", value=f"{audio.true_peak_dbtp:.1f} dBTP"
+                    key="true_peak",
+                    title=m["true_peak"],
+                    value=f"{audio.true_peak_dbtp:.1f} dBTP",
                 )
             )
         if audio.true_peak_over_limit is not None:
             values.append(
                 MeasuredValue(
                     key="overload",
-                    title="Перегруз",
-                    value="есть" if audio.true_peak_over_limit else "нет",
+                    title=m["overload"],
+                    value=t.extra["cta_present"] if audio.true_peak_over_limit else t.no,
                 )
             )
         values.append(
             MeasuredValue(
-                key="silence", title="Доля тишины", value=f"{audio.silence_ratio * 100:.0f}%"
+                key="silence", title=m["silence"], value=f"{audio.silence_ratio * 100:.0f}%"
             )
         )
     else:
-        values.append(MeasuredValue(key="audio", title="Звуковая дорожка", value="нет"))
+        values.append(MeasuredValue(key="audio", title=m["audio"], value=t.no))
     if speech.word_count:
         if speech.words_per_minute is not None:
             values.append(
                 MeasuredValue(
                     key="wpm",
-                    title="Скорость речи",
-                    value=f"{speech.words_per_minute:.0f} слов/мин",
+                    title=m["wpm"],
+                    value=t.wpm.format(value=f"{speech.words_per_minute:.0f}"),
                 )
             )
         if speech.first_word_sec is not None:
             values.append(
                 MeasuredValue(
                     key="first_word",
-                    title="Первое слово",
-                    value=f"на {speech.first_word_sec:.1f} с",
+                    title=m["first_word"],
+                    value=t.first_word.format(value=f"{speech.first_word_sec:.1f}"),
                 )
             )
     return values
@@ -446,7 +473,10 @@ def build_report(
     *,
     model_versions: dict[str, str],
     usage: Usage | None = None,
+    language: Locale = "ru",
 ) -> ReviewReport:
+    """Отчёт; тексты кода — на языке language (тексты ИИ уже на нём, см. ai_prompts)."""
+    t = texts(language)
     measured = measured_parts(analysis, speech, config)
     duration = analysis.probe.duration_sec
     criteria = [
@@ -457,6 +487,7 @@ def build_report(
             config,
             duration,
             cta_present=ai.observations.cta_present,
+            t=t,
         )
         for key in CRITERIA
     ]
@@ -466,41 +497,40 @@ def build_report(
     subscores = [
         SubscoreReport(
             key=key,
-            title=SUBSCORE_TITLES[key],
+            title=t.subscores[key],
             score=_clamp_score(
                 sum(weight * by_key[name] for name, weight in config.subscores[key].items())
             ),
-            note="приблизительная оценка" if key == "trend" else None,
+            note=t.trend_note if key == "trend" else None,
         )
         for key in SUBSCORES
     ]
     total = _clamp_score(sum(config.final_weights[item.key] * item.score for item in subscores))
     verdict = _verdict(total, config)
-    weakness = _main_weakness(criteria, config)
+    weakness = _main_weakness(criteria, config, t)
     verdict_note: str | None = None
     if weakness is not None and verdict == "high":
         # Балл не меняется (веса не трогаем), но «высокий потенциал» при провале одного
         # из критериев вводил бы в заблуждение.
         verdict = "medium"
-        verdict_note = (
-            f"Вердикт не выше «среднего»: критерий «{weakness.criterion_title}» "
-            f"ниже {config.verdict.weak_criterion_below}"
+        verdict_note = t.verdict_note.format(
+            criterion=weakness.criterion_title, limit=config.verdict.weak_criterion_below
         )
 
     return ReviewReport(
         score=total,
         verdict=verdict,
-        verdict_title=VERDICT_TITLES[verdict],
+        verdict_title=t.verdicts[verdict],
         verdict_note=verdict_note,
         main_weakness=weakness,
-        disclaimer=DISCLAIMER,
+        disclaimer=t.disclaimer,
         calibrated=config.calibrated,
-        calibration_note=None if config.calibrated else CALIBRATION_NOTE,
+        calibration_note=None if config.calibrated else t.calibration_note,
         subscores=subscores,
         criteria=criteria,
-        advice=_advice(criteria, analysis, config),
-        observations=_observations(ai),
-        measured=_measured_values(analysis, speech),
+        advice=_advice(criteria, analysis, config, t),
+        observations=_observations(ai, t),
+        measured=_measured_values(analysis, speech, t),
         model_versions=model_versions,
         usage=usage,
     )

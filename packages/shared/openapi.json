@@ -1,6 +1,42 @@
 {
   "components": {
     "schemas": {
+      "AccessOut": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "reviews_left": {
+            "title": "Reviews Left",
+            "type": "integer"
+          },
+          "reviews_limit": {
+            "title": "Reviews Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "ends_at",
+          "reviews_left",
+          "reviews_limit"
+        ],
+        "title": "AccessOut",
+        "type": "object"
+      },
       "AccuracyOut": {
         "properties": {
           "baseline_note": {
@@ -202,6 +238,262 @@
         "title": "AdviceMove",
         "type": "object"
       },
+      "BillingOut": {
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/AccessOut"
+          },
+          "offer": {
+            "$ref": "#/components/schemas/OfferOut"
+          },
+          "payment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PaymentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "offer",
+          "access",
+          "payment"
+        ],
+        "title": "BillingOut",
+        "type": "object"
+      },
+      "BrandProfileIn": {
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Audience",
+            "type": "string"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "followers",
+                  "sales",
+                  "reach",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "niche": {
+            "anyOf": [
+              {
+                "enum": [
+                  "games",
+                  "education",
+                  "beauty",
+                  "business",
+                  "humor",
+                  "travel",
+                  "food",
+                  "sport",
+                  "lifestyle",
+                  "expert",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Niche"
+          },
+          "niche_details": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Niche Details",
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "enum": [
+                "tiktok",
+                "instagram_reels",
+                "youtube_shorts"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Platforms",
+            "type": "array"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "friendly",
+                  "provocative",
+                  "calm_expert",
+                  "energetic",
+                  "humorous",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
+          },
+          "tone_details": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Tone Details",
+            "type": "string"
+          }
+        },
+        "title": "BrandProfileIn",
+        "type": "object"
+      },
+      "BrandProfileOut": {
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "default": "",
+            "maxLength": 400,
+            "title": "Audience",
+            "type": "string"
+          },
+          "filled": {
+            "default": false,
+            "title": "Filled",
+            "type": "boolean"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "followers",
+                  "sales",
+                  "reach",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal"
+          },
+          "niche": {
+            "anyOf": [
+              {
+                "enum": [
+                  "games",
+                  "education",
+                  "beauty",
+                  "business",
+                  "humor",
+                  "travel",
+                  "food",
+                  "sport",
+                  "lifestyle",
+                  "expert",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Niche"
+          },
+          "niche_details": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Niche Details",
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "enum": [
+                "tiktok",
+                "instagram_reels",
+                "youtube_shorts"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Platforms",
+            "type": "array"
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "friendly",
+                  "provocative",
+                  "calm_expert",
+                  "energetic",
+                  "humorous",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
+          },
+          "tone_details": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Tone Details",
+            "type": "string"
+          }
+        },
+        "title": "BrandProfileOut",
+        "type": "object"
+      },
+      "CalendarOut": {
+        "properties": {
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PostOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "items"
+        ],
+        "title": "CalendarOut",
+        "type": "object"
+      },
       "ChatMessageOut": {
         "properties": {
           "content": {
@@ -311,6 +603,68 @@
         "title": "ChatRequest",
         "type": "object"
       },
+      "ChecksOut": {
+        "description": "Счётчик проверок для сайдбара.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "integer"
+          },
+          "free_left": {
+            "title": "Free Left",
+            "type": "integer"
+          },
+          "free_max_video_sec": {
+            "title": "Free Max Video Sec",
+            "type": "integer"
+          },
+          "free_total": {
+            "title": "Free Total",
+            "type": "integer"
+          },
+          "paid_active": {
+            "title": "Paid Active",
+            "type": "boolean"
+          },
+          "paid_ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Ends At"
+          },
+          "paid_left": {
+            "title": "Paid Left",
+            "type": "integer"
+          },
+          "paid_limit": {
+            "title": "Paid Limit",
+            "type": "integer"
+          },
+          "paid_max_video_sec": {
+            "title": "Paid Max Video Sec",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "free_total",
+          "free_left",
+          "paid_active",
+          "paid_left",
+          "paid_limit",
+          "paid_ends_at",
+          "available",
+          "free_max_video_sec",
+          "paid_max_video_sec"
+        ],
+        "title": "ChecksOut",
+        "type": "object"
+      },
       "CoachUsage": {
         "properties": {
           "conversation_limit": {
@@ -328,6 +682,11 @@
           "limit_today": {
             "title": "Limit Today",
             "type": "integer"
+          },
+          "unlimited": {
+            "default": false,
+            "title": "Unlimited",
+            "type": "boolean"
           },
           "used_today": {
             "title": "Used Today",
@@ -474,6 +833,21 @@
           "disclaimer"
         ],
         "title": "CompareOut",
+        "type": "object"
+      },
+      "ConsentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "accept_terms": {
+            "const": true,
+            "title": "Accept Terms",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accept_terms"
+        ],
+        "title": "ConsentRequest",
         "type": "object"
       },
       "ConversationOut": {
@@ -773,6 +1147,68 @@
         "title": "CriterionReport",
         "type": "object"
       },
+      "DeleteDataRequest": {
+        "additionalProperties": false,
+        "description": "«Удалить все мои данные». Подтверждение словом защищает от случайного запроса.",
+        "properties": {
+          "confirm": {
+            "const": "delete",
+            "title": "Confirm",
+            "type": "string"
+          },
+          "delete_account": {
+            "default": false,
+            "title": "Delete Account",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "title": "DeleteDataRequest",
+        "type": "object"
+      },
+      "DeleteDataResponse": {
+        "properties": {
+          "account_deleted": {
+            "title": "Account Deleted",
+            "type": "boolean"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "projects": {
+            "title": "Projects",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "projects",
+          "files",
+          "account_deleted"
+        ],
+        "title": "DeleteDataResponse",
+        "type": "object"
+      },
+      "DisplayNameRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          }
+        },
+        "title": "DisplayNameRequest",
+        "type": "object"
+      },
       "GreetingRequest": {
         "additionalProperties": false,
         "properties": {
@@ -825,6 +1261,43 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "InterestRequest": {
+        "properties": {
+          "feature": {
+            "enum": [
+              "calendar",
+              "brand"
+            ],
+            "title": "Feature",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature"
+        ],
+        "title": "InterestRequest",
+        "type": "object"
+      },
+      "InterestResponse": {
+        "properties": {
+          "features": {
+            "items": {
+              "enum": [
+                "calendar",
+                "brand"
+              ],
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
+          }
+        },
+        "required": [
+          "features"
+        ],
+        "title": "InterestResponse",
+        "type": "object"
+      },
       "JobOut": {
         "properties": {
           "attempt": {
@@ -847,6 +1320,17 @@
             ],
             "title": "Error"
           },
+          "eta_sec": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Sec"
+          },
           "finished_at": {
             "anyOf": [
               {
@@ -867,6 +1351,24 @@
           "progress": {
             "title": "Progress",
             "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "overloaded",
+                  "paywall",
+                  "ai_unavailable",
+                  "ai_rate_limited",
+                  "analysis_failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "retryable": {
             "title": "Retryable",
@@ -912,6 +1414,25 @@
         "title": "JobOut",
         "type": "object"
       },
+      "LocaleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "locale": {
+            "enum": [
+              "ky",
+              "ru",
+              "en"
+            ],
+            "title": "Locale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "locale"
+        ],
+        "title": "LocaleRequest",
+        "type": "object"
+      },
       "MainWeakness": {
         "description": "Критерий ниже порога из scoring.yaml: из-за него вердикт не выше «среднего».",
         "properties": {
@@ -951,7 +1472,6 @@
             "type": "string"
           },
           "title": {
-            "const": "Главная слабость",
             "default": "Главная слабость",
             "title": "Title",
             "type": "string"
@@ -969,6 +1489,20 @@
       },
       "MeResponse": {
         "properties": {
+          "checks": {
+            "$ref": "#/components/schemas/ChecksOut"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
           "email": {
             "anyOf": [
               {
@@ -985,6 +1519,16 @@
             "title": "Id",
             "type": "string"
           },
+          "limits_disabled": {
+            "default": false,
+            "title": "Limits Disabled",
+            "type": "boolean"
+          },
+          "locale": {
+            "default": "ru",
+            "title": "Locale",
+            "type": "string"
+          },
           "onboarding_completed": {
             "title": "Onboarding Completed",
             "type": "boolean"
@@ -997,6 +1541,11 @@
             ],
             "title": "Plan",
             "type": "string"
+          },
+          "terms_accepted": {
+            "default": false,
+            "title": "Terms Accepted",
+            "type": "boolean"
           },
           "upload_limits": {
             "$ref": "#/components/schemas/UploadLimitsOut"
@@ -1011,6 +1560,7 @@
           "plan",
           "onboarding_completed",
           "usage",
+          "checks",
           "upload_limits"
         ],
         "title": "MeResponse",
@@ -1077,6 +1627,208 @@
         "title": "ObservationReport",
         "type": "object"
       },
+      "OfferOut": {
+        "description": "Что даёт оплата (из config/plans.yaml).",
+        "properties": {
+          "coach_messages_per_day": {
+            "title": "Coach Messages Per Day",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "free_max_video_sec": {
+            "title": "Free Max Video Sec",
+            "type": "integer"
+          },
+          "free_reviews": {
+            "title": "Free Reviews",
+            "type": "integer"
+          },
+          "max_video_sec": {
+            "title": "Max Video Sec",
+            "type": "integer"
+          },
+          "price": {
+            "title": "Price",
+            "type": "integer"
+          },
+          "reviews": {
+            "title": "Reviews",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "price",
+          "currency",
+          "days",
+          "reviews",
+          "max_video_sec",
+          "coach_messages_per_day",
+          "free_reviews",
+          "free_max_video_sec"
+        ],
+        "title": "OfferOut",
+        "type": "object"
+      },
+      "OnboardingRequest": {
+        "additionalProperties": false,
+        "description": "Три шага после регистрации. Согласие обязательно и здесь: вход через Google.",
+        "properties": {
+          "accept_terms": {
+            "const": true,
+            "title": "Accept Terms",
+            "type": "boolean"
+          },
+          "data_improvement_consent": {
+            "default": false,
+            "title": "Data Improvement Consent",
+            "type": "boolean"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "goal": {
+            "enum": [
+              "first_followers",
+              "more_views",
+              "better_quality",
+              "sales",
+              "try"
+            ],
+            "title": "Goal",
+            "type": "string"
+          },
+          "niche": {
+            "enum": [
+              "games",
+              "education",
+              "beauty",
+              "business",
+              "humor",
+              "travel",
+              "food",
+              "sport",
+              "other"
+            ],
+            "title": "Niche",
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "enum": [
+                "tiktok",
+                "youtube_shorts",
+                "instagram_reels"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "minItems": 1,
+            "title": "Platforms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "accept_terms",
+          "platforms",
+          "niche",
+          "goal"
+        ],
+        "title": "OnboardingRequest",
+        "type": "object"
+      },
+      "PaymentOut": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "has_receipt": {
+            "title": "Has Receipt",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "payment_code": {
+            "title": "Payment Code",
+            "type": "string"
+          },
+          "reviews": {
+            "title": "Reviews",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "payment_code",
+          "amount",
+          "currency",
+          "days",
+          "reviews",
+          "status",
+          "submitted",
+          "has_receipt",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "PaymentOut",
+        "type": "object"
+      },
       "PlatformAccuracy": {
         "properties": {
           "matches": {
@@ -1130,11 +1882,440 @@
         "title": "PlaybackOut",
         "type": "object"
       },
+      "PostIn": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "planned_date": {
+            "format": "date",
+            "title": "Planned Date",
+            "type": "string"
+          },
+          "planned_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Time"
+          },
+          "platform": {
+            "enum": [
+              "tiktok",
+              "instagram_reels",
+              "youtube_shorts"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "status": {
+            "default": "planned",
+            "enum": [
+              "planned",
+              "published"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform",
+          "planned_date"
+        ],
+        "title": "PostIn",
+        "type": "object"
+      },
+      "PostOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "planned_date": {
+            "format": "date",
+            "title": "Planned Date",
+            "type": "string"
+          },
+          "planned_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Time"
+          },
+          "platform": {
+            "enum": [
+              "tiktok",
+              "instagram_reels",
+              "youtube_shorts"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostProject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "status": {
+            "enum": [
+              "planned",
+              "published"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "title",
+          "note",
+          "platform",
+          "planned_date",
+          "planned_time",
+          "status"
+        ],
+        "title": "PostOut",
+        "type": "object"
+      },
+      "PostPatch": {
+        "additionalProperties": false,
+        "description": "Изменение пункта: только переданные поля.",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "planned_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Date"
+          },
+          "planned_time": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Time"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tiktok",
+                  "instagram_reels",
+                  "youtube_shorts"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "published"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "PostPatch",
+        "type": "object"
+      },
+      "PostProject": {
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "PostProject",
+        "type": "object"
+      },
+      "ProjectListItem": {
+        "description": "Карточка в списке: балл и вердикт последней проверки и обложка (если есть).",
+        "properties": {
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "review",
+              "clipping"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "source_type": {
+            "enum": [
+              "upload",
+              "youtube"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdict"
+          }
+        },
+        "required": [
+          "id",
+          "mode",
+          "source_type",
+          "source_url",
+          "title",
+          "status",
+          "duration",
+          "created_at"
+        ],
+        "title": "ProjectListItem",
+        "type": "object"
+      },
       "ProjectListResponse": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/ProjectOut"
+              "$ref": "#/components/schemas/ProjectListItem"
             },
             "title": "Items",
             "type": "array"
@@ -1383,6 +2564,60 @@
         "title": "ProjectStatusOut",
         "type": "object"
       },
+      "PublicPlansOut": {
+        "description": "Предложение для лендинга (значения — config/plans.yaml, раздел billing).",
+        "properties": {
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "free_coach_per_day": {
+            "title": "Free Coach Per Day",
+            "type": "integer"
+          },
+          "free_max_video_sec": {
+            "title": "Free Max Video Sec",
+            "type": "integer"
+          },
+          "free_reviews": {
+            "title": "Free Reviews",
+            "type": "integer"
+          },
+          "paid_coach_per_day": {
+            "title": "Paid Coach Per Day",
+            "type": "integer"
+          },
+          "paid_max_video_sec": {
+            "title": "Paid Max Video Sec",
+            "type": "integer"
+          },
+          "paid_reviews": {
+            "title": "Paid Reviews",
+            "type": "integer"
+          },
+          "price": {
+            "title": "Price",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "price",
+          "currency",
+          "days",
+          "paid_reviews",
+          "paid_max_video_sec",
+          "paid_coach_per_day",
+          "free_reviews",
+          "free_max_video_sec",
+          "free_coach_per_day"
+        ],
+        "title": "PublicPlansOut",
+        "type": "object"
+      },
       "PublicReportOut": {
         "properties": {
           "checked_at": {
@@ -1394,6 +2629,11 @@
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
+          },
+          "markers_available": {
+            "default": false,
+            "title": "Markers Available",
+            "type": "boolean"
           },
           "report": {
             "$ref": "#/components/schemas/PublicReviewReport"
@@ -1553,31 +2793,55 @@
         "title": "PublicReviewReport",
         "type": "object"
       },
-      "RecheckEstimate": {
-        "description": "Что будет при «Проверить ещё раз»: бесплатно (кеш) или сколько минут спишется.",
+      "ReceiptUploadOut": {
         "properties": {
-          "free": {
-            "title": "Free",
-            "type": "boolean"
+          "upload_url": {
+            "title": "Upload Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_url"
+        ],
+        "title": "ReceiptUploadOut",
+        "type": "object"
+      },
+      "ReceiptUploadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "content_type": {
+            "maxLength": 100,
+            "title": "Content Type",
+            "type": "string"
           },
-          "minutes": {
-            "title": "Minutes",
-            "type": "number"
-          },
-          "minutes_left": {
-            "title": "Minutes Left",
-            "type": "number"
-          },
-          "minutes_limit": {
-            "title": "Minutes Limit",
+          "size_bytes": {
+            "exclusiveMinimum": 0.0,
+            "title": "Size Bytes",
             "type": "integer"
           }
         },
         "required": [
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "ReceiptUploadRequest",
+        "type": "object"
+      },
+      "RecheckEstimate": {
+        "description": "Что будет при «Проверить ещё раз»: бесплатно (кеш) или спишется одна проверка.",
+        "properties": {
+          "checks_left": {
+            "title": "Checks Left",
+            "type": "integer"
+          },
+          "free": {
+            "title": "Free",
+            "type": "boolean"
+          }
+        },
+        "required": [
           "free",
-          "minutes",
-          "minutes_left",
-          "minutes_limit"
+          "checks_left"
         ],
         "title": "RecheckEstimate",
         "type": "object"
@@ -2086,6 +3350,11 @@
             "title": "Clipping Max File Mb",
             "type": "integer"
           },
+          "paid_max_file_mb": {
+            "default": 0,
+            "title": "Paid Max File Mb",
+            "type": "integer"
+          },
           "review_max_file_mb": {
             "title": "Review Max File Mb",
             "type": "integer"
@@ -2124,6 +3393,80 @@
           "filename"
         ],
         "title": "UploadSource",
+        "type": "object"
+      },
+      "UpsellActionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "shown",
+              "dismissed",
+              "clicked"
+            ],
+            "title": "Action",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "UpsellActionRequest",
+        "type": "object"
+      },
+      "UpsellOut": {
+        "description": "Подсказка о тарифе в момент ценности; текст — в интерфейсе по виду.",
+        "properties": {
+          "delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "first_report",
+              "score_improved",
+              "one_free_left"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "UpsellOut",
+        "type": "object"
+      },
+      "UpsellResponse": {
+        "properties": {
+          "upsell": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UpsellOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "upsell"
+        ],
+        "title": "UpsellResponse",
         "type": "object"
       },
       "UsageOut": {
@@ -2622,6 +3965,235 @@
         ]
       }
     },
+    "/api/v1/billing": {
+      "get": {
+        "description": "Предложение, текущий доступ и платёж «на проверке» (если есть).",
+        "operationId": "read_billing_api_v1_billing_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Billing",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/calendar": {
+      "get": {
+        "description": "Пункты плана за период (до 62 дней) с баллом и обложкой проекта.",
+        "operationId": "read_calendar_api_v1_calendar_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Calendar",
+        "tags": [
+          "calendar"
+        ]
+      },
+      "post": {
+        "description": "Новый пункт: свой проект или идея на дату.",
+        "operationId": "create_post_api_v1_calendar_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Post",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/v1/calendar/{post_id}": {
+      "delete": {
+        "operationId": "delete_post_api_v1_calendar__post_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Post",
+        "tags": [
+          "calendar"
+        ]
+      },
+      "patch": {
+        "description": "Перенос на другую дату, смена статуса, платформы, проекта или текста.",
+        "operationId": "update_post_api_v1_calendar__post_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "post_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Post Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Post",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "description": "Проверка, что API запущен.",
@@ -2673,7 +4245,7 @@
     },
     "/api/v1/me/accuracy": {
       "get": {
-        "description": "Личная точность: только по видео автора.",
+        "description": "Личная точность: только по видео автора, с оплаченным доступом (иначе 402).",
         "operationId": "accuracy_api_v1_me_accuracy_get",
         "responses": {
           "200": {
@@ -2698,9 +4270,629 @@
         ]
       }
     },
+    "/api/v1/me/brand": {
+      "get": {
+        "description": "Профиль канала («Бренд»): свой, user_id из токена. Нет строки — пустой профиль.",
+        "operationId": "read_brand_api_v1_me_brand_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Brand",
+        "tags": [
+          "me"
+        ]
+      },
+      "put": {
+        "description": "Профиль канала целиком. Учитывается в следующих разборах и в тренере.",
+        "operationId": "update_brand_api_v1_me_brand_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrandProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Brand",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/consent": {
+      "post": {
+        "description": "Галочка согласия при регистрации по почте: дата первого согласия в профиле.",
+        "operationId": "accept_consent_api_v1_me_consent_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept Consent",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/delete-data": {
+      "post": {
+        "description": "Удаляет все данные пользователя, по желанию — и аккаунт. Повтор безопасен.",
+        "operationId": "delete_my_data_api_v1_me_delete_data_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteDataRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteDataResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete My Data",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/interest": {
+      "get": {
+        "description": "Разделы, о запуске которых пользователь просил сообщить.",
+        "operationId": "read_interest_api_v1_me_interest_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Interest",
+        "tags": [
+          "me"
+        ]
+      },
+      "post": {
+        "description": "«Хочу, сообщите»: повторное нажатие ничего не добавляет.",
+        "operationId": "add_interest_api_v1_me_interest_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add Interest",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/locale": {
+      "put": {
+        "description": "Язык интерфейса, разборов и тренера (свой профиль: user_id из токена).",
+        "operationId": "update_locale_api_v1_me_locale_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocaleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Locale",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/name": {
+      "put": {
+        "description": "Как обращаться к пользователю (только своё имя: user_id из токена).",
+        "operationId": "update_display_name_api_v1_me_name_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisplayNameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisplayNameRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Display Name",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/onboarding": {
+      "post": {
+        "description": "Согласие и ответы трёх шагов (платформа, ниша, цель) — в профиль и заметки тренера.",
+        "operationId": "complete_onboarding_api_v1_me_onboarding_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OnboardingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Complete Onboarding",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/upsell": {
+      "get": {
+        "description": "Следующая подсказка о тарифе (каждая показывается один раз).",
+        "operationId": "read_upsell_api_v1_me_upsell_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpsellResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Upsell",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/me/upsell/{event_id}": {
+      "post": {
+        "description": "Показана, закрыта или нажата. Чужая подсказка — 404.",
+        "operationId": "mark_upsell_api_v1_me_upsell__event_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsellActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Mark Upsell",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/payments": {
+      "post": {
+        "description": "Платёж «на проверке» с кодом для комментария к переводу (повтор вернёт тот же).",
+        "operationId": "open_payment_api_v1_payments_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Open Payment",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/payments/{payment_id}": {
+      "get": {
+        "operationId": "read_payment_api_v1_payments__payment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Payment",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/payments/{payment_id}/receipt": {
+      "post": {
+        "description": "Подписанная ссылка на загрузку чека (путь формирует бэкенд).",
+        "operationId": "receipt_upload_api_v1_payments__payment_id__receipt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptUploadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Receipt Upload",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/v1/payments/{payment_id}/submit": {
+      "post": {
+        "description": "«Я оплатил»: сообщение админу в Telegram с чеком и кнопками.",
+        "operationId": "submit_payment_api_v1_payments__payment_id__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "payment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Payment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Submit Payment",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/v1/projects": {
       "get": {
-        "description": "Проекты текущего пользователя, новые сверху. q ищет по названию.",
+        "description": "Проекты текущего пользователя, новые сверху. q ищет по названию.\n\nУ каждого — балл последней проверки и обложка: ссылки подписываются одним запросом.",
         "operationId": "list_projects_api_v1_projects_get",
         "parameters": [
           {
@@ -2824,7 +5016,7 @@
     },
     "/api/v1/projects/{project_id}": {
       "delete": {
-        "description": "Удаляет проект владельца вместе с загруженными файлами.",
+        "description": "Удаляет проект владельца вместе с загруженными файлами и обложками всех версий.",
         "operationId": "delete_project_api_v1_projects__project_id__delete",
         "parameters": [
           {
@@ -3558,7 +5750,7 @@
     },
     "/api/v1/projects/{project_id}/status": {
       "get": {
-        "description": "Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды.",
+        "description": "Статус для экрана обработки: фронтенд опрашивает раз в 4 секунды.",
         "operationId": "get_status_api_v1_projects__project_id__status_get",
         "parameters": [
           {
@@ -3710,6 +5902,28 @@
         ]
       }
     },
+    "/api/v1/public/plans": {
+      "get": {
+        "description": "Цена и лимиты для лендинга — из config/plans.yaml, без входа и без базы.",
+        "operationId": "public_plans_api_v1_public_plans_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPlansOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Public Plans",
+        "tags": [
+          "public"
+        ]
+      }
+    },
     "/api/v1/public/reports/{token}": {
       "get": {
         "description": "Отчёт по публичной ссылке. Неверная, просроченная и отозванная ссылка — 404.",
@@ -3788,6 +6002,60 @@
         "summary": "Public Markers",
         "tags": [
           "public"
+        ]
+      }
+    },
+    "/api/v1/telegram/webhook": {
+      "post": {
+        "description": "Нажатия «Подтвердить» / «Отклонить». Без верного секрета — 401; чужие нажатия\nотклоняются внутри (handle_update проверяет отправителя).",
+        "operationId": "telegram_webhook_api_v1_telegram_webhook_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Telegram-Bot-Api-Secret-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Telegram-Bot-Api-Secret-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Telegram Webhook Api V1 Telegram Webhook Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Telegram Webhook",
+        "tags": [
+          "billing"
         ]
       }
     },

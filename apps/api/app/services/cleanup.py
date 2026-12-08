@@ -1,7 +1,8 @@
 """Плановая очистка хранилища (воркер запускает её каждые cleanup_interval_sec).
 
 1. Исходники, срок хранения которых истёк (48 часов после проверки).
-2. Файлы удалённых проектов, которые не удалось стереть сразу (хранилище не ответило).
+2. Файлы и обложки удалённых проектов, которые не удалось стереть сразу (хранилище не
+   ответило).
 3. «Сироты»: файл загружен по подписанной ссылке, но проект так и не создан.
 
 Удаление идёт только через Storage API. Строки storage.objects напрямую не меняются.
@@ -19,7 +20,8 @@ from sqlalchemy.orm import Session
 
 from app.core.processing_config import RetentionConfig
 from app.db.models import ACTIVE_JOB_STATUSES, Job, Video
-from app.services.storage import Storage, StorageError
+from app.services.covers import delete_covers
+from app.services.storage import CoverStorage, Storage, StorageError
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +70,7 @@ class CleanupResult:
     expired_sources: int = 0
     deleted_projects: int = 0
     orphans: int = 0
+    covers: int = 0
     failures: int = 0
 
 
@@ -78,20 +81,30 @@ def run_cleanup(
     *,
     orphan_finder: OrphanFinder | None,
     now: Callable[[], dt.datetime],
+    covers: CoverStorage | None = None,
 ) -> CleanupResult:
     result = CleanupResult()
     moment = now()
     _delete_video_sources(db, storage, moment, result)
+    if covers is not None:
+        _delete_deleted_covers(db, covers, result)
     if orphan_finder is not None:
         cutoff = moment - dt.timedelta(hours=retention.orphan_upload_hours)
         _delete_orphans(db, storage, orphan_finder, cutoff, result)
-    if result.expired_sources or result.deleted_projects or result.orphans or result.failures:
+    if (
+        result.expired_sources
+        or result.deleted_projects
+        or result.orphans
+        or result.covers
+        or result.failures
+    ):
         logger.info(
             "Очистка хранилища",
             extra={
                 "expired_sources": result.expired_sources,
                 "deleted_projects": result.deleted_projects,
                 "orphans": result.orphans,
+                "covers": result.covers,
                 "failures": result.failures,
             },
         )
@@ -131,6 +144,25 @@ def _delete_video_sources(
         db.commit()
 
 
+def _delete_deleted_covers(db: Session, covers: CoverStorage, result: CleanupResult) -> None:
+    """Обложки удалённых проектов, которые не удалось стереть при удалении."""
+    videos = db.scalars(
+        select(Video)
+        .where(Video.deleted_at.is_not(None), Video.cover_path.is_not(None))
+        .limit(BATCH_SIZE)
+    ).all()
+    paths = [video.cover_path for video in videos if video.cover_path is not None]
+    if not paths:
+        return
+    if not delete_covers(covers, paths):
+        result.failures += 1
+        return
+    for video in videos:
+        video.cover_path = None
+    result.covers += len(paths)
+    db.commit()
+
+
 def _delete_orphans(
     db: Session,
     storage: Storage,
@@ -138,12 +170,17 @@ def _delete_orphans(
     cutoff: dt.datetime,
     result: CleanupResult,
 ) -> None:
-    for path in finder.find(cutoff, BATCH_SIZE):
-        if not UPLOAD_PATH_RE.match(path):
-            # Чужие для приложения пути не трогаем: их мог положить кто-то вручную.
-            continue
-        registered = db.scalar(select(Video.id).where(Video.storage_path == path).limit(1))
-        if registered is not None:
+    # Чужие для приложения пути не трогаем: их мог положить кто-то вручную.
+    candidates = [path for path in finder.find(cutoff, BATCH_SIZE) if UPLOAD_PATH_RE.match(path)]
+    # Какие из них зарегистрированы — одним запросом на пачку (было по запросу на файл,
+    # около 0,4 с каждый до далёкой базы; аудит 01.12.2026).
+    registered_paths = (
+        set(db.scalars(select(Video.storage_path).where(Video.storage_path.in_(candidates))))
+        if candidates
+        else set()
+    )
+    for path in candidates:
+        if path in registered_paths:
             continue
         try:
             storage.delete_object(path)

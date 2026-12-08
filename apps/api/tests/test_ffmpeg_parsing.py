@@ -9,6 +9,7 @@ from app.core.pipeline_config import load_pipeline_config
 from app.services.ffmpeg_tools import (
     PipelineError,
     ProbeParseError,
+    aspect_label,
     classify_orientation,
     parse_loudnorm,
     parse_probe,
@@ -162,3 +163,25 @@ def test_repo_pipeline_config_is_valid() -> None:
     assert config.metrics.true_peak_limit_dbtp == -1.0
     assert config.extraction.frames_min <= config.extraction.frames_max
     assert config.timeouts.for_duration(10) > config.timeouts.base_sec
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "label"),
+    [
+        (1080, 1920, "9:16"),
+        (536, 954, "9:16"),
+        (1920, 1080, "16:9"),
+        (1440, 1080, "4:3"),
+        (1180, 898, "4:3"),
+        (1080, 1080, "1:1"),
+        (576, 726, "4:5"),
+        (576, 768, "3:4"),
+        (862, 576, "3:2"),
+        (2560, 1080, "21:9"),
+        (1998, 1080, "1.85:1"),
+        (500, 1200, "1:2.40"),
+        (0, 100, "unknown"),
+    ],
+)
+def test_aspect_label_names_the_frame_format(width: int, height: int, label: str) -> None:
+    assert aspect_label(width, height) == label

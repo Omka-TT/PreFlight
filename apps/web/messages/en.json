@@ -1,0 +1,1068 @@
+{
+  "app": {
+    "name": "PreFlight",
+    "description": "Check and polish your video before you post"
+  },
+  "score": {
+    "disclaimer": "A diagnosis based on video analysis. Results are not guaranteed"
+  },
+  "common": {
+    "retry": "Try again",
+    "loading": "Loading…",
+    "errorTitle": "Something went wrong",
+    "errorDescription": "Couldn't load the page. Please try again.",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "networkError": "Couldn't reach the server. Check your connection",
+    "validationError": "Check what you entered and try again",
+    "copyFailed": "Couldn't copy — select it and copy manually",
+    "serverError": "Server error (HTTP {status})"
+  },
+  "pickers": {
+    "datePlaceholder": "dd.mm.yyyy",
+    "timePlaceholder": "hh:mm",
+    "chooseDate": "Choose a date",
+    "chooseTime": "Choose a time",
+    "today": "Today",
+    "clear": "Clear",
+    "hours": "Hours",
+    "minutes": "Minutes"
+  },
+  "nav": {
+    "home": "Home",
+    "projects": "Projects",
+    "calendar": "Calendar",
+    "brand": "Brand",
+    "coach": "Coach",
+    "billing": "Plan",
+    "settings": "Settings",
+    "collapse": "Collapse menu",
+    "expand": "Expand menu",
+    "main": "Main navigation",
+    "soon": "Soon",
+    "more": "More"
+  },
+  "topbar": {
+    "searchPlaceholder": "Search projects",
+    "searchLabel": "Search projects",
+    "signOut": "Sign out",
+    "signOutError": "Couldn't sign out. Please try again."
+  },
+  "usage": {
+    "title": "Processing minutes",
+    "value": "{used} of {limit} min",
+    "freeTitle": "Free checks",
+    "freeValue": "{left} of {total}",
+    "paidTitle": "Access until {date}",
+    "paidValue": "Checks: {left} of {limit}",
+    "lengthHint": "Videos up to {seconds} s",
+    "noChecks": "No checks left",
+    "upgrade": "Upgrade plan",
+    "unavailable": "Couldn't load your plan",
+    "plans": {
+      "free": "Free",
+      "starter": "Starter",
+      "pro": "Pro"
+    },
+    "loading": "Loading your plan…",
+    "retrying": "Trying again…",
+    "limitsOff": "Limits off (dev mode)"
+  },
+  "auth": {
+    "signInTitle": "Sign in to PreFlight",
+    "signUpTitle": "Create your PreFlight account",
+    "subtitle": "Check and polish your videos before you post",
+    "email": "Email",
+    "password": "Password",
+    "signIn": "Sign in",
+    "signUp": "Create account",
+    "switchToSignUp": "No account yet? Sign up",
+    "switchToSignIn": "Already have an account? Sign in",
+    "checkEmail": "We've sent you a confirmation link. Open it to finish signing up.",
+    "google": "Continue with Google",
+    "or": "or",
+    "forgot": "Forgot password?",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "resetTitle": "Reset your password",
+    "resetSubtitle": "We'll email you a link to set a new password.",
+    "resetSend": "Send link",
+    "resetSent": "If that account exists, the email is on its way. Check your inbox and spam folder.",
+    "newPasswordTitle": "New password",
+    "newPassword": "New password",
+    "repeatPassword": "Repeat password",
+    "savePassword": "Save and sign in",
+    "backToLogin": "Back to sign in",
+    "strength": {
+      "levels": ["Weak password", "Fair password", "Good password", "Strong password"],
+      "hints": {
+        "length": "use at least 8 characters",
+        "longer": "longer is stronger (12+ characters)",
+        "digit": "add a number",
+        "case": "mix upper and lower case",
+        "symbol": "add a symbol like ! or #"
+      }
+    },
+    "termsBefore": "I accept the ",
+    "termsLink": "Terms of Service",
+    "termsMiddle": " and ",
+    "privacyLink": "Privacy Policy",
+    "termsAfter": "",
+    "errors": {
+      "emailInvalid": "Enter a valid email",
+      "passwordTooShort": "Password must be at least 8 characters",
+      "invalidCredentials": "Wrong email or password",
+      "emailNotConfirmed": "Your email isn't confirmed yet. Check your inbox",
+      "userExists": "An account with this email already exists",
+      "rateLimited": "Too many attempts. Wait a moment and try again",
+      "callbackFailed": "Couldn't confirm the sign-in link. Please sign in again",
+      "generic": "Couldn't sign you in. Please try again",
+      "termsRequired": "You need to accept the Terms and Privacy Policy to create an account",
+      "googleFailed": "Couldn't open Google sign-in. Please try again",
+      "passwordsDiffer": "Passwords don't match",
+      "samePassword": "The new password is the same as the old one",
+      "resetExpired": "This link has expired or was opened in another browser. Request a new one.",
+      "captchaRequired": "Confirm you're not a robot: wait for the check mark in the box below the form",
+      "captchaFailed": "The robot check didn't pass. Please try again",
+      "captchaLoadFailed": "The robot check didn't load. Refresh the page or turn off your ad blocker for this site"
+    }
+  },
+  "sections": {
+    "home": {
+      "title": "Home",
+      "emptyTitle": "No projects yet",
+      "emptyDescription": "Upload your first video and it will show up here."
+    },
+    "projects": {
+      "title": "Projects",
+      "emptyTitle": "No projects yet",
+      "emptyDescription": "Once you check or clip your first video, it will show up here."
+    },
+    "calendar": {
+      "title": "Calendar"
+    },
+    "brand": {
+      "title": "Brand"
+    },
+    "coach": {
+      "title": "Coach",
+      "emptyTitle": "Coach isn't connected yet",
+      "emptyDescription": "The AI coach starts helping after your first video check.",
+      "description": "General chat: ask about content, past checks and your goals. To break down a specific video, open its report."
+    },
+    "billing": {
+      "title": "Plan",
+      "emptyTitle": "Plan management is coming later",
+      "emptyDescription": "You're on the free plan."
+    },
+    "settings": {
+      "title": "Settings",
+      "emptyTitle": "Settings are coming later",
+      "emptyDescription": "Profile, notifications and data controls will live here."
+    }
+  },
+  "home": {
+    "title": "Check your video before posting",
+    "modeReviewHint": "Upload a finished video in any format (9:16, 16:9, 4:3 or 1:1) and get a diagnosis before you post.",
+    "dropTitle": "Drop your video here",
+    "dropButton": "Choose file",
+    "dropHint": "MP4 or MOV, up to {limit} MB · any frame format: 9:16, 16:9, 4:3, 1:1",
+    "dropHintUnknown": "MP4 or MOV · any frame format: 9:16, 16:9, 4:3, 1:1",
+    "optionsTitle": "Options",
+    "language": "Video language",
+    "languages": {
+      "auto": "Detect automatically",
+      "ru": "Russian",
+      "en": "English",
+      "es": "Spanish",
+      "de": "German",
+      "fr": "French",
+      "it": "Italian",
+      "pt": "Portuguese",
+      "tr": "Turkish",
+      "uk": "Ukrainian",
+      "kk": "Kazakh"
+    },
+    "uploading": "Uploading “{name}”: {percent}%",
+    "registering": "Saving the project…",
+    "done": "“{title}” is uploaded. Opening the project…",
+    "untitled": "Untitled",
+    "recentTitle": "Recent projects",
+    "errors": {
+      "fileType": "Only MP4 and MOV videos are supported",
+      "fileEmpty": "The file is empty. Choose another video",
+      "fileTooLarge": "The file is too big: {size} MB. Maximum file size is {limit} MB",
+      "fileTooLargeFree": "This file is {size} MB: free checks accept files up to {limit} MB, paid ones up to {paid} MB. Compress the video or get access",
+      "sessionExpired": "Your session has expired. Please sign in again",
+      "uploadFailed": "Couldn't upload the file. Check your connection and try again",
+      "uploadRejected": "Storage rejected the file. It may be larger than {limit} MB or in an unsupported format",
+      "uploadCancelled": "Upload cancelled"
+    }
+  },
+  "billing": {
+    "current": "Current",
+    "activeUntil": "Access until {date}",
+    "reviewsLeft": "checks left: {left} of {limit}",
+    "free": "Free: {reviews} checks in total, videos up to {seconds} s",
+    "offerTitle": "PreFlight for a month",
+    "som": "som",
+    "perDays": "{currency} for {days} days",
+    "featureReviews": "Up to {reviews} video checks",
+    "featureLength": "Videos up to {minutes} minutes",
+    "featureCoach": "AI coach — {messages} messages a day",
+    "featureCompare": "Version comparison, editing markers, personal accuracy",
+    "featureNoRenewal": "No auto-renewal: pay only when you need it",
+    "pay": "Pay",
+    "extend": "Extend access",
+    "payTitle": "Pay by QR code",
+    "qrAlt": "QR code for the transfer",
+    "qrHint": "Scan it in your banking app",
+    "amount": "Amount to pay",
+    "code": "Payment code",
+    "copy": "Copy",
+    "copied": "Copied",
+    "codeHint": "Add this code to the transfer comment, or just attach the receipt.",
+    "receipt": "Receipt screenshot (optional)",
+    "receiptPick": "Attach receipt",
+    "receiptPreview": "Receipt",
+    "receiptRemove": "Remove",
+    "paid": "I've paid",
+    "uploading": "Uploading receipt: {percent}%",
+    "whatYouGet": "Once confirmed: {days} days of access and {reviews} checks.",
+    "waiting": "Payment sent for review",
+    "waitingHint": "This usually takes 1–5 minutes. No need to refresh the page.",
+    "codeLine": "Payment code: {code}",
+    "approved": "Payment confirmed!",
+    "approvedHint": "Access is open: {days} days, {reviews} checks.",
+    "rejected": "Payment not confirmed",
+    "rejectedHint": "We couldn't find a transfer with this code. Check the amount and the code, or attach the receipt and send again. If you were charged, contact support.",
+    "tryAgain": "Try again",
+    "errors": {
+      "receiptType": "The receipt must be a JPG, PNG or WebP image",
+      "receiptSize": "The receipt is larger than 5 MB",
+      "generic": "Couldn't send. Please try again"
+    }
+  },
+  "settings": {
+    "documents": "Documents",
+    "terms": "Terms of Service",
+    "privacy": "Privacy Policy",
+    "deleteData": {
+      "title": "Delete all my data",
+      "description": "We'll delete your projects, videos, covers, reports, coach chats, notes and post results. This can't be undone.",
+      "open": "Delete all my data",
+      "removes": "Deleted: projects and all their versions, videos and covers, reports and speech transcripts, coach chats and notes, post results, report links, “Notify me” requests and the activity log.",
+      "keeps": "Kept: the free-check counter (an email hash only, not tied to your account), this month's minutes counter, and payment records not tied to your account (amount, date, payment number).",
+      "withAccount": "Delete my account too: signing in with this email will stop working",
+      "typeWord": "To confirm, type “{word}”",
+      "word": "delete",
+      "confirm": "Delete data",
+      "confirmWithAccount": "Delete data and account",
+      "done": "Done: your data is deleted (projects: {projects})."
+    }
+  },
+  "onboarding": {
+    "step": "Step {step} of {total}",
+    "platformTitle": "Where do you post your videos?",
+    "platformHint": "You can pick more than one.",
+    "nicheTitle": "What are your videos about?",
+    "goalTitle": "What do you want to achieve?",
+    "back": "Back",
+    "next": "Next",
+    "finish": "Done",
+    "platforms": {
+      "tiktok": "TikTok",
+      "youtube_shorts": "YouTube Shorts",
+      "instagram_reels": "Instagram Reels"
+    },
+    "niches": {
+      "games": "Gaming",
+      "education": "Education",
+      "beauty": "Beauty & style",
+      "business": "Business",
+      "humor": "Comedy",
+      "travel": "Travel",
+      "food": "Food",
+      "sport": "Sports",
+      "other": "Other"
+    },
+    "goals": {
+      "first_followers": "First followers",
+      "more_views": "More views",
+      "better_quality": "Better video quality",
+      "sales": "Sales through videos",
+      "try": "Just trying it out"
+    },
+    "nameTitle": "What should we call you?",
+    "nameHint": "You can skip this — we'll show your email instead. You can change it in Settings.",
+    "namePlaceholder": "For example, Alex",
+    "nameLabel": "Name"
+  },
+  "projects": {
+    "searchResults": "Search results: “{query}”",
+    "emptySearchTitle": "Nothing found",
+    "emptySearchDescription": "Try a different search.",
+    "loadError": "Couldn't load projects",
+    "deleteConfirm": "The project, videos, reports and cover will be deleted. This can't be undone.",
+    "deleteTitle": "Delete “{title}”?",
+    "deleteMenu": "Delete project",
+    "menuLabel": "Actions for “{title}”",
+    "openReport": "Open report",
+    "openProject": "Open project",
+    "scoreLabel": "Score {score} out of 100",
+    "deleteLabel": "Delete project “{title}”",
+    "deleteError": "Couldn't delete the project. Please try again",
+    "modes": {
+      "review": "Check",
+      "clipping": "Clipping"
+    },
+    "status": {
+      "created": "Created",
+      "uploaded": "Waiting for check",
+      "pending_download": "Link saved",
+      "queued": "In queue",
+      "processing": "Checking",
+      "ready": "Ready",
+      "failed": "Error",
+      "unknown": "Unknown"
+    },
+    "open": "Open project “{title}”"
+  },
+  "review": {
+    "back": "All projects",
+    "loadError": "Couldn't load the project",
+    "notFound": "Project not found or deleted",
+    "start": {
+      "title": "Video check",
+      "description": "PreFlight watches your video, transcribes the speech and rates the hook, pacing, sound, captions, clarity and call to action.",
+      "button": "Check",
+      "again": "Check again",
+      "againShort": "Recheck",
+      "minutesNote": "This uses one check. If this exact file was checked before, no check is used.",
+      "starting": "Adding to the queue…",
+      "clipping": "Clipping long videos is coming in a future update.",
+      "recheckFree": "Free: this file was already checked, no check will be used.",
+      "confirmTitle": "Check again?",
+      "confirmText": "This uses one check, leaving you {left}. Continue?",
+      "confirmNotEnough": "You're out of checks. Get access on the Plan page to keep checking.",
+      "paywallTitle": "Payment needed",
+      "payButton": "Pay",
+      "confirmButton": "Check"
+    },
+    "processing": {
+      "title": "Checking your video",
+      "queued": "In the queue. The check starts as soon as a worker is free.",
+      "leaveNote": "You can close this page: the check keeps running and the report will appear in the project.",
+      "attempt": "Attempt {attempt}",
+      "etaSeconds": "About {seconds} seconds left",
+      "etaMinute": "About a minute left",
+      "etaMinutes": "About {minutes} minutes left",
+      "etaAlmost": "Almost done",
+      "steps": {
+        "queued": "In queue",
+        "download": "Fetching the video",
+        "probe": "Checking the file",
+        "analyze": "Counting cuts, sound and frames, transcribing speech",
+        "transcribe": "Transcribing speech",
+        "ai_review": "Rating the video",
+        "report": "Putting the report together",
+        "done": "Done"
+      }
+    },
+    "failed": {
+      "title": "The check failed",
+      "overloaded": "The analysis service is overloaded",
+      "retry": "Try again",
+      "notRetryable": "Upload a different file on the home page.",
+      "reasons": {
+        "ai_unavailable": {
+          "title": "AI analysis is temporarily unavailable",
+          "text": "No check was used. Please try again shortly."
+        },
+        "ai_rate_limited": {
+          "title": "The AI analysis request limit has been reached",
+          "text": "No check was used. Please try again later."
+        },
+        "analysis_failed": {
+          "title": "Video analysis failed",
+          "text": "No check was used. Please try again."
+        }
+      }
+    },
+    "sourceGone": "The video was deleted: source files are kept for 48 hours after a check. To check again, upload the video again.",
+    "report": {
+      "loading": "Loading the report…",
+      "loadError": "Couldn't load the report",
+      "scoreLabel": "Overall score",
+      "outOf": "out of 100",
+      "fromCache": "This file was already checked, so you're seeing the same report. No check was used.",
+      "mainWeakness": "Main weakness",
+      "mainWeaknessLine": "Main weakness: {criterion} ({score} out of 100)",
+      "verdictLimited": "capped by a weak criterion",
+      "verdictLimitedMore": "Why not higher",
+      "advice": "What to fix",
+      "moreAdvice": "More notes: {count}",
+      "more": "Details",
+      "moreHint": "Score parts, measurements, observations and how the score is calculated",
+      "scoreMath": "How the score is calculated",
+      "sources": {
+        "measured": "measured",
+        "estimate": "roughly measured",
+        "ai": "AI estimate",
+        "mixed": "measured + AI estimate"
+      },
+      "adviceEmpty": "No clear weak spots with a specific timestamp were found.",
+      "seekTo": "Jump to {time}",
+      "subscores": "Score parts",
+      "criteria": "Criteria",
+      "aiScore": "AI: {score}",
+      "measuredScore": "measured: {score}",
+      "observations": "Observations",
+      "measured": "Measurements",
+      "timeline": "Where the problems are",
+      "videoLabel": "Checked video",
+      "videoGone": "The video was deleted (kept for 48 hours). The report stays.",
+      "videoError": "Couldn't load the video. The report is below.",
+      "videoDeleteAt": "The video will be deleted on {date}.",
+      "coach": "Fix with the coach",
+      "markers": "Editing markers (CSV)",
+      "markersShort": "Markers (CSV)",
+      "markersError": "Couldn't download the markers. Please try again",
+      "createdAt": "Report from {date}",
+      "verdicts": {
+        "high": "High",
+        "medium": "Medium",
+        "low": "Low"
+      },
+      "openCoach": "Ask the coach"
+    }
+  },
+  "coach": {
+    "title": "Coach",
+    "close": "Close chat",
+    "welcome": {
+      "title": "Your personal AI producer",
+      "subtitle": "Ask about your hook, pacing, call to action or past checks. The coach works from your reports.",
+      "prompts": [
+        "How do I hold attention in the first 3 seconds?",
+        "Break down my latest checked video",
+        "Which calls to action work best on Reels?",
+        "Where do I start if my videos don't get views?"
+      ]
+    },
+    "note": "The coach works from the report and doesn't see the video. It's a diagnosis, not a guarantee.",
+    "placeholder": "Ask about this video…",
+    "placeholderGeneral": "Ask about content or past checks…",
+    "send": "Send",
+    "stop": "Stop",
+    "you": "You",
+    "coach": "Coach",
+    "thinking": "The producer is thinking…",
+    "retracting": "Rephrasing the answer…",
+    "rewriting": "The connection dropped, rewriting the answer…",
+    "failedQuestion": "Question: {question}",
+    "greetingWriting": "The coach is preparing a plan from your report…",
+    "empty": "Ask the coach a question or pick a quick option below.",
+    "emptyGeneral": "Ask about content, past checks or your goals. For a specific video, open its report.",
+    "loadError": "Couldn't load the chat",
+    "sendError": "Couldn't get an answer",
+    "retry": "Try again",
+    "left": "Messages left today: {left} of {limit}",
+    "limitReached": "You're out of messages for today. The limit resets at 00:00 UTC.",
+    "limitsOff": "Limits off (dev mode). Sent today: {used}",
+    "newDialog": "New chat",
+    "newDialogConfirm": "Delete the messages in this chat? This can't be undone.",
+    "newDialogDo": "Delete",
+    "longDialog": "This chat is getting long: about {percent}% of space left. You can start a new one.",
+    "replaced": "The answer was rewritten: the coach doesn't predict results.",
+    "liteModel": "This answer came from a lighter model — double-check the numbers against the report.",
+    "seekTo": "Jump to {time}",
+    "adviceLink": "Open this tip in the report",
+    "quick": {
+      "priorities": "What should I fix first?",
+      "rewrite_hook": "Rewrite the hook",
+      "caption": "Write a caption and hashtags",
+      "compare": "What got better and what's left?"
+    },
+    "action": {
+      "recheckTitle": "Check the video again",
+      "recheckText": "This uses one check.",
+      "confirm": "Confirm",
+      "decline": "Decline",
+      "confirmed": "Confirmed: the check is in the queue",
+      "declined": "Declined",
+      "expired": "This card has expired",
+      "error": "Didn't work: {message}",
+      "logResultTitle": "Save the result",
+      "logResultText": "{platform}, version {version}: {views}",
+      "logResultViews48": "{views} in 48 hours",
+      "logResultViews7": "{views} in 7 days",
+      "logResultConfirmed": "Saved"
+    },
+    "typing": "The producer is typing",
+    "streamTimeout": "No answer came: the connection to the server dropped. Tap “Try again”",
+    "errors": {
+      "unavailable": "The AI coach is temporarily unavailable. Please try again shortly",
+      "limit": "Too many requests to the AI coach. Please try again a little later",
+      "noAnswer": "We couldn't get an answer. Please try again",
+      "interrupted": "The answer was cut off: the coach is temporarily unavailable. Tap “Try again”"
+    }
+  },
+  "versions": {
+    "label": "Version",
+    "option": "Version {number}",
+    "optionScore": "Version {number} · {score}",
+    "optionUnchecked": "Version {number} · not checked",
+    "upload": "Upload a fixed version",
+    "uploadShort": "New version",
+    "uploading": "Uploading the version: {percent}%",
+    "hashing": "Preparing the file…",
+    "registering": "Saving the version…",
+    "uploaded": "Version {number} is uploaded. Tap “Check”.",
+    "busy": "Wait for the current check to finish before uploading a new version",
+    "firstCheckFree": "Free: this file was already checked, no check will be used.",
+    "viewingOld": "You're viewing version {number}. The latest is version {latest}.",
+    "showLatest": "Show latest",
+    "uploadError": "Couldn't upload the version"
+  },
+  "compare": {
+    "open": "Compare versions",
+    "close": "Hide comparison",
+    "title": "Version comparison",
+    "before": "Before",
+    "after": "After",
+    "loading": "Comparing…",
+    "loadError": "Couldn't compare the versions",
+    "total": "Overall",
+    "subscores": "Score parts",
+    "criteria": "Criteria",
+    "up": "better",
+    "down": "worse",
+    "same": "no noticeable change",
+    "gone": "Resolved notes",
+    "remaining": "Still there",
+    "new": "New notes",
+    "none": "None",
+    "moved": "was {before}, now {after}",
+    "at": "at {time}",
+    "approximate": "Approximate comparison",
+    "askCoach": "What got better and what's left?"
+  },
+  "results": {
+    "title": "Save your post results",
+    "description": "Add your views after posting — that's how your personal accuracy score builds up.",
+    "platform": "Platform",
+    "platforms": {
+      "tiktok": "TikTok",
+      "youtube_shorts": "YouTube Shorts",
+      "instagram_reels": "Instagram Reels"
+    },
+    "views48h": "Views in 48 hours",
+    "views7d": "Views in 7 days",
+    "publishedAt": "Posted on",
+    "save": "Save",
+    "saved": "Saved",
+    "delete": "Delete",
+    "empty": "No results yet.",
+    "needViews": "Enter views for 48 hours or 7 days",
+    "row": "{platform}: {views48h} in 48 h · {views7d} in 7 days",
+    "dash": "—",
+    "loadError": "Couldn't load the results"
+  },
+  "accuracy": {
+    "title": "Personal score accuracy",
+    "loading": "Calculating…",
+    "loadError": "Couldn't calculate accuracy",
+    "platformRow": "{platform}: {matches} of {videos}",
+    "platformRowFew": "{platform}: {videos} videos"
+  },
+  "share": {
+    "open": "Share report",
+    "openShort": "Share",
+    "title": "Report link",
+    "description": "Read-only: the report and markers, without the video or the coach chat. You can revoke the link.",
+    "days": "Valid for",
+    "daysOption": {
+      "1": "1 day",
+      "7": "7 days",
+      "30": "30 days"
+    },
+    "create": "Create link",
+    "created": "Link created. Copy it now — it won't be shown again.",
+    "copy": "Copy",
+    "copied": "Copied",
+    "list": "Links",
+    "active": "Valid until {date} · views: {views}",
+    "inactive": "Not active",
+    "revoke": "Revoke",
+    "error": "Couldn't create the link",
+    "close": "Close"
+  },
+  "publicReport": {
+    "badge": "PreFlight report",
+    "version": "Version {number} · checked {date}",
+    "expires": "Link valid until {date}",
+    "notFound": "This link is invalid or has expired",
+    "loadError": "Couldn't load the report",
+    "markers": "Download markers (CSV)",
+    "noVideo": "The video isn't shown via the link."
+  },
+  "upsell": {
+    "label": "Plan tip",
+    "close": "Close",
+    "first_report": {
+      "title": "Your first breakdown is ready",
+      "text": "With Pro you get more checks, longer videos, version comparison and editing markers."
+    },
+    "score_improved": {
+      "title": "Your score went up by {delta}",
+      "text": "Keep improving: with Pro you can compare every new version."
+    },
+    "one_free_left": {
+      "title": "One free check left",
+      "text": "To keep checking without a break, get Pro access."
+    }
+  },
+  "landing": {
+    "metaTitle": "PreFlight — check your Reels and TikToks before you post",
+    "metaDescription": "AI breaks down your short-video draft: hook, pacing, sound and call to action on a 100-point scale, weak spots by timestamp and concrete fixes.",
+    "nav": {
+      "label": "Sections",
+      "how": "How it works",
+      "features": "Features",
+      "pricing": "Pricing",
+      "signIn": "Sign in",
+      "tryFree": "Try for free",
+      "openMenu": "Open menu",
+      "closeMenu": "Close menu"
+    },
+    "hero": {
+      "badge": "AI analysis of short videos before you post",
+      "title": "Check your [Reels] or [TikTok] [before you post]",
+      "subtitle": "Upload a draft — AI rates the hook, pacing and delivery on a 100-point scale, shows weak spots by timestamp and tells you what to fix",
+      "cta": "Check a video for free",
+      "note": "{free} free · no card needed",
+      "noteFallback": "Free start · no card needed",
+      "secondary": "How it works"
+    },
+    "mock": {
+      "label": "Sample report",
+      "fileName": "reels-draft.mp4",
+      "score": "Overall score",
+      "verdict": "High potential",
+      "fixes": "What to fix",
+      "hint": "Tap a timestamp — the player jumps right there",
+      "advice": [
+        {
+          "sec": 1,
+          "criterion": "Hook",
+          "text": "Show the result in the very first second: right now it only appears at 0:04",
+          "scene": "First second: a weak opening with no payoff",
+          "caption": "Hey everyone, today I'll tell you…",
+          "wave": "low"
+        },
+        {
+          "sec": 12,
+          "criterion": "Pacing",
+          "text": "Cut the pause: three seconds with no new shot and no speech",
+          "scene": "A 3-second pause: viewers lose interest",
+          "caption": "…",
+          "wave": "flat"
+        },
+        {
+          "sec": 27,
+          "criterion": "Call to action",
+          "text": "Add a call to action at the end: ask viewers to save the video",
+          "scene": "Ending: a call to save the video",
+          "caption": "Save it so you don't lose it!",
+          "wave": "high"
+        }
+      ],
+      "criteria": [
+        {
+          "title": "Hook",
+          "score": 72
+        },
+        {
+          "title": "Pacing",
+          "score": 86
+        },
+        {
+          "title": "Sound",
+          "score": 91
+        },
+        {
+          "title": "Captions",
+          "score": 84
+        }
+      ],
+      "sceneLabel": "Video frame: speaker on screen, captions and a sound wave"
+    },
+    "how": {
+      "eyebrow": "Three steps",
+      "title": "How it works",
+      "steps": [
+        {
+          "title": "Upload a draft",
+          "text": "A video in any format (9:16, 16:9, 4:3, 1:1) up to {paidLength}. Only you see the check, and the file is deleted after two days.",
+          "textFallback": "A video in any format (9:16, 16:9, 4:3 or 1:1) straight from your phone. Only you see the check, and the file is deleted after two days."
+        },
+        {
+          "title": "Get a timestamped breakdown",
+          "text": "Ratings for the hook in the first seconds, pacing, sound and call to action — plus concrete fixes tied to the exact second."
+        },
+        {
+          "title": "Polish with the AI coach and post",
+          "text": "Upload the fixed version and compare it with the old one: see which notes are gone and what changed for every criterion."
+        }
+      ]
+    },
+    "features": {
+      "eyebrow": "Features",
+      "title": "A creator studio: from review to content plan",
+      "new": "New",
+      "items": [
+        {
+          "title": "Hook and pacing check",
+          "text": "Finds a weak opening and slow parts before viewers swipe away — with the exact second and a concrete fix."
+        },
+        {
+          "title": "AI producer",
+          "text": "Breaks down your video by timecode, gives 3 ready hook options and editing ideas: where to switch shots and what text to put on screen.",
+          "demo": [
+            "“Here's what this Mazda does on track”",
+            "“I didn't believe it until I saw this”",
+            "“3 seconds and you'll get it”"
+          ]
+        },
+        {
+          "title": "Channel profile",
+          "text": "Set your niche, audience and tone — AI tailors every review and coach tip to them. Scores are calculated the same way for everyone."
+        },
+        {
+          "title": "Content plan",
+          "text": "Plan posts for TikTok, Reels and Shorts: each video's score is visible in the calendar, and after release you log real views."
+        },
+        {
+          "title": "Personal accuracy",
+          "text": "See in how many of your videos the score matched the result. Only your stats, no blanket promises."
+        },
+        {
+          "title": "Notes for your editor",
+          "text": "A read-only report link and a timecode marker file — your editor sees right away what to fix and where."
+        },
+        {
+          "title": "Three languages",
+          "text": "Interface, reports and coach tips in Kyrgyz, Russian and English.",
+          "demo": ["Кыргызча", "Русский", "English"]
+        }
+      ]
+    },
+    "pricing": {
+      "eyebrow": "Pricing",
+      "title": "Start free, pay when you need more",
+      "free": {
+        "name": "Free start",
+        "period": "forever",
+        "reviews": "{reviews} in total",
+        "length": "Videos up to {length}",
+        "coach": "Coach — {coach} a day",
+        "report": "The full report with every tip",
+        "cta": "Start for free"
+      },
+      "pro": {
+        "name": "Pro access",
+        "badge": "For regular posting",
+        "period": "for {days} days, no auto-renewal",
+        "reviews": "{reviews} per period",
+        "length": "Videos up to {length}",
+        "coach": "Coach — {coach} a day",
+        "compare": "Version comparison",
+        "markers": "Editing markers export",
+        "accuracy": "Personal accuracy",
+        "cta": "Get access"
+      },
+      "fallback": "Prices and limits didn't load right now — you'll see them on the Plan page after signing in.",
+      "payNote": "Pay by QR-code transfer; access opens once the payment is confirmed."
+    },
+    "footer": {
+      "tagline": "Check and polish your short video before you post.",
+      "product": "Product",
+      "legal": "Documents",
+      "terms": "Terms of Service",
+      "privacy": "Privacy Policy",
+      "copyright": "© {year} PreFlight"
+    },
+    "currency": {
+      "KGS": "som"
+    },
+    "units": {
+      "reviews": ["check", "checks", "checks"],
+      "messages": ["message", "messages", "messages"],
+      "seconds": ["second", "seconds", "seconds"],
+      "minutes": ["minute", "minutes", "minutes"]
+    }
+  },
+  "profile": {
+    "greeting": "Hi, {name}!",
+    "free": "Free",
+    "pro": "Pro",
+    "freeHint": "Free plan",
+    "proHint": "Paid access is active",
+    "nameTitle": "What should we call you?",
+    "nameHint": "Only you see your name: on the home page and in the top bar. Without a name, we show your email.",
+    "nameLabel": "Name",
+    "namePlaceholder": "For example, Alex",
+    "save": "Save",
+    "saved": "Saved"
+  },
+  "globalError": {
+    "title": "Something went wrong",
+    "description": "We've already received an error report. Refreshing the page usually helps.",
+    "retry": "Refresh"
+  },
+  "locale": {
+    "label": "Interface language",
+    "settingsTitle": "Language",
+    "settingsHint": "Your interface, video breakdowns and coach answers will be in this language. Reports you already have stay in the language they were made in."
+  },
+  "brandPage": {
+    "subtitle": "Tell us about your channel — reviews and the coach will take your niche, audience and style into account. Scores are calculated the same way for everyone; only the wording of the tips changes.",
+    "nicheTitle": "Niche",
+    "nicheDetails": "Describe it in your own words",
+    "nicheDetailsPlaceholder": "For example: physics for high school students",
+    "audienceTitle": "Target audience",
+    "audienceHint": "Who your viewer is: age, interests, what they care about.",
+    "audiencePlaceholder": "For example: students 18–24 who want to learn English fast",
+    "toneTitle": "Style and tone",
+    "toneDetails": "How you talk to your audience",
+    "toneDetailsPlaceholder": "For example: casual, with memes",
+    "goalTitle": "Main goal of your videos",
+    "platformsTitle": "Platforms",
+    "save": "Save",
+    "saved": "Saved. Your next reviews and the coach will use this profile.",
+    "loadError": "Couldn't load your channel profile",
+    "usedBy": "Only reviews and the coach see this profile — nobody else.",
+    "counter": "{count} of {max}",
+    "niches": {
+      "games": "Gaming",
+      "education": "Education",
+      "beauty": "Beauty and style",
+      "business": "Business",
+      "humor": "Comedy",
+      "travel": "Travel",
+      "food": "Food",
+      "sport": "Sports",
+      "lifestyle": "Lifestyle",
+      "expert": "Expert blog",
+      "other": "Other"
+    },
+    "tones": {
+      "friendly": "Friendly",
+      "provocative": "Provocative",
+      "calm_expert": "Calm and expert",
+      "energetic": "Energetic",
+      "humorous": "Funny",
+      "other": "Other"
+    },
+    "goals": {
+      "followers": "Grow followers",
+      "sales": "Sales and leads",
+      "reach": "Reach",
+      "other": "Other"
+    },
+    "unsaved": "You have unsaved changes",
+    "upToDate": "All changes saved"
+  },
+  "calendarPage": {
+    "subtitle": "Plan when and where your videos go out. The check score is right there — put your strongest videos on the next few days.",
+    "add": "Schedule",
+    "today": "Today",
+    "prevMonth": "Previous month",
+    "nextMonth": "Next month",
+    "weekSummary": "This week: {count} · best {best}/100",
+    "weekSummaryNoScore": "This week: {count}",
+    "weekEmpty": "Nothing scheduled this week",
+    "emptyMonth": "Nothing scheduled this month yet",
+    "loadError": "Couldn't load the calendar",
+    "dialogNew": "New post",
+    "dialogEdit": "Post",
+    "date": "Date",
+    "time": "Time (optional)",
+    "kindProject": "My project",
+    "kindIdea": "Idea",
+    "project": "Project",
+    "projectPlaceholder": "Choose a project",
+    "noProjects": "No projects yet — schedule an idea",
+    "idea": "Video idea",
+    "ideaPlaceholder": "For example: 3 mistakes in the first frame",
+    "note": "Note",
+    "notePlaceholder": "What not to forget",
+    "platform": "Platform",
+    "status": "Status",
+    "save": "Save",
+    "delete": "Delete",
+    "deleteConfirmTitle": "Remove from the calendar?",
+    "deleteConfirm": "The post will be removed from the plan. The project stays.",
+    "subjectRequired": "Choose a project or write an idea",
+    "logResult": "Log results",
+    "openProject": "Open project",
+    "notChecked": "Not checked",
+    "dayLabel": "{date}: {count} posts",
+    "statuses": {
+      "planned": "Scheduled",
+      "published": "Published"
+    },
+    "platforms": {
+      "tiktok": "TikTok",
+      "instagram_reels": "Instagram Reels",
+      "youtube_shorts": "YouTube Shorts"
+    },
+    "months": [
+      "January",
+      "February",
+      "March",
+      "April",
+      "May",
+      "June",
+      "July",
+      "August",
+      "September",
+      "October",
+      "November",
+      "December"
+    ],
+    "weekdays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    "emptyDay": "Nothing planned for this day"
+  },
+  "notFound": {
+    "title": "This page doesn't exist",
+    "description": "The link may be outdated, or there's a typo in the address.",
+    "back": "Go to home"
+  },
+  "legal": {
+    "draft": "Draft. This document has not yet been reviewed by a lawyer and will be finalized before launch.",
+    "updated": "Version of {date}",
+    "back": "Back to home",
+    "sellerUnknown": "[the provider will be named]",
+    "emailUnknown": "[a contact email will be provided]",
+    "terms": {
+      "title": "Terms of Service",
+      "sections": [
+        {
+          "title": "1. About the service",
+          "paragraphs": [
+            "PreFlight is a web service for creators of short videos. It checks a video before you post it: it measures technical parameters (duration, loudness, pauses, cuts) and uses artificial intelligence to assess the hook, pace, sound, subtitles, clarity and call to action, and then suggests what to fix. Videos in any frame format are accepted (9:16, 16:9, 4:3, 1:1). An AI coach is also available to answer questions about the report.",
+            "The service is provided by {seller} (\"we\"). Contact: {email}."
+          ]
+        },
+        {
+          "title": "2. The score is a diagnosis, not a forecast",
+          "paragraphs": [
+            "The score and the advice are a diagnosis based on video analysis. They do not guarantee views, reach, followers or income. Platform algorithms, your audience and the time of posting are beyond our control.",
+            "Some assessments are made by artificial intelligence, and it can make mistakes. The report shows what was measured by code and what was assessed by AI. The decision to publish is yours."
+          ]
+        },
+        {
+          "title": "3. Account",
+          "paragraphs": [
+            "You need an account to use the service: with an email and password or through Google. You are responsible for keeping your password safe and for actions taken in your account. You must be at least 16 years old to use the service.",
+            "We may suspend an account if it is used to violate these terms or the law."
+          ]
+        },
+        {
+          "title": "4. Your videos and your rights to them",
+          "paragraphs": [
+            "You keep the rights to your videos. By uploading a video, you confirm that you are entitled to use it and allow us to process it only to run the service: analysis, the report, the project cover and the coach's answers.",
+            "You may not upload material that breaks the law or infringes the rights of others: other people's videos without permission, child abuse material, calls for violence, or other people's personal data without their consent."
+          ]
+        },
+        {
+          "title": "5. Free checks and payment",
+          "paragraphs": [
+            "A limited number of checks is free for the lifetime of the account (currently 3), for videos of limited length. Deleting your data or registering again does not restore free checks.",
+            "Paid access is valid for 30 days from payment and does not renew automatically. The price, the number of checks and other limits are shown on the \"Plan\" page at the time of payment. Access is currently granted manually after the transfer.",
+            "[Refund terms will be added before launch.]"
+          ]
+        },
+        {
+          "title": "6. Availability and liability",
+          "paragraphs": [
+            "The service is provided \"as is\". We try to keep it running without interruptions, but a check may be delayed or fail because of outages of external services (speech recognition, video analysis, storage). If a check fails, it is not counted against your limit.",
+            "We are not responsible for the results of your posts or for decisions made on the basis of the report or the coach's answers."
+          ]
+        },
+        {
+          "title": "7. Changes to these terms",
+          "paragraphs": [
+            "We may change these terms. We will announce significant changes in advance in the service or by email. By continuing to use the service, you accept the new version.",
+            "[The governing law and the dispute procedure will be added before launch.]"
+          ]
+        }
+      ]
+    },
+    "privacy": {
+      "title": "Privacy Policy",
+      "sections": [
+        {
+          "title": "1. Who processes your data",
+          "paragraphs": [
+            "The data controller is {seller}. For questions about your data, write to {email}."
+          ]
+        },
+        {
+          "title": "2. What data we collect",
+          "paragraphs": [
+            "Account: your email; if you sign in with Google, your name and profile picture from Google. Your password is stored by the Supabase sign-in service as a hash; we never see it. The date you accepted the terms.",
+            "Your answers after registration and your channel profile (\"Brand\" section): platforms, niche, audience, tone and goal. The AI and the coach use them to make the advice relevant.",
+            "Your content plan (\"Calendar\" section): titles of posts and ideas, dates, platforms, statuses and notes.",
+            "Videos and everything derived from them: the file itself, a cover frame, recognized speech (words and timing), measurements, the report and the advice.",
+            "Coach: your messages, the coach's answers and the notes it has saved.",
+            "Post results, if you enter them (views per platform).",
+            "Service data: an activity log (checks, comparisons, exports, links), limit counters and technical error logs. Videos, audio and speech text never go into the logs.",
+            "Payments: amount, date and payment number."
+          ]
+        },
+        {
+          "title": "3. Who we share data with",
+          "paragraphs": [
+            "Supabase: database, sign-in and file storage. Data is stored in the European Union (Ireland, eu-west-1).",
+            "Groq: the audio track of the video, for speech recognition.",
+            "Google (Gemini API): the video and frames, for analysis; the coach's messages, if the coach runs on Gemini. [Before launch: the paid API tier, under which Google does not use the data to improve its products; verify before publishing.]",
+            "Anthropic: the coach's messages, if the coach runs on Claude.",
+            "Sentry: technical details of errors (the error, page, browser, account identifier), without the content of videos, speech, chats, email addresses or IP addresses. Data is stored in the European Union.",
+            "Hetzner: the servers the service runs on (Germany). [The email provider will be named once chosen.]",
+            "Cloudflare (Turnstile): the \"not a robot\" check at sign-in and registration: technical details about your browser and your IP address for the duration of the check.",
+            "Each of them receives data only to process it on our behalf. We do not sell data or share it for advertising."
+          ]
+        },
+        {
+          "title": "4. How long we keep data",
+          "paragraphs": [
+            "The original video is deleted from storage 48 hours after the check. The report, recognized speech, measurements and the cover frame are kept until you delete the project or all your data.",
+            "Chats, notes, results, the channel profile and the content plan are kept until you delete them. Error logs are kept for no longer than 90 days."
+          ]
+        },
+        {
+          "title": "5. Deleting your data",
+          "paragraphs": [
+            "In \"Settings\" there is a \"Delete all my data\" button. It deletes your projects, videos, covers, reports, speech, chats, notes, results, channel profile, content plan and activity log, and, if you wish, the account itself.",
+            "What remains after deletion: the free-check counter as a hash of your email, not linked to an account (otherwise deletion would give new free checks); the limit counter for the current month; and payment records not linked to an account (amount, date and payment number), which are required for accounting."
+          ]
+        },
+        {
+          "title": "6. Cookies and browser storage",
+          "paragraphs": [
+            "We use only necessary cookies: to keep you signed in and to remember the interface language you chose. The browser also stores the list of reports you have already opened (for the animation). There are no advertising or third-party trackers."
+          ]
+        },
+        {
+          "title": "7. Your rights",
+          "paragraphs": [
+            "You can find out what data we store about you, correct it or delete it. Deletion is available in \"Settings\"; anything else on request to {email}. We will reply within 30 days."
+          ]
+        }
+      ]
+    }
+  }
+}

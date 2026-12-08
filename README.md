@@ -82,12 +82,20 @@ AI-студия и тренер для авторов коротких виде�
 
    ```
    WHISPER_MODEL=whisper-large-v3
-   GEMINI_MODEL=gemini-3.8-flash
-   GEMINI_FALLBACK_MODELS=gemini-3.6-flash,gemini-3.5-flash-lite
+   GEMINI_MODEL=gemini-3.6-flash
+   GEMINI_FALLBACK_MODELS=gemini-3.8-flash
    ```
 
-   Запасные модели пробуются по порядку, если основная перегружена (ответ 503 или 429 после
-   повторов с паузами 5, 15 и 45 секунд). Какая модель ответила, видно в отчёте.
+   Запасные модели пробуются по порядку, если основная перегружена (503 — один быстрый
+   повтор) или исчерпала квоту. Какая модель ответила, видно в отчёте. Проверки идут только
+   на 3.6/3.8, тренер — на flash-lite: бесплатные квоты считаются по каждой модели отдельно,
+   и так они не делят суточный лимит (раздел «Квоты Gemini» ниже).
+
+   **Квоты Gemini (бесплатный уровень, AI Studio, 24.11.2026).** `gemini-3.6-flash` и
+   `gemini-3.8-flash` — по 5 запросов в минуту и 20 в сутки, `gemini-3.5-flash-lite` — 15 в
+   минуту и 500 в сутки. Сутки сбрасываются в полночь по Лос-Анджелесу (зимой 14:00 по
+   Бишкеку). Лимиты — в `config/ai.yaml` (раздел `quotas`), состояние — в
+   `tmp/model_quota.json`; сколько осталось, печатает `python ../../scripts/job_timings.py`.
 
 2. Прогон (каталог `apps\api`, venv активирован):
 
@@ -132,14 +140,15 @@ AI-студия и тренер для авторов коротких виде�
 
    ```
    AGENT_PROVIDER=gemini
-   AGENT_MODEL=gemini-3.5-flash-lite
-   AGENT_FALLBACK_MODELS=gemini-3.1-flash-lite
+   AGENT_MODEL=gemini-3.6-flash
+   AGENT_FALLBACK_MODELS=gemini-3.5-flash-lite
    ```
 
-   Для Claude вместо этого: `AGENT_PROVIDER=anthropic`, `AGENT_MODEL=claude-haiku-5-5`,
-   `ANTHROPIC_API_KEY=` (ключ из Claude Console), `AGENT_FALLBACK_MODELS` пустой.
-   Квота бесплатного уровня Gemini общая на проект: тренер и проверка видео тратят одни
-   и те же запросы, поэтому для тренера — flash-lite.
+   Решение владельца 29.11.2026 (промпт v10): основная — `gemini-3.6-flash`, облегчённая —
+   только запасная. Нужен платный уровень Gemini API: на бесплатном у `gemini-3.6-flash`
+   20 запросов в сутки на проект, и их же тратят проверки видео. Для Claude вместо этого:
+   `AGENT_PROVIDER=anthropic`, `AGENT_MODEL=claude-sonnet-5-5`, `ANTHROPIC_API_KEY=`,
+   `AGENT_FALLBACK_MODELS` пустой.
 
 2. Проверка модели на вымышленных данных (каталог `apps\api`, venv активирован; 3-4 запроса):
 

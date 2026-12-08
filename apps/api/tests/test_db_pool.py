@@ -47,7 +47,8 @@ def test_default_pool_sizes_per_role() -> None:
     assert (worker["pool_size"], worker["max_overflow"]) == (2, 0)
     assert (script["pool_size"], script["max_overflow"]) == (1, 0)
     for options in (api, worker, script):
-        assert options["pool_pre_ping"] is True
+        # Своя ленивая проверка вместо pre_ping на каждую выдачу (install_lazy_ping).
+        assert options["pool_pre_ping"] is False
         assert options["pool_recycle"] == 300
         assert options["pool_timeout"] == 10
     assert api["connect_args"]["application_name"] == "preflight-api"
@@ -71,6 +72,37 @@ def test_pool_sizes_come_from_settings() -> None:
     assert (options["pool_size"], options["max_overflow"], options["pool_recycle"]) == (4, 0, 120)
 
 
+def test_statement_timeout_per_role_and_sql_on_connect() -> None:
+    settings = _settings()
+    assert db_session.statement_timeout_sec(settings, "api") == 30
+    assert db_session.statement_timeout_sec(settings, "worker") == 60
+    assert db_session.statement_timeout_sec(settings, "script") is None
+
+    class Cursor:
+        def __init__(self, log: list[str]) -> None:
+            self.log = log
+
+        def execute(self, sql: str) -> None:
+            self.log.append(sql)
+
+        def close(self) -> None:
+            self.log.append("close")
+
+    class Connection:
+        def __init__(self) -> None:
+            self.log: list[str] = []
+
+        def cursor(self) -> Cursor:
+            return Cursor(self.log)
+
+        def commit(self) -> None:
+            self.log.append("commit")
+
+    connection = Connection()
+    db_session.apply_statement_timeout(connection, 30)
+    assert connection.log == ["SET statement_timeout = 30000", "close", "commit"]
+
+
 def test_postgres_engine_is_built_with_limits_without_connecting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -83,7 +115,7 @@ def test_postgres_engine_is_built_with_limits_without_connecting(
         pool: Any = engine.pool
         assert pool.size() == 2
         assert pool._max_overflow == 0
-        assert pool._pre_ping is True
+        assert pool._pre_ping is False
         assert db_session.get_engine("worker") is engine
     finally:
         dispose_engines()
@@ -165,7 +197,9 @@ def test_session_is_closed_when_model_fails(
                 text="Начинаю",
                 error=ExternalServiceError("Gemini", "Ответ оборвался", retryable=True),
                 error_after_text=True,
-            )
+            ),
+            # Повтор после обрыва тоже падает: итог — ошибка.
+            Turn(error=ExternalServiceError("Gemini", "Ответ оборвался", retryable=True)),
         ],
         tracked,
     )
@@ -205,3 +239,80 @@ def test_finish_stream_tolerates_plain_iterators(engine: Engine) -> None:
     _finish_stream(iter(items), session)
 
     assert session.closed is True
+
+
+# ---------- Ленивая проверка соединения ----------
+
+
+def test_connection_is_pinged_only_after_idle(engine: Engine) -> None:
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import QueuePool
+
+    now = [0.0]
+    pings: list[int] = []
+    test_engine = create_engine("sqlite+pysqlite://", poolclass=QueuePool, pool_size=1)
+    original = test_engine.dialect.do_ping
+
+    def counting_ping(connection: Any) -> bool:
+        pings.append(1)
+        return original(connection)
+
+    test_engine.dialect.do_ping = counting_ping  # type: ignore[method-assign,assignment]
+    db_session.install_lazy_ping(test_engine, 30, clock=lambda: now[0])
+    try:
+        for advance in (0.0, 5.0, 31.0, 1.0):
+            now[0] += advance
+            with test_engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+    finally:
+        test_engine.dispose()
+
+    # Новое соединение и через 5 с — без проверки; после 31 с простоя — одна проверка.
+    assert len(pings) == 1
+
+
+def test_dead_idle_connection_is_replaced(engine: Engine) -> None:
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import QueuePool
+
+    now = [0.0]
+    test_engine = create_engine("sqlite+pysqlite://", poolclass=QueuePool, pool_size=1)
+    calls: list[int] = []
+
+    def dead_once(_connection: Any) -> bool:
+        calls.append(1)
+        return len(calls) > 1
+
+    test_engine.dialect.do_ping = dead_once  # type: ignore[method-assign,assignment]
+    db_session.install_lazy_ping(test_engine, 30, clock=lambda: now[0])
+    try:
+        with test_engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        now[0] += 60
+        with test_engine.connect() as connection:
+            assert connection.execute(text("SELECT 1")).scalar() == 1
+    finally:
+        test_engine.dispose()
+    assert calls == [1]
+
+
+# ---------- Сбой DNS ----------
+
+
+def test_dns_failure_uses_last_known_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    monkeypatch.setattr(db_session, "_known_addresses", {})
+    pauses: list[float] = []
+
+    def works(host: str, port: int, **_kw: Any) -> list[Any]:
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", port))]
+
+    def broken(*_args: Any, **_kw: Any) -> list[Any]:
+        raise socket.gaierror(11002, "getaddrinfo failed")
+
+    # Адрес ещё неизвестен: подключение само сообщит об ошибке.
+    assert db_session.resolve_with_memory("db", 5432, lookup=broken, sleep=pauses.append) is None
+    assert db_session.resolve_with_memory("db", 5432, lookup=works, sleep=pauses.append) is None
+    address = db_session.resolve_with_memory("db", 5432, lookup=broken, sleep=pauses.append)
+    assert address == "10.0.0.7"

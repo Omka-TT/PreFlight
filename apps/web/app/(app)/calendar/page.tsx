@@ -1,16 +1,18 @@
-import { CalendarDays } from "lucide-react";
+import { CalendarView } from "@/components/calendar/calendar-view";
+import { getServerMessages } from "@/lib/locale-server";
 
-import { SectionPage } from "@/components/section-page";
-import { getMessages } from "@/lib/i18n";
-
-export default function CalendarPage() {
-  const section = getMessages().sections.calendar;
+/** «Календарь»: контент-план публикаций с баллом проверенных роликов. */
+export default async function CalendarPage() {
+  const messages = await getServerMessages();
   return (
-    <SectionPage
-      title={section.title}
-      icon={CalendarDays}
-      emptyTitle={section.emptyTitle}
-      emptyDescription={section.emptyDescription}
-    />
+    <div className="mx-auto w-full max-w-6xl space-y-5">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {messages.sections.calendar.title}
+        </h1>
+        <p className="text-muted-foreground mt-2 text-sm">{messages.calendarPage.subtitle}</p>
+      </div>
+      <CalendarView />
+    </div>
   );
 }

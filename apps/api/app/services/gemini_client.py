@@ -39,7 +39,10 @@ from typing import Any
 
 from app.core.ai_config import AiReviewConfig
 from app.services.ai_review import FrameImage, ModelReply
-from app.services.external import ExternalServiceError
+from app.services.external import ExternalServiceError, ServiceOverloadedError, code_for_status
+from app.services.model_quota import ModelQuota
+from app.services.timings import record_gemini_attempt
+from app.services.timings import step as timed
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +111,24 @@ def server_retry_after(exc: BaseException) -> float | None:
     return None
 
 
+_DAILY_QUOTA = re.compile(r"per[ _-]?day|\bRPD\b", re.IGNORECASE)
+
+
+def is_daily_quota(exc: BaseException) -> bool:
+    """429 из-за суточной квоты: «per day» в тексте или PerDay в quotaId деталей ошибки."""
+    if _status_of(exc) != 429:
+        return False
+    body: Any = getattr(exc, "body", None)
+    if body is None:
+        body = getattr(exc, "details", None)
+    try:
+        raw = json.dumps(body, ensure_ascii=False, default=str) if body is not None else ""
+    except (TypeError, ValueError):
+        raw = str(body)
+    message = str(google_error_details(exc).get("message") or "")
+    return bool(_DAILY_QUOTA.search(raw) or _DAILY_QUOTA.search(message))
+
+
 def google_error_details(exc: BaseException) -> dict[str, str | int | None]:
     """Код HTTP, статус и текст ошибки Google из исключения SDK.
 
@@ -146,8 +167,13 @@ def google_error_details(exc: BaseException) -> dict[str, str | int | None]:
 def _to_service_error(
     exc: BaseException, action: str, *, model: str | None = None
 ) -> ExternalServiceError:
+    """Ошибка SDK → ExternalServiceError. message с моделью и действием — только для лога;
+    пользователь видит текст по code (тренер — loop.coach_error_message, воркер —
+    processing.analysis_error)."""
     status = _status_of(exc)
     details = google_error_details(exc)
+    timed_out = status is None and _is_timeout(exc)
+    code = code_for_status(status, timed_out=timed_out)
     subject = f"Модель {model}" if model else "Gemini"
     if status in {401, 403}:
         message = "Ключ Gemini не подошёл. Проверь GEMINI_API_KEY в .env"
@@ -161,13 +187,15 @@ def _to_service_error(
     elif status == 429:
         message = f"{subject}: превышен лимит запросов ({action})"
         retryable = True
-    elif status is None and _is_timeout(exc):
+        if is_daily_quota(exc):
+            code = "quota_exceeded"
+    elif timed_out:
         message = f"{subject} не ответила вовремя ({action})"
         retryable = True
     else:
         message = f"{subject} временно недоступна ({action})"
         retryable = status is None or status in RETRYABLE_STATUSES
-    return ExternalServiceError(SERVICE, message, retryable=retryable, details=details)
+    return ExternalServiceError(SERVICE, message, retryable=retryable, details=details, code=code)
 
 
 @dataclass(frozen=True)
@@ -249,7 +277,9 @@ def make_sdk_client(api_key: str, config: AiReviewConfig) -> Any:
         api_key=api_key,
         http_options=types.HttpOptions(
             api_version=config.api_version,
-            timeout=int(config.request_timeout_sec * 1000),
+            # Каждый HTTP-запрос, включая загрузку ролика в Files API. Запрос к модели
+            # ограничивается отдельно: create(timeout=request_timeout_sec).
+            timeout=int(config.files_timeout_sec * 1000),
             retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
@@ -269,13 +299,26 @@ class _GeminiSession:
         self._mime_type = mime_type
         self._schema = response_schema
         self._frames = list(frames)
+        self._frames_key: tuple[tuple[int, Path], ...] | None = None
 
     @property
     def file_uri(self) -> str:
         return self._file_uri
 
-    def generate(self, *, system_instruction: str, prompt: str) -> ModelReply:
+    def generate(
+        self,
+        *,
+        system_instruction: str,
+        prompt: str,
+        frames: Sequence[FrameImage] | None = None,
+    ) -> ModelReply:
         owner = self._owner
+        if frames is not None:
+            # Кадры готовы позже загрузки ролика: кодируем один раз и запоминаем.
+            key = tuple((frame.number, frame.path) for frame in frames)
+            if key != self._frames_key:
+                self._frames = encode_frames(frames)
+                self._frames_key = key
 
         def request_for(model: str) -> dict[str, Any]:
             return build_interaction_request(
@@ -328,11 +371,16 @@ class GeminiVideoModel:
         client: Any = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        quota: ModelQuota | None = None,
     ) -> None:
         self.client = client if client is not None else make_sdk_client(api_key, config)
+        # Лимиты бесплатного уровня по моделям (минута — в памяти, сутки — файл).
+        self.quota = quota
         self._models = [model, *[name for name in fallback_models if name and name != model]]
-        self._active = model
         self.config = config
+        # Память процесса (воркер живёт долго): кто последним ответил и кто недавно отказал.
+        self._last_success: tuple[str, float] | None = None
+        self._unavailable_until: dict[str, float] = {}
         self._sleep = sleep
         self._clock = clock
         self.uploaded_files: list[str] = []
@@ -349,16 +397,74 @@ class GeminiVideoModel:
 
     # ---------- Interactions API: повторы и запасные модели ----------
 
+    def model_order(self) -> list[str]:
+        """Модели для следующего запроса, по порядку.
+
+        Первой идёт модель, ответившая успешно не дольше sticky_model_sec назад, затем
+        остальные в порядке из .env. Исчерпавшие суточную квоту и недавно отказавшие (503,
+        429, таймаут) пропускаются: ждать их таймаута незачем. Если пропускаются все, но
+        квота есть, пробуем одну — ту, чей срок пропуска кончается раньше.
+        """
+        now = self._clock()
+        order = [name for name in self._models if not self._exhausted(name)]
+        if self._last_success is not None:
+            name, moment = self._last_success
+            if now - moment <= self.config.sticky_model_sec and name in order:
+                order = [name, *[item for item in order if item != name]]
+        ready = [name for name in order if self._unavailable_until.get(name, 0.0) <= now]
+        if ready or not order:
+            return ready
+        return [min(order, key=lambda name: self._unavailable_until[name])]
+
+    def _exhausted(self, model: str) -> bool:
+        return self.quota is not None and self.quota.is_exhausted(model)
+
+    def ensure_available(self) -> None:
+        """До платных шагов: если суточная квота кончилась у всех моделей, проверка не
+        начинается (иначе впустую уходят Groq, загрузка ролика и минута ожидания)."""
+        if all(self._exhausted(name) for name in self._models):
+            raise self._overloaded(None)
+
+    def _overloaded(self, last_error: ExternalServiceError | None) -> ServiceOverloadedError:
+        tried = ", ".join(self._models)
+        return ServiceOverloadedError(
+            SERVICE,
+            f"Все модели Gemini недоступны или перегружены ({tried}). Попробуй позже",
+            details=last_error.details if last_error else None,
+        )
+
+    def unavailable_models(self) -> dict[str, float]:
+        """Сколько секунд ещё пропускается каждая недавно отказавшая модель."""
+        now = self._clock()
+        return {
+            name: round(until - now, 1)
+            for name, until in self._unavailable_until.items()
+            if until > now
+        }
+
+    def _mark_unavailable(self, model: str, seconds: float) -> None:
+        self._unavailable_until[model] = self._clock() + seconds
+        logger.warning(
+            "Модель Gemini временно пропускается", extra={"model": model, "seconds": seconds}
+        )
+
     def create_with_fallback(self, request_for: Callable[[str], dict[str, Any]]) -> tuple[Any, str]:
-        """Пробует модели по порядку, начиная с последней ответившей."""
+        """Пробует модели по порядку model_order() в пределах общего лимита времени."""
         total_deadline = self._clock() + self.config.total_time_budget_sec
-        order = [self._active, *[name for name in self._models if name != self._active]]
+        order = self.model_order()
         last_error: ExternalServiceError | None = None
+        for model in self._models:
+            if self._exhausted(model):
+                # Суточная квота кончилась (отметка из файла переживает перезапуск).
+                record_gemini_attempt(model=model, attempt=0, sec=0.0, result="quota_day")
         for model in order:
             if self._clock() >= total_deadline:
                 break
+            cooling = self._unavailable_until.get(model, 0.0) > self._clock()
             try:
-                interaction = self._create_with_retries(model, request_for(model), total_deadline)
+                interaction = self._create_with_retries(
+                    model, request_for(model), total_deadline, single_attempt=cooling
+                )
             except ExternalServiceError as error:
                 if not error.retryable:
                     raise
@@ -368,38 +474,83 @@ class GeminiVideoModel:
                     extra={"model": model, "google_status": error.details.get("status")},
                 )
                 continue
-            if model != self._active:
+            if model != self.model:
                 logger.warning(
                     "Ответила запасная модель Gemini",
                     extra={"model": model, "primary": self.model},
                 )
-            self._active = model
+            self._unavailable_until.pop(model, None)
+            self._last_success = (model, self._clock())
             return interaction, model
 
-        tried = ", ".join(order)
-        raise ExternalServiceError(
-            SERVICE,
-            f"Все модели Gemini недоступны или перегружены ({tried}). Попробуй позже",
-            retryable=True,
-            details=last_error.details if last_error else None,
-        )
+        raise self._overloaded(last_error)
 
     def _create_with_retries(
-        self, model: str, request: dict[str, Any], total_deadline: float
+        self,
+        model: str,
+        request: dict[str, Any],
+        total_deadline: float,
+        *,
+        single_attempt: bool = False,
     ) -> Any:
-        delays = self.config.retry_delays_sec
+        """Запрос к одной модели: не больше len(retry_delays_sec) быстрых повторов.
+
+        Сразу к следующей модели (а эта пропускается unavailable_cooldown_sec):
+        таймаут (зависший запрос повторять дорого), просьба Google подождать дольше
+        быстрой паузы (дневной лимит — на quota_cooldown_sec), исчерпанные повторы.
+        """
+        delays = () if single_attempt else self.config.retry_delays_sec
         deadline = min(self._clock() + self.config.model_time_budget_sec, total_deadline)
         for attempt in range(len(delays) + 1):
             remaining = deadline - self._clock()
             if remaining <= 0:
                 raise ExternalServiceError(
-                    SERVICE, f"Модель {model}: исчерпан лимит времени", retryable=True
+                    SERVICE,
+                    f"Модель {model}: исчерпан лимит времени",
+                    retryable=True,
+                    code="timeout",
                 )
-            timeout = min(self.config.request_timeout_sec, remaining)
+            per_minute: int | None = None
+            if self.quota is not None:
+                wait = min(self.quota.max_wait_sec, max(remaining - 1.0, 0.0))
+                with timed("gemini.rpm_wait"):
+                    allowed = self.quota.acquire(model, wait)
+                if not allowed:
+                    record_gemini_attempt(
+                        model=model,
+                        attempt=attempt + 1,
+                        sec=0.0,
+                        result="rpm_full",
+                        minute_requests=self.quota.minute_count(model),
+                    )
+                    raise ExternalServiceError(
+                        SERVICE,
+                        f"Модель {model}: занят минутный лимит",
+                        retryable=True,
+                        code="rate_limited",
+                    )
+                per_minute = self.quota.minute_count(model)
+                remaining = deadline - self._clock()
+            limit = (
+                self.config.cooling_request_timeout_sec
+                if single_attempt
+                else self.config.request_timeout_sec
+            )
+            timeout = min(limit, remaining)
+            started = self._clock()
             try:
-                return self.client.interactions.create(**request, timeout=timeout)
+                with timed("gemini.generate"):
+                    interaction = self.client.interactions.create(**request, timeout=timeout)
             except Exception as exc:  # SDK бросает разные классы ошибок
                 error = _to_service_error(exc, "оценка видео", model=model)
+                record_gemini_attempt(
+                    model=model,
+                    attempt=attempt + 1,
+                    sec=self._clock() - started,
+                    result=_attempt_result(exc),
+                    google_status=_as_str(error.details.get("status")),
+                    minute_requests=per_minute,
+                )
                 logger.warning(
                     "Сбой запроса к Gemini",
                     extra={
@@ -410,16 +561,45 @@ class GeminiVideoModel:
                         "error": type(exc).__name__,
                     },
                 )
-                if not error.retryable or attempt == len(delays):
+                if not error.retryable:
                     raise error from exc
-                # Если Google сам назвал срок (например, дневной лимит на 2 часа) и он не
-                # укладывается в лимит времени модели, сразу переходим к запасной модели.
                 requested = server_retry_after(exc)
-                delay = max(delays[attempt], requested or 0.0)
-                if self._clock() + delay >= deadline:
+                if is_daily_quota(exc) or (requested is not None and math.isinf(requested)):
+                    # Суточная квота: до ближайшего сброса, а не на несколько минут.
+                    if self.quota is not None:
+                        self.quota.mark_daily_exhausted(model)
+                    else:
+                        self._mark_unavailable(model, self.config.quota_cooldown_sec)
                     raise error from exc
-                self._sleep(delay)
-        raise ExternalServiceError(SERVICE, f"Модель {model} недоступна", retryable=True)
+                if (
+                    attempt == len(delays)
+                    or _is_timeout(exc)
+                    or (requested is not None and requested > delays[attempt])
+                ):
+                    self._mark_unavailable(
+                        model, max(self.config.unavailable_cooldown_sec, requested or 0.0)
+                    )
+                    raise error from exc
+                delay = delays[attempt]
+                if self._clock() + delay >= deadline:
+                    self._mark_unavailable(model, self.config.unavailable_cooldown_sec)
+                    raise error from exc
+                with timed("gemini.retry_sleep"):
+                    self._sleep(delay)
+                continue
+            record_gemini_attempt(
+                model=model,
+                attempt=attempt + 1,
+                sec=self._clock() - started,
+                result="ok",
+                minute_requests=per_minute,
+            )
+            if self.quota is not None:
+                self.quota.record_success(model)
+            return interaction
+        raise ExternalServiceError(
+            SERVICE, f"Модель {model} недоступна", retryable=True, code="unavailable"
+        )
 
     # ---------- Files API ----------
 
@@ -463,22 +643,32 @@ class GeminiVideoModel:
         interactions_mime = INTERACTIONS_MIME.get(mime_type)
         if interactions_mime is None:
             raise ExternalServiceError(
-                SERVICE, "Поддерживаются только видео MP4 и MOV", retryable=False
+                SERVICE,
+                "Поддерживаются только видео MP4 и MOV",
+                retryable=False,
+                code="input_rejected",
             )
 
-        uploaded = self.call_with_retries(
-            lambda: self.client.files.upload(file=str(video_path), config={"mime_type": mime_type}),
-            action="загрузка видео",
-        )
+        with timed("gemini.upload"):
+            uploaded = self.call_with_retries(
+                lambda: self.client.files.upload(
+                    file=str(video_path), config={"mime_type": mime_type}
+                ),
+                action="загрузка видео",
+            )
         name = getattr(uploaded, "name", None)
         if name:
             self.uploaded_files.append(name)
         try:
-            active = self._wait_until_active(uploaded)
+            with timed("gemini.wait_active"):
+                active = self._wait_until_active(uploaded)
             uri = getattr(active, "uri", None)
             if not isinstance(uri, str) or not uri:
                 raise ExternalServiceError(
-                    SERVICE, "Gemini не вернул ссылку на загруженное видео", retryable=True
+                    SERVICE,
+                    "Gemini не вернул ссылку на загруженное видео",
+                    retryable=True,
+                    code="invalid_response",
                 )
             yield _GeminiSession(
                 self, uri, interactions_mime, response_schema, encode_frames(frames)
@@ -486,7 +676,8 @@ class GeminiVideoModel:
         finally:
             # Выполняется и при ошибке, и при Ctrl+C (KeyboardInterrupt).
             if name:
-                self._delete(name)
+                with timed("gemini.delete"):
+                    self._delete(name)
 
     def _wait_until_active(self, uploaded: Any) -> Any:
         timeout = self.config.file_ready_timeout_sec
@@ -505,6 +696,7 @@ class GeminiVideoModel:
                     SERVICE,
                     f"Gemini не обработал видео за {timeout:.0f} с",
                     retryable=True,
+                    code="timeout",
                 )
             self._sleep(POLL_INTERVAL_SEC)
             current = self.call_with_retries(
@@ -524,6 +716,18 @@ class GeminiVideoModel:
             )
             if not isinstance(exc, Exception):
                 raise
+
+
+def _attempt_result(exc: BaseException) -> str:
+    """Итог неудачной попытки для замера: HTTP-код, timeout или error."""
+    status = _status_of(exc)
+    if status is not None:
+        return str(status)
+    return "timeout" if _is_timeout(exc) else "error"
+
+
+def _as_str(value: object) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def _state_name(file: Any) -> str:

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { readNdjson, streamChat, type AgentEvent } from "@/lib/agent-stream";
+import { readNdjson, STREAM_TIMEOUT, streamChat, type AgentEvent } from "@/lib/agent-stream";
 
 function streamOf(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -38,6 +38,20 @@ describe("поток ответа тренера", () => {
     expect(events).toEqual([{ type: "retract" }]);
   });
 
+  it("принимает переписывание ответа после обрыва и замену текста", async () => {
+    const events: AgentEvent[] = [];
+    await readNdjson(
+      streamOf([
+        '{"type":"text","delta":"в кадре полностью отсут"}\n',
+        '{"type":"rewriting"}\n',
+        '{"type":"replace","text":"Полный ответ."}\n',
+      ]),
+      (event) => events.push(event),
+    );
+    expect(events.map((event) => event.type)).toEqual(["text", "rewriting", "replace"]);
+    expect(events[2]).toEqual({ type: "replace", text: "Полный ответ." });
+  });
+
   it("отправляет токен в заголовке и отдаёт текст ошибки лимита", async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify({ detail: "Сообщения тренеру на сегодня закончились" }), {
@@ -60,5 +74,51 @@ describe("поток ответа тренера", () => {
     const init = fetchImpl.mock.calls[0]?.[1];
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer token-1");
     expect(init?.method).toBe("POST");
+  });
+
+  it("молчащий поток обрывается сторожем: ошибка вместо вечного ожидания", async () => {
+    // Сервер прислал первое событие и замолчал (оборвалась связь).
+    const encoder = new TextEncoder();
+    const silent = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('{"type":"start","run_id":"r"}\n'));
+      },
+    });
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(
+      (_url, init) =>
+        new Promise((resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+          resolve(new Response(silent, { status: 200 }));
+        }),
+    );
+    const events: AgentEvent[] = [];
+    const result = await streamChat(
+      "token",
+      { project_id: null, message: "Привет" },
+      { onEvent: (event) => events.push(event), fetchImpl, idleMs: 30 },
+    );
+    expect(events.map((event) => event.type)).toEqual(["start"]);
+    expect(result).toEqual({ ok: false, status: null, message: STREAM_TIMEOUT });
+  });
+
+  it("отмена пользователем — не ошибка сети", async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
+        }),
+    );
+    const pending = streamChat(
+      "token",
+      { project_id: null, message: "Привет" },
+      { onEvent: () => undefined, fetchImpl, signal: controller.signal },
+    );
+    controller.abort();
+    expect(await pending).toEqual({ ok: false, status: null, message: "aborted" });
   });
 });

@@ -1,5 +1,5 @@
-"""Модели БД (этапы 1-5). Таблицы clips, brand_kits, connected_accounts и scheduled_posts
-добавятся миграциями на этапах 8-10.
+"""Модели БД. Таблицы clips, brand_kits и connected_accounts добавятся миграциями на этапах
+8-10; brand_profiles и scheduled_posts — миграция 0010 (30.11.2026).
 
 Бэкенд подключается к БД напрямую и обходит RLS, поэтому каждый запрос обязан
 фильтровать строки по владельцу (user_id из проверенного токена).
@@ -26,6 +26,7 @@ from sqlalchemy import (
     SmallInteger,
     Table,
     Text,
+    Time,
     UniqueConstraint,
     Uuid,
     false,
@@ -165,6 +166,9 @@ class Video(Base):
     # Исходник удаляется из хранилища после этого момента (48 часов после проверки).
     source_delete_after: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     source_deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Обложка (кадр ролика) в бакете covers: живёт после удаления исходника, удаляется с
+    # проектом. Пусто у проверок до 26.11.2026 и если кадр не получилось сделать.
+    cover_path: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = _created_at()
     deleted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -259,6 +263,8 @@ class Report(Base):
     rubric_version: Mapped[str | None] = mapped_column(Text)
     scoring_version: Mapped[str | None] = mapped_column(Text)
     language: Mapped[str | None] = mapped_column(Text)
+    # Отпечаток профиля канала, с которым сделан отчёт (кеш; миграция 0010). None — без профиля.
+    context_hash: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[dt.datetime] = _created_at()
 
 
@@ -405,7 +411,7 @@ class UsageEvent(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('review', 'review_cached', 'compare_versions', 'export_markers', "
-            "'share_link')",
+            "'share_link', 'payment_submitted', 'access_granted')",
             name="kind",
         ),
         CheckConstraint(PLAN_CHECK, name="plan"),
@@ -455,6 +461,24 @@ class FreeAllowance(Base):
     reviews_used: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[dt.datetime] = _created_at()
     updated_at: Mapped[dt.datetime] = _updated_at()
+
+
+FEATURES = ("calendar", "brand")
+
+
+class FeatureInterest(Base):
+    """«Хочу, сообщите» на странице будущего раздела: одна запись на пользователя и раздел."""
+
+    __tablename__ = "feature_interest"
+    __table_args__ = (
+        CheckConstraint("feature IN ('calendar', 'brand')", name="feature"),
+        UniqueConstraint("user_id", "feature", name="uq_feature_interest_user_id_feature"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"))
+    feature: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = _created_at()
 
 
 class UpsellEvent(Base):
@@ -565,3 +589,161 @@ class UsageCounter(Base):
     period: Mapped[dt.date] = mapped_column(Date, primary_key=True)
     minutes_used: Mapped[Decimal] = mapped_column(Numeric(10, 2), server_default="0")
     messages_used: Mapped[int] = mapped_column(Integer, server_default="0")
+
+
+PAYMENT_STATUSES = ("pending", "approved", "rejected")
+
+
+class Payment(Base):
+    """Оплата по QR (миграция 0008). user_id обнуляется при удалении аккаунта: сумма, дата,
+    код и статус остаются для учёта."""
+
+    __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="amount"),
+        CheckConstraint("days > 0", name="days"),
+        CheckConstraint("reviews > 0", name="reviews"),
+        CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="status"),
+        CheckConstraint("provider IN ('manual_qr', 'script')", name="provider"),
+        CheckConstraint("(status = 'pending') = (decided_at IS NULL)", name="decided"),
+        UniqueConstraint("payment_code", name="uq_payments_payment_code"),
+        Index(
+            "uq_payments_one_pending",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+        Index("ix_payments_user_id_created_at", "user_id", "created_at"),
+        Index("ix_payments_status_created_at", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey(_USER_FK, ondelete="SET NULL")
+    )
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(Text, server_default="KGS")
+    plan: Mapped[str] = mapped_column(Text)
+    days: Mapped[int] = mapped_column(Integer)
+    reviews: Mapped[int] = mapped_column(Integer)
+    payment_code: Mapped[str] = mapped_column(Text)
+    receipt_path: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    provider: Mapped[str] = mapped_column(Text, server_default="manual_qr")
+    telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()
+
+
+class AccessPeriod(Base):
+    """Оплаченный доступ на срок с лимитом проверок (миграция 0008)."""
+
+    __tablename__ = "access_periods"
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="dates"),
+        CheckConstraint("reviews_limit > 0", name="limit"),
+        CheckConstraint("reviews_used >= 0 AND reviews_used <= reviews_limit", name="used"),
+        CheckConstraint("granted_by IN ('telegram', 'script')", name="granted_by"),
+        Index(
+            "uq_access_periods_payment_id",
+            "payment_id",
+            unique=True,
+            postgresql_where=text("payment_id IS NOT NULL"),
+            sqlite_where=text("payment_id IS NOT NULL"),
+        ),
+        Index("ix_access_periods_user_id_ends_at", "user_id", "ends_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"))
+    plan: Mapped[str] = mapped_column(Text)
+    starts_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    reviews_limit: Mapped[int] = mapped_column(Integer)
+    reviews_used: Mapped[int] = mapped_column(Integer, server_default="0")
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("payments.id", ondelete="SET NULL")
+    )
+    granted_by: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = _created_at()
+
+
+BRAND_NICHES = (
+    "games",
+    "education",
+    "beauty",
+    "business",
+    "humor",
+    "travel",
+    "food",
+    "sport",
+    "lifestyle",
+    "expert",
+    "other",
+)
+BRAND_TONES = ("friendly", "provocative", "calm_expert", "energetic", "humorous", "other")
+BRAND_GOALS = ("followers", "sales", "reach", "other")
+POST_PLATFORMS = ("tiktok", "instagram_reels", "youtube_shorts")
+POST_STATUSES = ("planned", "published")
+
+
+def _in(values: tuple[str, ...]) -> str:
+    return ", ".join(f"'{value}'" for value in values)
+
+
+class BrandProfile(Base):
+    """Профиль канала («Бренд»): одна строка на пользователя (миграция 0010)."""
+
+    __tablename__ = "brand_profiles"
+    __table_args__ = (
+        CheckConstraint(f"niche IS NULL OR niche IN ({_in(BRAND_NICHES)})", name="niche"),
+        CheckConstraint(f"tone IS NULL OR tone IN ({_in(BRAND_TONES)})", name="tone"),
+        CheckConstraint(f"goal IS NULL OR goal IN ({_in(BRAND_GOALS)})", name="goal"),
+        CheckConstraint("length(niche_details) <= 200", name="niche_details"),
+        CheckConstraint("length(audience) <= 400", name="audience"),
+        CheckConstraint("length(tone_details) <= 200", name="tone_details"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"), primary_key=True
+    )
+    niche: Mapped[str | None] = mapped_column(Text)
+    niche_details: Mapped[str] = mapped_column(Text, server_default="", default="")
+    audience: Mapped[str] = mapped_column(Text, server_default="", default="")
+    tone: Mapped[str | None] = mapped_column(Text)
+    tone_details: Mapped[str] = mapped_column(Text, server_default="", default="")
+    goal: Mapped[str | None] = mapped_column(Text)
+    platforms: Mapped[list[str]] = mapped_column(JsonType, default=list)
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()
+
+
+class ScheduledPost(Base):
+    """Пункт контент-плана: публикация проекта или слот под идею на дату (миграция 0010)."""
+
+    __tablename__ = "scheduled_posts"
+    __table_args__ = (
+        CheckConstraint(f"platform IN ({_in(POST_PLATFORMS)})", name="platform"),
+        CheckConstraint(f"status IN ({_in(POST_STATUSES)})", name="status"),
+        CheckConstraint("length(title) <= 120", name="title"),
+        CheckConstraint("length(note) <= 500", name="note"),
+        CheckConstraint("project_id IS NOT NULL OR length(trim(title)) > 0", name="subject"),
+        Index("ix_scheduled_posts_user_id_planned_date", "user_id", "planned_date"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey(_USER_FK, ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("projects.id", ondelete="SET NULL")
+    )
+    title: Mapped[str] = mapped_column(Text, server_default="", default="")
+    note: Mapped[str] = mapped_column(Text, server_default="", default="")
+    platform: Mapped[str] = mapped_column(Text)
+    planned_date: Mapped[dt.date] = mapped_column(Date)
+    planned_time: Mapped[dt.time | None] = mapped_column(Time)
+    status: Mapped[str] = mapped_column(Text, server_default="planned", default="planned")
+    created_at: Mapped[dt.datetime] = _created_at()
+    updated_at: Mapped[dt.datetime] = _updated_at()

@@ -15,7 +15,7 @@ from app.services.agent.anthropic_coach import (
     AnthropicCoachModel,
     history_to_messages,
 )
-from app.services.agent.gemini_coach import GeminiCoachModel, history_to_steps
+from app.services.agent.gemini_coach import GeminiCoachModel, build_request, history_to_steps
 from app.services.agent.model import (
     AssistantMessage,
     ModelEvent,
@@ -230,11 +230,10 @@ def test_gemini_rebuilds_function_call_and_keeps_thought_signature(config: Agent
 
 
 def test_gemini_retries_before_first_word_then_uses_fallback(config: AgentConfig) -> None:
+    # 02.12.2026: один быстрый повтор при 503, дальше сразу запасная (было до 4 попыток).
     model, interactions = _gemini(
         config,
         [
-            HttpError(503),
-            HttpError(503),
             HttpError(503),
             HttpError(503),
             _text_events("Запасная ответила"),
@@ -250,6 +249,51 @@ def test_gemini_retries_before_first_word_then_uses_fallback(config: AgentConfig
     assert end.model == "gemini-3.1-flash-lite"
     assert [request["model"] for request in interactions.requests][-1] == "gemini-3.1-flash-lite"
     assert "tools" not in interactions.requests[-1]
+
+
+def test_gemini_timeout_goes_straight_to_fallback(config: AgentConfig) -> None:
+    # Зависшая модель не повторяется: ответ должен уложиться в 30 с.
+    model, interactions = _gemini(
+        config,
+        [TimeoutError("timed out"), _text_events("Запасная ответила")],
+        fallbacks=("gemini-3.1-flash-lite",),
+    )
+    text, _end = _collect(
+        model.stream_turn(system="s", history=[UserMessage("?")], tools=[], max_output_tokens=100)
+    )
+    assert text == "Запасная ответила"
+    assert [request["model"] for request in interactions.requests] == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+    ]
+
+
+def test_coach_speed_settings(config: AgentConfig) -> None:
+    # Решение владельца 07.12.2026 (Tier 1): размышление low, попытка 22 с, весь ответ —
+    # не дольше 35 с, потолок 1350 токенов (три варианта хука без обрезки).
+    assert config.requests.request_timeout_sec <= 22
+    assert config.requests.total_time_budget_sec <= 35
+    assert config.requests.retry_delays_sec == (1,)
+    assert config.limits.answer_deadline_sec <= 35
+    assert config.gemini.thinking_level == "low"
+    assert 1100 <= config.limits.max_output_tokens <= 1350
+
+
+def test_thinking_level_per_model(config: AgentConfig) -> None:
+    # gemini-3.8-flash не знает minimal (документация Google, 07.12.2026): ему low.
+    assert config.gemini.thinking_level_for("gemini-3.8-flash") == "low"
+    assert config.gemini.thinking_level_for("gemini-3.6-flash") == "low"
+    assert config.gemini.thinking_level_for("gemini-3.5-flash-lite") == "low"
+    for model, level in (("gemini-3.8-flash", "low"), ("gemini-3.6-flash", "low")):
+        request = build_request(
+            model=model,
+            system="s",
+            history=[UserMessage("?")],
+            tools=[],
+            max_output_tokens=100,
+            config=config,
+        )
+        assert request["generation_config"]["thinking_level"] == level
 
 
 def test_gemini_does_not_retry_after_text_was_shown(config: AgentConfig) -> None:
@@ -396,3 +440,64 @@ def test_anthropic_overload_is_retried(config: AgentConfig) -> None:
     assert text == "Готово"
     assert end.stop_reason == "end"
     assert len(messages.requests) == 2
+
+
+def test_gemini_stream_error_keeps_code_and_reason_without_key(config: AgentConfig) -> None:
+    error = {
+        "code": 503,
+        "status": "UNAVAILABLE",
+        "message": "The model is overloaded. key AIzaSyA1234567890abcdefghijklmn",
+    }
+    broken = [*_text_events("Начало ответа")[:3], {"event_type": "error", "error": error}]
+    model, _interactions = _gemini(config, [broken])
+
+    with pytest.raises(ExternalServiceError) as caught:
+        for _event in model.stream_turn(
+            system="s", history=[UserMessage("?")], tools=[], max_output_tokens=100
+        ):
+            pass
+
+    details = caught.value.details
+    assert details["http_status"] == 503
+    assert details["status"] == "UNAVAILABLE"
+    assert details["message"] is not None
+    assert "overloaded" in str(details["message"])
+    assert "AIza" not in str(details["message"])
+
+
+def test_coach_skips_model_with_exhausted_daily_quota(config: AgentConfig, tmp_path: Any) -> None:
+    from app.core.ai_config import ModelLimit, QuotaConfig
+    from app.services.model_quota import ModelQuota
+
+    quota = ModelQuota(
+        QuotaConfig(
+            reset_timezone="America/Los_Angeles",
+            state_file="tmp/q.json",
+            rpm_max_wait_sec=0,
+            models={"gemini-3.5-flash-lite": ModelLimit(rpm=15, rpd=500)},
+        ),
+        tmp_path / "q.json",
+    )
+    daily = HttpError(429)
+    daily.body = {"error": {"status": "RESOURCE_EXHAUSTED", "message": "limit 500 per day"}}  # type: ignore[attr-defined]
+    model, _requests = _gemini(
+        config, [daily, _text_events("Ответ запасной")], fallbacks=("gemini-3.1-flash-lite",)
+    )
+    model.quota = quota
+
+    text, end = _collect(
+        model.stream_turn(system="s", history=[UserMessage("?")], tools=[], max_output_tokens=100)
+    )
+
+    assert text == "Ответ запасной"
+    assert end.model == "gemini-3.1-flash-lite"
+    assert quota.is_exhausted("gemini-3.5-flash-lite")
+    # Следующий ответ (и после перезапуска API) к исчерпанной модели не идёт.
+    again, again_requests = _gemini(
+        config, [_text_events("Снова запасная")], fallbacks=("gemini-3.1-flash-lite",)
+    )
+    again.quota = ModelQuota(quota._config, tmp_path / "q.json")
+    _collect(
+        again.stream_turn(system="s", history=[UserMessage("?")], tools=[], max_output_tokens=100)
+    )
+    assert [r["model"] for r in again_requests.requests] == ["gemini-3.1-flash-lite"]

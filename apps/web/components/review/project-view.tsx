@@ -1,5 +1,6 @@
 "use client";
 
+import { AnimatePresence } from "framer-motion";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -9,6 +10,7 @@ import {
   Film,
   LoaderCircle,
   PlayCircle,
+  RotateCw,
   SearchX,
   VideoOff,
 } from "lucide-react";
@@ -19,16 +21,23 @@ import { EmptyState } from "@/components/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { browserReviewDeps } from "@/components/review/deps";
 import { ReportView } from "@/components/review/report-view";
+import { PayLink } from "@/components/billing/pay-link";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { VERSIONS_QUERY_KEY, VersionsBar } from "@/components/review/versions-bar";
+import {
+  useVersionUpload,
+  VersionPicker,
+  VERSIONS_QUERY_KEY,
+  VersionUploadButton,
+  VersionUploadStatus,
+} from "@/components/review/versions-bar";
 import { getProject, listVersions, startReview } from "@/lib/api-client";
 import type { Job, ProjectStatus, VersionList } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { analysisFailure, isAnalysisFailReason } from "@/lib/user-errors";
 import { PROJECTS_QUERY_KEY } from "@/lib/projects-query";
 import {
   ApiQueryError,
-  formatMinutes,
   isJobActive,
   JOB_STEPS,
   PROJECT_STATUS_QUERY_KEY,
@@ -62,7 +71,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
     <div>
       <Link
         href="/projects"
-        className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-sm"
+        className="text-muted-foreground hover:text-foreground inline-flex min-h-10 items-center gap-1 text-sm"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
         {text.back}
@@ -89,6 +98,8 @@ function ProjectBody({
   status: UseQueryResult<ProjectStatus>;
 }) {
   const [selectedVideoId, setSelectedVideoId] = useState<string | null>(null);
+  // Загрузка версии живёт здесь: отчёт при смене версии пересоздаётся, а загрузка продолжается.
+  const upload = useVersionUpload(projectId, () => setSelectedVideoId(null));
   const versions = useQuery({
     // Номер версии и отчёт в ключе: список обновляется после загрузки и проверки.
     queryKey: [
@@ -151,21 +162,21 @@ function ProjectBody({
 
   return (
     <div className="space-y-6">
-      {list.length > 0 && (data.report_id || list.length > 1) ? (
-        <VersionsBar
-          projectId={projectId}
-          versions={list}
-          selectedVideoId={selected?.video_id ?? null}
-          canUpload={!isJobActive(data)}
-          onSelect={setSelectedVideoId}
-        />
-      ) : null}
+      <VersionPicker
+        versions={list}
+        selectedVideoId={selected?.video_id ?? null}
+        onSelect={setSelectedVideoId}
+      />
+      <VersionUploadStatus upload={upload} />
       {selected ? null : (
         <>
           {job?.status === "failed" ? <FailedPanel job={job} /> : null}
-          <StartPanel projectId={projectId} status={data} />
+          {data.report_id && job?.status !== "failed" ? null : (
+            <StartPanel projectId={projectId} status={data} />
+          )}
         </>
       )}
+      {!reportId && list.length > 1 ? <VersionUploadButton upload={upload} /> : null}
       {reportId ? (
         <ReportView
           key={reportId}
@@ -173,13 +184,22 @@ function ProjectBody({
           reportId={reportId}
           videoId={selected?.video_id}
           versions={list}
+          actions={
+            <>
+              <VersionUploadButton upload={upload} />
+              {selected || job?.status === "failed" ? null : (
+                <RecheckButton projectId={projectId} status={data} />
+              )}
+            </>
+          }
         />
       ) : null}
     </div>
   );
 }
 
-function StartPanel({ projectId, status }: { projectId: string; status: ProjectStatus }) {
+/** Запуск проверки: повтор бесплатный (кеш) — сразу, спишется проверка — через подтверждение. */
+function useReviewStart(projectId: string, status: ProjectStatus) {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const start = useMutation({
@@ -190,16 +210,87 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
       }
       const result = await startReview(token, projectId);
       if (!result.ok) {
-        throw new Error(result.message);
+        // 402 — проверок нет: под сообщением кнопка «Оплатить».
+        throw new ApiQueryError(result.message, result.status);
       }
       return result.data;
     },
     onSuccess: (next) => {
-      // Сразу показываем экран обработки; дальше опрос раз в 2 секунды.
+      // Сразу показываем экран обработки; дальше опрос статуса.
       queryClient.setQueryData([PROJECT_STATUS_QUERY_KEY, projectId], next);
       void queryClient.invalidateQueries({ queryKey: [PROJECTS_QUERY_KEY] });
     },
   });
+  const again = Boolean(status.report_id) || status.job?.status === "failed";
+  const recheck = again ? status.recheck : null;
+  const needsConfirm = recheck !== null && recheck !== undefined && !recheck.free;
+  const note = recheck?.free
+    ? text.start.recheckFree
+    : status.first_check_free
+      ? messages.versions.firstCheckFree
+      : text.start.minutesNote;
+  const dialog =
+    confirming && recheck ? (
+      <ConfirmDialog
+        title={text.start.confirmTitle}
+        description={
+          recheck.checks_left <= 0
+            ? text.start.confirmNotEnough
+            : formatMessage(text.start.confirmText, { left: recheck.checks_left - 1 })
+        }
+        confirmLabel={text.start.confirmButton}
+        confirmDisabled={recheck.checks_left <= 0}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => {
+          setConfirming(false);
+          start.mutate();
+        }}
+      />
+    ) : null;
+  return {
+    again,
+    note,
+    dialog,
+    pending: start.isPending,
+    error: start.error,
+    run: () => (needsConfirm ? setConfirming(true) : start.mutate()),
+  };
+}
+
+/** «Проверить ещё раз» в строке действий отчёта. */
+function RecheckButton({ projectId, status }: { projectId: string; status: ProjectStatus }) {
+  const start = useReviewStart(projectId, status);
+  if (!status.source_available || !status.can_start) return null;
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="px-2.5"
+        title={start.note}
+        disabled={start.pending}
+        onClick={start.run}
+      >
+        {start.pending ? (
+          <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+        ) : (
+          <RotateCw className="h-4 w-4" aria-hidden="true" />
+        )}
+        {start.pending ? text.start.starting : text.start.againShort}
+      </Button>
+      {start.error ? (
+        <div role="alert" className="order-last w-full">
+          <p className="text-danger text-xs">{start.error.message}</p>
+          {start.error instanceof ApiQueryError && start.error.status === 402 ? <PayLink /> : null}
+        </div>
+      ) : null}
+      <AnimatePresence>{start.dialog}</AnimatePresence>
+    </>
+  );
+}
+
+function StartPanel({ projectId, status }: { projectId: string; status: ProjectStatus }) {
+  const start = useReviewStart(projectId, status);
 
   if (!status.source_available) {
     if (status.report_id) {
@@ -211,12 +302,15 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
     return null;
   }
 
-  const again = Boolean(status.report_id) || status.job?.status === "failed";
-  const recheck = again ? status.recheck : null;
-  // Повтор бесплатный (кеш) — сразу; спишутся минуты — сначала окно подтверждения.
-  const needsConfirm = recheck !== null && recheck !== undefined && !recheck.free;
+  const again = start.again;
+  // Временный сбой сервиса: кнопка «Повторить» вместо «Проверить ещё раз».
+  const overloaded =
+    status.job?.status === "failed" &&
+    (status.job.reason === "overloaded" ||
+      status.job.reason === "ai_unavailable" ||
+      status.job.reason === "ai_rate_limited");
   return (
-    <section className="rounded-card border-border bg-card border p-5 md:p-6">
+    <section className="surface p-5 md:p-6">
       {again ? null : (
         <>
           <h2 className="text-lg font-semibold">{text.start.title}</h2>
@@ -226,51 +320,30 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
       <div className={cn("flex flex-wrap items-center gap-3", again ? "" : "mt-5")}>
         <Button
           variant={again ? "secondary" : "primary"}
-          disabled={start.isPending}
-          onClick={() => (needsConfirm ? setConfirming(true) : start.mutate())}
+          disabled={start.pending}
+          onClick={start.run}
         >
-          {start.isPending ? (
+          {start.pending ? (
             <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
           ) : (
             <PlayCircle className="h-4 w-4" aria-hidden="true" />
           )}
-          {start.isPending ? text.start.starting : again ? text.start.again : text.start.button}
+          {start.pending
+            ? text.start.starting
+            : overloaded
+              ? text.failed.retry
+              : again
+                ? text.start.again
+                : text.start.button}
         </Button>
-        <p className="text-muted-foreground max-w-md text-xs">
-          {recheck?.free
-            ? text.start.recheckFree
-            : status.first_check_free
-              ? messages.versions.firstCheckFree
-              : text.start.minutesNote}
-        </p>
+        <p className="text-muted-foreground max-w-md text-xs">{start.note}</p>
       </div>
-      {confirming && recheck ? (
-        <ConfirmDialog
-          title={text.start.confirmTitle}
-          description={
-            recheck.minutes > recheck.minutes_left
-              ? formatMessage(text.start.confirmNotEnough, {
-                  minutes: formatMinutes(recheck.minutes),
-                  left: formatMinutes(recheck.minutes_left),
-                })
-              : formatMessage(text.start.confirmText, {
-                  minutes: formatMinutes(recheck.minutes),
-                  left: formatMinutes(recheck.minutes_left),
-                })
-          }
-          confirmLabel={text.start.confirmButton}
-          confirmDisabled={recheck.minutes > recheck.minutes_left}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setConfirming(false);
-            start.mutate();
-          }}
-        />
-      ) : null}
-      {start.isError ? (
-        <p role="alert" className="text-danger mt-3 text-sm">
-          {start.error.message}
-        </p>
+      <AnimatePresence>{start.dialog}</AnimatePresence>
+      {start.error ? (
+        <div role="alert" className="mt-3">
+          <p className="text-danger text-sm">{start.error.message}</p>
+          {start.error instanceof ApiQueryError && start.error.status === 402 ? <PayLink /> : null}
+        </div>
       ) : null}
     </section>
   );
@@ -279,11 +352,7 @@ function StartPanel({ projectId, status }: { projectId: string; status: ProjectS
 function ProcessingPanel({ job }: { job: Job }) {
   const current = job.status === "queued" ? -1 : JOB_STEPS.indexOf(job.step);
   return (
-    <section
-      className="rounded-card border-border bg-card border p-5 md:p-6"
-      aria-live="polite"
-      aria-busy="true"
-    >
+    <section className="surface p-5 md:p-6" aria-live="polite" aria-busy="true">
       <div className="flex items-center gap-2">
         <LoaderCircle className="text-primary h-5 w-5 animate-spin" aria-hidden="true" />
         <h2 className="text-lg font-semibold">{text.processing.title}</h2>
@@ -296,6 +365,9 @@ function ProcessingPanel({ job }: { job: Job }) {
       {job.status === "queued" ? (
         <p className="text-muted-foreground mt-2 text-sm">{text.processing.queued}</p>
       ) : null}
+      {job.eta_sec !== null && job.eta_sec !== undefined ? (
+        <p className="text-muted-foreground mt-2 text-sm tabular-nums">{etaText(job.eta_sec)}</p>
+      ) : null}
 
       <div
         role="progressbar"
@@ -306,9 +378,14 @@ function ProcessingPanel({ job }: { job: Job }) {
         className="bg-muted mt-4 h-2 overflow-hidden rounded-full"
       >
         <div
-          className="from-accent-from to-accent-to h-full rounded-full bg-linear-to-r transition-[width] duration-500"
+          className="bg-primary relative h-full overflow-hidden rounded-full transition-[width] duration-500"
           style={{ width: `${Math.max(job.progress, 3)}%` }}
-        />
+        >
+          <span
+            aria-hidden="true"
+            className="animate-scan absolute inset-y-0 left-0 w-1/3 bg-linear-to-r from-transparent via-[var(--shine)] to-transparent"
+          />
+        </div>
       </div>
 
       <ol className="mt-5 grid gap-2 sm:grid-cols-2">
@@ -345,7 +422,28 @@ function ProcessingPanel({ job }: { job: Job }) {
   );
 }
 
+/**
+ * Оценка по замерам прошлых проверок, округлённо: до 45 с — секунды шагом 10,
+ * до полутора минут — «около минуты», дальше — целые минуты.
+ */
+export function etaText(seconds: number): string {
+  if (seconds <= 0) {
+    return text.processing.etaAlmost;
+  }
+  if (seconds <= 45) {
+    return formatMessage(text.processing.etaSeconds, {
+      seconds: Math.max(10, Math.round(seconds / 10) * 10),
+    });
+  }
+  if (seconds < 90) {
+    return text.processing.etaMinute;
+  }
+  return formatMessage(text.processing.etaMinutes, { minutes: Math.round(seconds / 60) });
+}
+
 function FailedPanel({ job }: { job: Job }) {
+  // Сбой ИИ-анализа — заголовок и текст по причине из словаря, без технических деталей.
+  const analysis = isAnalysisFailReason(job.reason) ? analysisFailure(job.reason) : null;
   return (
     <section
       role="alert"
@@ -353,8 +451,17 @@ function FailedPanel({ job }: { job: Job }) {
     >
       <CircleAlert className="text-danger mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
       <div>
-        <h2 className="font-semibold">{text.failed.title}</h2>
-        <p className="mt-1 text-sm">{job.error}</p>
+        <h2 className="font-semibold">
+          {analysis
+            ? analysis.title
+            : job.reason === "overloaded"
+              ? text.failed.overloaded
+              : job.reason === "paywall"
+                ? text.start.paywallTitle
+                : text.failed.title}
+        </h2>
+        <p className="mt-1 text-sm">{analysis ? analysis.text : job.error}</p>
+        {job.reason === "paywall" ? <PayLink /> : null}
         {job.retryable ? null : (
           <p className="text-muted-foreground mt-1 text-sm">
             {text.failed.notRetryable}{" "}

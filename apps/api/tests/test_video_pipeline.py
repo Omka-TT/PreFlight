@@ -90,16 +90,39 @@ def test_probe_reads_generated_video(vertical_video: Path, config: PipelineConfi
     validate_probe(probe, "review", config)
 
 
-def test_landscape_video_is_rejected_in_review_mode(
+def test_landscape_video_is_accepted_in_review_mode(
     landscape_video: Path, config: PipelineConfig, tmp_path: Path
 ) -> None:
+    """С 05.12.2026 проверка принимает любой формат кадра: 16:9, 4:3, 1:1, 9:16."""
+    probe = probe_video(landscape_video, config)
+
+    assert probe.orientation == "horizontal"
+    assert (probe.width, probe.height) == (480, 270)
+    validate_probe(probe, "review", config)
+    assert set(config.validation.review.allowed_orientations) == {
+        "vertical",
+        "square",
+        "horizontal",
+    }
+
+
+def test_orientation_rule_still_rejects_when_configured(
+    landscape_video: Path, config: PipelineConfig
+) -> None:
+    """Правило ориентации осталось в коде: режим с ограничением в конфиге отклоняет ролик."""
+    review = config.validation.review.model_copy(
+        update={"allowed_orientations": ("vertical", "square")}
+    )
+    strict = config.model_copy(
+        update={"validation": config.validation.model_copy(update={"review": review})}
+    )
+    probe = probe_video(landscape_video, strict)
+
     with pytest.raises(VideoValidationError) as error:
-        analyze_video(landscape_video, "review", tmp_path, config)
+        validate_probe(probe, "review", strict)
 
     assert error.value.code == "wrong_orientation"
-    assert "горизонтальное" in error.value.message
     assert "480×270" in error.value.message
-    assert list(tmp_path.iterdir()) == []
 
 
 def test_too_long_video_is_rejected_in_review_mode(
@@ -268,3 +291,57 @@ def test_review_analysis_of_video_without_audio(
     assert result.metrics.hook.loudness_delta_lu is None
     assert result.metrics.cuts is not None
     assert result.metrics.cuts.cut_count == 0
+
+
+# ---------- параллельный проход и уменьшенная копия для склеек ----------
+
+
+def test_parallel_analysis_matches_sequential(
+    vertical_video: Path, config: PipelineConfig, tmp_path: Path
+) -> None:
+    pytest.importorskip("scenedetect")
+    ready: list[Path] = []
+
+    sequential = analyze_video(vertical_video, "review", tmp_path / "seq", config)
+    parallel = analyze_video(
+        vertical_video,
+        "review",
+        tmp_path / "par",
+        config,
+        parallel=True,
+        on_audio_ready=ready.append,
+    )
+
+    assert parallel.metrics == sequential.metrics
+    assert len(parallel.artifacts.frames) == len(sequential.artifacts.frames)
+    assert parallel.artifacts.audio_path is not None
+    # Распознавание речи может стартовать сразу после извлечения аудио.
+    assert ready == [parallel.artifacts.audio_path]
+
+
+def test_step_error_in_parallel_analysis_is_raised(
+    vertical_video: Path, config: PipelineConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import video_pipeline
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise PipelineError("сбой кадров")
+
+    monkeypatch.setattr(video_pipeline, "extract_frames", broken)
+    with pytest.raises(PipelineError, match="сбой кадров"):
+        analyze_video(vertical_video, "review", tmp_path, config, parallel=True)
+
+
+def test_cuts_are_found_on_downscaled_copy(
+    vertical_video: Path, config: PipelineConfig, tmp_path: Path
+) -> None:
+    pytest.importorskip("scenedetect")
+    small = config.model_copy(
+        update={"metrics": config.metrics.model_copy(update={"cuts_proxy_width": 160})}
+    )
+
+    result = analyze_video(vertical_video, "review", tmp_path, small)
+
+    assert (tmp_path / "cuts_proxy.mp4").is_file()
+    assert result.metrics.cuts is not None
+    assert result.metrics.cuts.cut_times_sec == pytest.approx([2.0, 4.0], abs=0.2)

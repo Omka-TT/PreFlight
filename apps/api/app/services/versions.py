@@ -11,9 +11,9 @@ from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import ACTIVE_JOB_STATUSES, Job, Project, Report, Video
 from app.schemas.versions import CreateVersionRequest, VersionListOut, VersionOut
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
-from app.services.profiles import check_minutes_available
 from app.services.storage import Storage
 from app.services.uploads import STATUS_UPLOADED, verified_upload
 
@@ -70,8 +70,8 @@ def create_version(
     )
     if busy is not None:
         raise ServiceError(409, "Дождись окончания проверки текущей версии")
-    check_minutes_available(db, user, plans)
-    path, stored = verified_upload(db, storage, plans.upload, user, "review", request.upload_id)
+    ent = entitlements.require_available(db, user.id, user.email, plans, jobs_service.utc_now())
+    path, stored = verified_upload(db, storage, plans, ent, user, "review", request.upload_id)
     video = Video(
         project_id=project.id,
         user_id=user.id,

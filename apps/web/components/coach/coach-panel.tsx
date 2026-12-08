@@ -49,8 +49,8 @@ export function CoachPanel({
       aria-hidden={!open}
       inert={!open}
       className={cn(
-        "border-border bg-card fixed inset-0 z-40 flex flex-col shadow-xl transition-transform duration-300 sm:inset-y-0 sm:right-0 sm:left-auto sm:w-[420px] sm:border-l",
-        open ? "translate-x-0" : "pointer-events-none translate-x-full",
+        "bg-card/90 fixed inset-0 z-50 backdrop-blur-xl flex flex-col pb-[env(safe-area-inset-bottom)] transition-transform duration-200 ease-out sm:inset-y-0 sm:right-0 sm:left-auto sm:w-[420px]",
+        open ? "shadow-overlay translate-x-0" : "pointer-events-none translate-x-full",
       )}
     >
       <header className="border-border flex items-center justify-between border-b px-4 py-3">

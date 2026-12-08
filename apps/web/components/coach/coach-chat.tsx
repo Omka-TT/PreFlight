@@ -1,7 +1,16 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, LoaderCircle, RotateCcw, Send, Square } from "lucide-react";
+import {
+  CircleAlert,
+  Lightbulb,
+  LoaderCircle,
+  MessageCircle,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Square,
+} from "lucide-react";
 import {
   useEffect,
   useImperativeHandle,
@@ -12,15 +21,24 @@ import {
   type Ref,
 } from "react";
 
+import { StaggerGroup, StaggerGroupItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { clearConversation, decideAction, getConversation } from "@/lib/api-client";
 import type { ChatMessage, ChatRequest, Conversation, QuickAction } from "@/lib/api-types";
-import { streamChat, streamGreeting, type ActionCard, type AgentEvent } from "@/lib/agent-stream";
+import {
+  STREAM_TIMEOUT,
+  streamChat,
+  streamGreeting,
+  type ActionCard,
+  type AgentEvent,
+} from "@/lib/agent-stream";
 import { readMeta, segmentMessage } from "@/lib/coach-format";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { coachErrorText } from "@/lib/user-errors";
 import { formatTimecode, formatViews, PROJECT_STATUS_QUERY_KEY } from "@/lib/review-query";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
+import { showDevBadges } from "@/lib/dev-badges";
 import { cn } from "@/lib/utils";
 
 const messages = getMessages();
@@ -51,7 +69,15 @@ interface LiveAnswer {
   text: string;
   tool: string | null;
   retracting: boolean;
+  rewriting: boolean;
   actions: ActionCard[];
+}
+
+/** Ответ не получен: текст ошибки, запрос для «Повторить» и вопрос, чтобы он не пропал. */
+interface ChatFailure {
+  message: string;
+  retry: ChatRequest | null;
+  question: string | null;
 }
 
 interface CoachChatProps {
@@ -116,7 +142,7 @@ export function CoachChat({
       query.state.data?.greeting === "pending" ? GREETING_POLL_MS : false,
   });
   const [live, setLive] = useState<LiveAnswer | null>(null);
-  const [error, setError] = useState<{ message: string; retry: ChatRequest | null } | null>(null);
+  const [error, setError] = useState<ChatFailure | null>(null);
   const [draft, setDraft] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const greetingStarted = useRef(false);
@@ -150,13 +176,21 @@ export function CoachChat({
     try {
       token = await requireToken();
     } catch (exc) {
-      setError({ message: (exc as Error).message, retry: body });
+      setError({ message: (exc as Error).message, retry: body, question: userText });
       return;
     }
     const controller = new AbortController();
     abortRef.current = controller;
     setError(null);
-    setLive({ kind, userText, text: "", tool: null, retracting: false, actions: [] });
+    setLive({
+      kind,
+      userText,
+      text: "",
+      tool: null,
+      retracting: false,
+      rewriting: false,
+      actions: [],
+    });
     let failure: { message: string; retryable: boolean } | null = null;
     const onEvent = (event: AgentEvent) => {
       if (event.type === "text") {
@@ -171,12 +205,21 @@ export function CoachChat({
         );
       } else if (event.type === "retract") {
         setLive((state) => (state ? { ...state, text: "", retracting: true } : state));
+      } else if (event.type === "rewriting") {
+        setLive((state) => (state ? { ...state, rewriting: true, tool: null } : state));
+      } else if (event.type === "replace") {
+        setLive((state) =>
+          state ? { ...state, text: event.text, rewriting: false, retracting: false } : state,
+        );
       } else if (event.type === "action") {
         setLive((state) =>
           state ? { ...state, actions: [...state.actions, event.action] } : state,
         );
       } else if (event.type === "error") {
-        failure = { message: event.message, retryable: event.retryable };
+        failure = {
+          message: coachErrorText(event.code, event.message),
+          retryable: event.retryable,
+        };
       }
     };
     const result =
@@ -188,11 +231,16 @@ export function CoachChat({
     setLive(null);
     const finalFailure = failure as { message: string; retryable: boolean } | null;
     if (!result.ok && result.message !== "aborted") {
-      setError({ message: result.message, retry: kind === "chat" ? body : null });
+      setError({
+        message: result.message === STREAM_TIMEOUT ? text.streamTimeout : result.message,
+        retry: kind === "chat" ? body : null,
+        question: userText,
+      });
     } else if (finalFailure) {
       setError({
         message: finalFailure.message,
         retry: finalFailure.retryable && kind === "chat" ? body : null,
+        question: userText,
       });
     }
   }
@@ -240,7 +288,7 @@ export function CoachChat({
   }
 
   const usage = conversation.data?.usage;
-  const outOfMessages = usage !== undefined && usage.left_today <= 0;
+  const outOfMessages = usage !== undefined && !usage.unlimited && usage.left_today <= 0;
   const longDialog =
     usage !== undefined && usage.conversation_tokens / usage.conversation_limit >= 0.8;
 
@@ -267,13 +315,16 @@ export function CoachChat({
         ) : (
           <>
             {conversation.data.items.length === 0 && !live ? (
-              <p className="text-muted-foreground text-sm">
-                {conversation.data.greeting === "pending"
-                  ? text.greetingWriting
-                  : projectId
-                    ? text.empty
-                    : text.emptyGeneral}
-              </p>
+              projectId || conversation.data.greeting === "pending" ? (
+                <p className="text-muted-foreground text-sm">
+                  {conversation.data.greeting === "pending" ? text.greetingWriting : text.empty}
+                </p>
+              ) : (
+                <CoachWelcome
+                  disabled={busy || outOfMessages}
+                  onPick={(prompt) => send({ project_id: null, message: prompt }, prompt)}
+                />
+              )
             ) : null}
             {conversation.data.items.map((item) => (
               <MessageBubble
@@ -289,6 +340,11 @@ export function CoachChat({
         )}
         {error ? (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+            {error.question && error.retry ? (
+              <p className="text-muted-foreground w-full text-xs whitespace-pre-wrap">
+                {formatMessage(text.failedQuestion, { question: error.question })}
+              </p>
+            ) : null}
             <CircleAlert className="text-danger h-4 w-4 shrink-0" aria-hidden="true" />
             <span className="text-danger">{error.message}</span>
             {error.retry ? (
@@ -297,7 +353,7 @@ export function CoachChat({
                 variant="ghost"
                 onClick={() => {
                   const retry = error.retry;
-                  if (retry) send(retry, retry.message ?? "");
+                  if (retry) send(retry, error.question ?? retry.message ?? "");
                 }}
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
@@ -412,11 +468,13 @@ function ChatFooter({
   return (
     <div className="text-muted-foreground space-y-1 text-xs">
       <p>{text.note}</p>
-      {usage ? (
+      {usage && !(usage.unlimited && !showDevBadges()) ? (
         <p>
-          {usage.left_today > 0
-            ? formatMessage(text.left, { left: usage.left_today, limit: usage.limit_today })
-            : text.limitReached}
+          {usage.unlimited
+            ? formatMessage(text.limitsOff, { used: usage.used_today })
+            : usage.left_today > 0
+              ? formatMessage(text.left, { left: usage.left_today, limit: usage.limit_today })
+              : text.limitReached}
         </p>
       ) : null}
       {longDialog ? (
@@ -433,17 +491,22 @@ function ChatFooter({
               size="sm"
               variant="secondary"
               className="text-danger"
-              disabled={clear.isPending}
+              loading={clear.isPending}
               onClick={() => clear.mutate()}
             >
               {text.newDialogDo}
             </Button>
+            {clear.isError ? (
+              <span role="alert" className="text-danger w-full">
+                {clear.error.message}
+              </span>
+            ) : null}
           </div>
         ) : (
           <button
             type="button"
             disabled={disabled}
-            className="text-primary cursor-pointer underline-offset-2 hover:underline disabled:opacity-50"
+            className="text-primary inline-flex min-h-10 cursor-pointer items-center underline-offset-2 hover:underline disabled:opacity-50 md:min-h-0"
             onClick={() => setConfirming(true)}
           >
             {text.newDialog}
@@ -468,7 +531,7 @@ function MessageBubble({
   const meta = readMeta(message.meta);
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
+      <div className="animate-rise-in flex justify-end">
         <p className="bg-primary text-primary-foreground rounded-card max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap">
           <span className="sr-only">{text.you}: </span>
           {message.content}
@@ -478,7 +541,7 @@ function MessageBubble({
   }
   const cards = meta.actions.filter(isActionCard);
   return (
-    <div className="max-w-[92%] space-y-2">
+    <div className="animate-rise-in max-w-[92%] space-y-2">
       <div className="bg-muted rounded-card px-3 py-2 text-sm whitespace-pre-wrap">
         <span className="sr-only">{text.coach}: </span>
         <RichText
@@ -490,6 +553,9 @@ function MessageBubble({
         />
       </div>
       {meta.replaced ? <p className="text-muted-foreground text-xs">{text.replaced}</p> : null}
+      {meta.liteModel ? (
+        <p className="text-muted-foreground text-[11px] leading-snug">{text.liteModel}</p>
+      ) : null}
       {cards.map((card) => (
         <ActionCardView key={card.id} card={card} projectKey={projectKey} />
       ))}
@@ -500,31 +566,64 @@ function MessageBubble({
 function LiveBubble({ live }: { live: LiveAnswer }) {
   const status = live.retracting
     ? text.retracting
-    : (live.tool ??
-      (live.text ? null : live.kind === "greeting" ? text.greetingWriting : text.thinking));
+    : live.rewriting
+      ? text.rewriting
+      : (live.tool ??
+        (live.text ? null : live.kind === "greeting" ? text.greetingWriting : text.thinking));
   return (
     <>
       {live.userText ? (
-        <div className="flex justify-end">
+        <div className="animate-rise-in flex justify-end">
           <p className="bg-primary text-primary-foreground rounded-card max-w-[85%] px-3 py-2 text-sm whitespace-pre-wrap opacity-80">
             {live.userText}
           </p>
         </div>
       ) : null}
-      <div className="max-w-[92%] space-y-2">
+      <div className="animate-fade-in max-w-[92%] space-y-2">
         {live.text ? (
           <div className="bg-muted rounded-card px-3 py-2 text-sm whitespace-pre-wrap">
             {live.text}
+            {/* Ответ ещё пишется: точки в конце текста. */}
+            {!status ? (
+              <span className="sr-only" role="status">
+                {text.typing}
+              </span>
+            ) : null}
+            {!status ? <TypingDots className="ml-1 inline-flex align-middle" /> : null}
           </div>
         ) : null}
         {status ? (
-          <p className="text-muted-foreground flex items-center gap-2 text-xs">
-            <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          <div
+            role="status"
+            aria-live="polite"
+            className="bg-muted rounded-card text-muted-foreground inline-flex items-center gap-2.5 px-3 py-2 text-xs"
+          >
+            {live.text ? (
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <TypingDots />
+            )}
             {status}
-          </p>
+          </div>
         ) : null}
       </div>
     </>
+  );
+}
+
+/** «Продюсер печатает»: три точки мерцают по очереди (при «меньше движения» — тоже мерцание,
+ * без движения). */
+function TypingDots({ className }: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={cn("inline-flex items-center gap-1", className)}>
+      {[0, 160, 320].map((delay) => (
+        <span
+          key={delay}
+          className="bg-primary h-1.5 w-1.5 animate-pulse rounded-full"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </span>
   );
 }
 
@@ -565,14 +664,22 @@ function RichText({
           <button
             key={index}
             type="button"
-            className="text-primary cursor-pointer underline-offset-2 hover:underline"
+            className="text-primary hover:bg-muted inline-flex cursor-pointer items-center rounded-sm px-0.5 align-[-2px]"
             onClick={() => onAdvice(segment.adviceId)}
+            aria-label={text.adviceLink}
+            title={text.adviceLink}
           >
-            ({text.adviceLink})
+            <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         ) : (
-          <span key={index} className="text-muted-foreground">
-            ({text.adviceLink})
+          <span
+            key={index}
+            className="text-muted-foreground inline-flex items-center px-0.5 align-[-2px]"
+            role="img"
+            aria-label={text.adviceLink}
+            title={text.adviceLink}
+          >
+            <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
           </span>
         );
       })}
@@ -611,7 +718,7 @@ function ActionCardView({ card, projectKey }: { card: ActionCard; projectKey: re
   });
   const status = decide.data?.status ?? card.status;
   return (
-    <div className="rounded-card border-border bg-card border p-3 text-sm">
+    <div className="surface p-3 text-sm">
       <p className="font-medium">
         {card.kind === "log_result" ? text.action.logResultTitle : text.action.recheckTitle}
       </p>
@@ -648,6 +755,47 @@ function ActionCardView({ card, projectKey }: { card: ActionCard; projectKey: re
           {formatMessage(text.action.error, { message: decide.error.message })}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** Пустой общий чат: приветствие и карточки с быстрыми вопросами (нажатие сразу отправляет). */
+function CoachWelcome({
+  disabled,
+  onPick,
+}: {
+  disabled: boolean;
+  onPick: (prompt: string) => void;
+}) {
+  return (
+    <div className="flex flex-col items-center py-6 text-center">
+      <div className="cta animate-rise-in flex h-16 w-16 items-center justify-center rounded-2xl shadow-[0_0_0_8px_var(--primary-soft),0_16px_40px_-8px_var(--glow-ai)]">
+        <Sparkles className="h-7 w-7" aria-hidden="true" />
+      </div>
+      <h2 className="animate-rise-in mt-5 text-xl font-semibold tracking-tight">
+        {text.welcome.title}
+      </h2>
+      <p className="text-muted-foreground animate-rise-in mt-2 max-w-md text-sm">
+        {text.welcome.subtitle}
+      </p>
+      <StaggerGroup className="mt-6 grid w-full max-w-xl gap-3 sm:grid-cols-2">
+        {text.welcome.prompts.map((prompt) => (
+          <StaggerGroupItem key={prompt}>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onPick(prompt)}
+              className="surface surface-glow group/prompt focus-visible:ring-ring flex h-full w-full cursor-pointer items-start gap-2 p-4 text-left text-sm transition-transform duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <MessageCircle
+                className="text-primary mt-0.5 h-4 w-4 shrink-0 transition-transform duration-200 group-hover/prompt:scale-110"
+                aria-hidden="true"
+              />
+              {prompt}
+            </button>
+          </StaggerGroupItem>
+        ))}
+      </StaggerGroup>
     </div>
   );
 }

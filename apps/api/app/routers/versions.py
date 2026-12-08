@@ -1,5 +1,6 @@
 """Сравнение версий, результаты публикации, публичные ссылки и личная точность (этап 7)."""
 
+import datetime as dt
 import uuid
 from typing import Annotated
 
@@ -19,6 +20,7 @@ from app.schemas.versions import (
     ShareListOut,
 )
 from app.services import compare as compare_service
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import results as results_service
 from app.services import shares as shares_service
@@ -92,5 +94,6 @@ def revoke_share(
 
 @router.get("/me/accuracy")
 def accuracy(user: CurrentUser, db: DbSession) -> AccuracyOut:
-    """Личная точность: только по видео автора."""
+    """Личная точность: только по видео автора, с оплаченным доступом (иначе 402)."""
+    entitlements.require_pro(db, user.id, "accuracy", dt.datetime.now(dt.UTC))
     return results_service.personal_accuracy(db, user.id, get_scoring_config())

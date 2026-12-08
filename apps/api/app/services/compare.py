@@ -7,6 +7,7 @@
 сравнения и только при росте итога больше порога.
 """
 
+import datetime as dt
 import uuid
 
 from sqlalchemy.orm import Session
@@ -17,6 +18,7 @@ from app.core.security import AuthenticatedUser
 from app.db.models import Report, Video
 from app.schemas.review import AdviceItem, ReviewReport
 from app.schemas.versions import AdviceMove, Change, CompareOut, ScoreDelta
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
 from app.services.reports import parse_report
@@ -164,8 +166,11 @@ def compare_versions(
     )
 
     pair = f"{before_report.id}:{after_report.id}"
-    # Первое сравнение бесплатно, последующие — платная стена (лимиты — этап 11).
-    billed = usage_service.has_event(db, user.id, "compare_versions")
+    # Первое сравнение бесплатно (и повторный просмотр той же пары), дальше — Pro.
+    compared = usage_service.subject_keys(db, user.id, "compare_versions")
+    billed = bool(compared)
+    if compared and pair not in compared:
+        entitlements.require_pro(db, user.id, "compare", dt.datetime.now(dt.UTC))
     usage_service.record_usage(
         db, user.id, "compare_versions", billed=billed, project_id=project.id, subject_key=pair
     )

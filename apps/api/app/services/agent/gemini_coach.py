@@ -36,7 +36,13 @@ from app.services.agent.model import (
 )
 from app.services.agent.retry import stream_with_retries
 from app.services.external import ExternalServiceError
-from app.services.gemini_client import _to_service_error, server_retry_after
+from app.services.gemini_client import (
+    _KEY_PATTERN,
+    _to_service_error,
+    is_daily_quota,
+    server_retry_after,
+)
+from app.services.model_quota import ModelQuota
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +106,7 @@ def build_request(
         "system_instruction": system,
         "generation_config": {
             "max_output_tokens": max_output_tokens,
-            "thinking_level": config.gemini.thinking_level,
+            "thinking_level": config.gemini.thinking_level_for(model),
         },
         "store": False,
     }
@@ -186,12 +192,13 @@ class StreamAccumulator:
                 SERVICE,
                 "Gemini прервал ответ тренера",
                 retryable=True,
+                code="interrupted",
                 details={
                     "http_status": error.get("code")
                     if isinstance(error.get("code"), int)
                     else None,
                     "status": error.get("status") if isinstance(error.get("status"), str) else None,
-                    "message": None,
+                    "message": _error_text(error.get("message")),
                 },
             )
         return ""
@@ -282,6 +289,13 @@ class StreamAccumulator:
         )
 
 
+def _error_text(value: Any) -> str | None:
+    """Текст ошибки сервиса для лога: без ключей API, одной строкой, не длиннее 300."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return _KEY_PATTERN.sub("[ключ скрыт]", " ".join(value.split()))[:300]
+
+
 def _arguments(step: _Step) -> dict[str, Any]:
     joined = "".join(step.arguments).strip()
     if joined:
@@ -323,8 +337,10 @@ class GeminiCoachModel:
         fallback_models: Sequence[str],
         config: AgentConfig,
         sleep: Callable[[float], None] | None = None,
+        quota: ModelQuota | None = None,
     ) -> None:
         self.client = client
+        self.quota = quota
         self._model = model
         self._models = [model, *[name for name in fallback_models if name != model]]
         self._config = config
@@ -347,6 +363,7 @@ class GeminiCoachModel:
         history: Sequence[Message],
         tools: Sequence[ToolSpec],
         max_output_tokens: int,
+        budget_sec: float | None = None,
     ) -> Iterator[ModelEvent]:
         def open_stream(model: str, timeout: float) -> Iterator[ModelEvent]:
             request = build_request(
@@ -380,4 +397,7 @@ class GeminiCoachModel:
             retry_after=server_retry_after,
             config=self._config.requests,
             sleep=self._sleep or time.sleep,
+            budget_sec=budget_sec,
+            quota=self.quota,
+            daily_quota=is_daily_quota,
         )

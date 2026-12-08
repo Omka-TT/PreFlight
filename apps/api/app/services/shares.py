@@ -14,7 +14,9 @@ import uuid
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.core.config import limits_disabled
 from app.core.errors import ServiceError
+from app.core.locale import Locale
 from app.core.security import AuthenticatedUser
 from app.db.models import Project, Report, ReportShare, Video
 from app.schemas.processing import PublicReviewReport
@@ -25,8 +27,10 @@ from app.schemas.versions import (
     ShareListOut,
     ShareOut,
 )
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import usage as usage_service
+from app.services.report_locale import localize_report, report_language
 from app.services.reports import parse_report
 from app.services.versions import own_review_project, own_video
 
@@ -144,7 +148,9 @@ def _active_share(
     return share, report, video, project
 
 
-def public_report(db: Session, token: str, *, now: dt.datetime) -> PublicReportOut:
+def public_report(
+    db: Session, token: str, *, now: dt.datetime, locale: Locale = "ru"
+) -> PublicReportOut:
     share, report, video, project = _active_share(db, token, now)
     db.execute(
         update(ReportShare)
@@ -152,7 +158,7 @@ def public_report(db: Session, token: str, *, now: dt.datetime) -> PublicReportO
         .values(view_count=ReportShare.view_count + 1, last_viewed_at=now)
     )
     db.commit()
-    parsed = parse_report(report)
+    parsed = localize_report(parse_report(report), report_language(report.rubric_version), locale)
     # Публично — без расходов и без названий моделей и инструментов.
     public = PublicReviewReport.model_validate(
         parsed.model_dump(exclude={"usage"}) | {"model_versions": {}}
@@ -164,11 +170,19 @@ def public_report(db: Session, token: str, *, now: dt.datetime) -> PublicReportO
         expires_at=jobs_service._aware(share.expires_at) or now,
         video_duration_sec=float(video.duration) if video.duration is not None else None,
         report=public,
+        markers_available=_markers_available(db, project, now),
     )
 
 
-def public_markers(db: Session, token: str, *, now: dt.datetime) -> str:
+def _markers_available(db: Session, project: Project, now: dt.datetime) -> bool:
+    """Маркеры по ссылке — Pro-функция автора отчёта."""
+    return limits_disabled() or entitlements.has_paid_access(db, project.user_id, now)
+
+
+def public_markers(db: Session, token: str, *, now: dt.datetime, locale: Locale = "ru") -> str:
     from app.services.reports import report_markers_csv
 
-    _share, report, _video, _project = _active_share(db, token, now)
-    return report_markers_csv(parse_report(report))
+    _share, report, _video, project = _active_share(db, token, now)
+    if not _markers_available(db, project, now):
+        raise ServiceError(402, "Маркеры по этой ссылке недоступны")
+    return report_markers_csv(parse_report(report), locale)

@@ -1,15 +1,20 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Info, Minus, MessageCircle } from "lucide-react";
 import { useState } from "react";
 
+import { ErrorRetry } from "@/components/ui/error-retry";
 import { Button } from "@/components/ui/button";
+import { PaywallMessage } from "@/components/billing/pay-link";
+import { UPSELL_QUERY_KEY } from "@/components/billing/upsell-banner";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select } from "@/components/ui/select";
 import { getCompare } from "@/lib/api-client";
 import type { AdviceMove, Compare, ScoreDelta, Version } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { formatDelta, formatTimecode } from "@/lib/review-query";
+import { ApiQueryError } from "@/lib/review-query";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +37,7 @@ export function CompareView({ projectId, versions, onAskCoach }: CompareViewProp
   const checked = versions.filter((item) => item.report_id !== null);
   const [before, setBefore] = useState(checked.at(-2)?.video_id ?? "");
   const [after, setAfter] = useState(checked.at(-1)?.video_id ?? "");
+  const queryClient = useQueryClient();
   const compare = useQuery({
     queryKey: ["compare", projectId, before, after],
     enabled: Boolean(before && after && before !== after),
@@ -39,34 +45,37 @@ export function CompareView({ projectId, versions, onAskCoach }: CompareViewProp
       const token = await getBrowserAccessToken();
       if (!token) throw new Error(getMessages().home.errors.sessionExpired);
       const result = await getCompare(token, projectId, before, after);
-      if (!result.ok) throw new Error(result.message);
+      if (!result.ok) throw new ApiQueryError(result.message, result.status);
+      // «Оценка выросла» появляется после сравнения.
+      void queryClient.invalidateQueries({ queryKey: [UPSELL_QUERY_KEY] });
       return result.data;
     },
     staleTime: Infinity,
   });
 
   const picker = (value: string, onChange: (next: string) => void, label: string) => (
-    <label className="flex items-center gap-2 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <select
+    <div className="flex items-center gap-2 text-sm">
+      <span className="text-muted-foreground" aria-hidden="true">
+        {label}
+      </span>
+      <Select
+        aria-label={label}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="rounded-control border-input bg-background h-9 border px-2 text-sm"
-      >
-        {checked.map((item) => (
-          <option key={item.video_id} value={item.video_id}>
-            {formatMessage(getMessages().versions.optionScore, {
-              number: item.version_number,
-              score: item.score ?? 0,
-            })}
-          </option>
-        ))}
-      </select>
-    </label>
+        onChange={onChange}
+        options={checked.map((item) => ({
+          value: item.video_id,
+          label: formatMessage(getMessages().versions.optionScore, {
+            number: item.version_number,
+            score: item.score ?? 0,
+          }),
+        }))}
+        className="h-9 w-auto min-w-40"
+      />
+    </div>
   );
 
   return (
-    <section className="rounded-card border-border bg-card space-y-4 border p-5">
+    <section className="surface space-y-4 p-5">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="mr-auto font-semibold">{text.title}</h2>
         {picker(before, setBefore, text.before)}
@@ -75,9 +84,15 @@ export function CompareView({ projectId, versions, onAskCoach }: CompareViewProp
       {compare.isPending ? (
         <Skeleton className="h-40" />
       ) : compare.isError ? (
-        <p role="alert" className="text-danger text-sm">
-          {text.loadError}: {compare.error.message}
-        </p>
+        compare.error instanceof ApiQueryError && compare.error.status === 402 ? (
+          <PaywallMessage message={compare.error.message} status={402} />
+        ) : (
+          <ErrorRetry
+            message={`${text.loadError}: ${compare.error.message}`}
+            retrying={compare.isFetching}
+            onRetry={() => void compare.refetch()}
+          />
+        )
       ) : (
         <CompareBody data={compare.data} onAskCoach={onAskCoach} />
       )}

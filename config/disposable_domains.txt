@@ -1,0 +1,23 @@
+# Одноразовые почтовые домены: с них бесплатные проверки не выдаются (CLAUDE.md, «Защита от
+# обхода»). Один домен на строку, нижний регистр. Список пополняется по мере появления.
+10minutemail.com
+dispostable.com
+emailondeck.com
+fakeinbox.com
+getnada.com
+guerrillamail.com
+guerrillamail.net
+maildrop.cc
+mailinator.com
+mailnesia.com
+mintemail.com
+moakt.com
+mohmal.com
+sharklasers.com
+temp-mail.org
+tempail.com
+tempmail.com
+tempmailo.com
+throwawaymail.com
+trashmail.com
+yopmail.com

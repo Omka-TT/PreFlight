@@ -6,7 +6,6 @@
 
 import datetime as dt
 import logging
-import math
 import uuid
 from pathlib import PurePosixPath
 from urllib.parse import parse_qs, urlparse
@@ -21,10 +20,12 @@ from app.core.security import AuthenticatedUser
 from app.db.models import Project, Video
 from app.schemas.project import CreateProjectRequest, UploadSource, YoutubeSource
 from app.schemas.upload import SignUploadRequest, SignUploadResponse
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
-from app.services.profiles import check_minutes_available
-from app.services.storage import Storage, StorageError, StoredObject
+from app.services.covers import delete_covers
+from app.services.jobs import utc_now
+from app.services.storage import CoverStorage, Storage, StorageError, StoredObject
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +42,6 @@ STATUS_PENDING_DOWNLOAD = "pending_download"
 
 def storage_path_for(user_id: uuid.UUID, upload_id: uuid.UUID) -> str:
     return f"{user_id}/{upload_id}/source"
-
-
-def too_large_message(size_bytes: int, max_mb: int) -> str:
-    size_mb = math.ceil(size_bytes / BYTES_IN_MB)
-    return f"Файл слишком большой: {size_mb} МБ. Максимальный размер файла — {max_mb} МБ"
 
 
 def normalize_youtube_url(url: str) -> str | None:
@@ -84,17 +80,16 @@ def sign_upload(
 ) -> SignUploadResponse:
     limits = plans.upload
     _check_file_type(request.filename, request.content_type, limits)
-    max_mb = limits.max_file_mb(request.mode)
-    if request.size_bytes > limits.max_file_bytes(request.mode):
-        raise ServiceError(413, too_large_message(request.size_bytes, max_mb))
-    check_minutes_available(db, user, plans)
+    ent = entitlements.require_available(db, user.id, user.email, plans, utc_now())
+    # Лимит по тарифу (бесплатно меньше); настоящий размер ещё раз — при регистрации и в воркере.
+    entitlements.check_file_size(ent, plans, request.mode, request.size_bytes)
 
     upload_id = uuid.uuid4()
     upload_url = storage.create_signed_upload_url(storage_path_for(user.id, upload_id))
     return SignUploadResponse(
         upload_id=upload_id,
         upload_url=upload_url,
-        max_size_bytes=limits.max_file_bytes(request.mode),
+        max_size_bytes=entitlements.file_limit_mb(ent, plans, request.mode) * BYTES_IN_MB,
     )
 
 
@@ -105,16 +100,17 @@ def create_project(
     user: AuthenticatedUser,
     request: CreateProjectRequest,
 ) -> Project:
-    check_minutes_available(db, user, plans)
+    ent = entitlements.require_available(db, user.id, user.email, plans, utc_now())
     if isinstance(request.source, UploadSource):
-        return _create_from_upload(db, storage, plans.upload, user, request, request.source)
+        return _create_from_upload(db, storage, plans, ent, user, request, request.source)
     return _create_from_youtube(db, user, request, request.source)
 
 
 def verified_upload(
     db: Session,
     storage: Storage,
-    limits: UploadLimits,
+    plans: PlansConfig,
+    ent: entitlements.Entitlement,
     user: AuthenticatedUser,
     mode: UploadMode,
     upload_id: uuid.UUID,
@@ -131,11 +127,15 @@ def verified_upload(
     if stored is None:
         raise ServiceError(409, "Файл не найден в хранилище. Загрузи его ещё раз")
 
-    max_mb = limits.max_file_mb(mode)
-    if stored.size_bytes > limits.max_file_bytes(mode):
+    try:
+        entitlements.check_file_size(ent, plans, mode, stored.size_bytes)
+    except ServiceError:
         _delete_quietly(storage, path)
-        raise ServiceError(413, too_large_message(stored.size_bytes, max_mb))
-    if stored.content_type is not None and stored.content_type not in limits.allowed_content_types:
+        raise
+    if (
+        stored.content_type is not None
+        and stored.content_type not in plans.upload.allowed_content_types
+    ):
         _delete_quietly(storage, path)
         raise ServiceError(415, "Поддерживаются только видео в форматах MP4 и MOV")
     return path, stored
@@ -144,12 +144,13 @@ def verified_upload(
 def _create_from_upload(
     db: Session,
     storage: Storage,
-    limits: UploadLimits,
+    plans: PlansConfig,
+    ent: entitlements.Entitlement,
     user: AuthenticatedUser,
     request: CreateProjectRequest,
     source: UploadSource,
 ) -> Project:
-    path, stored = verified_upload(db, storage, limits, user, request.mode, source.upload_id)
+    path, stored = verified_upload(db, storage, plans, ent, user, request.mode, source.upload_id)
 
     project = Project(
         user_id=user.id,
@@ -213,9 +214,16 @@ def _create_from_youtube(
 
 
 def delete_project(
-    db: Session, storage: Storage, user_id: uuid.UUID, project_id: uuid.UUID
+    db: Session,
+    storage: Storage,
+    user_id: uuid.UUID,
+    project_id: uuid.UUID,
+    covers: CoverStorage | None = None,
 ) -> bool:
-    """Мягко удаляет проект владельца и стирает его файлы. False, если проекта нет."""
+    """Мягко удаляет проект владельца и стирает его файлы и обложки всех версий.
+
+    False, если проекта нет.
+    """
     project = projects_service.get_project(db, user_id, project_id)
     if project is None:
         return False
@@ -229,6 +237,12 @@ def delete_project(
             video.storage_path = None
         # Если хранилище не ответило, путь остаётся в строке: файл доудалит плановая очистка.
         video.deleted_at = now
+    cover_paths = [video.cover_path for video in videos if video.cover_path is not None]
+    # Все обложки проекта — одним запросом. Если хранилище не ответило, пути остаются в
+    # строках: обложки доудалит плановая очистка.
+    if covers is not None and cover_paths and delete_covers(covers, cover_paths):
+        for video in videos:
+            video.cover_path = None
     project.deleted_at = now
     # Воркер не возьмёт отменённую задачу, а взятую бросит, увидев удалённый проект.
     jobs_service.cancel_active_jobs(db, project.id)

@@ -22,7 +22,7 @@ describe("i18n", () => {
     const messages = getMessages();
     for (const item of NAV_ITEMS) {
       expect(messages.nav[item.key]).toBeTruthy();
-      expect(messages.sections[item.key].emptyTitle).toBeTruthy();
+      expect(messages.sections[item.key].title).toBeTruthy();
     }
   });
 });

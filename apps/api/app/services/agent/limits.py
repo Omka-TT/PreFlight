@@ -15,10 +15,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.agent_config import AgentConfig, AgentProvider
+from app.core.config import limits_disabled
 from app.core.errors import ServiceError
 from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import AgentRun, ChatMessage, Profile
+from app.services.entitlements import effective_plan
 from app.services.profiles import get_or_create_profile
 
 RunKind = Literal["chat", "greeting"]
@@ -28,6 +30,8 @@ RunKind = Literal["chat", "greeting"]
 class DailyUsage:
     used: int
     limit: int
+    # Переключатель разработки LIMITS_DISABLED: лимит не действует, счётчик идёт.
+    unlimited: bool = False
 
     @property
     def left(self) -> int:
@@ -41,7 +45,8 @@ def day_start(moment: dt.datetime) -> dt.datetime:
 
 def daily_limit(db: Session, user: AuthenticatedUser, plans: PlansConfig) -> int:
     profile = get_or_create_profile(db, user.id, user.email)
-    return plans.limits_for(profile.plan).coach_messages_per_day
+    plan = effective_plan(db, user.id, profile.plan, dt.datetime.now(dt.UTC))
+    return plans.limits_for(plan).coach_messages_per_day
 
 
 def daily_usage(
@@ -54,7 +59,9 @@ def daily_usage(
             AgentRun.created_at >= day_start(now),
         )
     )
-    return DailyUsage(used=int(used or 0), limit=daily_limit(db, user, plans))
+    return DailyUsage(
+        used=int(used or 0), limit=daily_limit(db, user, plans), unlimited=limits_disabled()
+    )
 
 
 def conversation_tokens(db: Session, user_id: uuid.UUID, project_id: uuid.UUID | None) -> int:
@@ -104,7 +111,7 @@ def reserve_run(
     counted = kind == "chat"
     if counted:
         usage = daily_usage(db, user, plans, moment)
-        if usage.used >= usage.limit:
+        if usage.used >= usage.limit and not usage.unlimited:
             db.rollback()
             raise ServiceError(
                 429,

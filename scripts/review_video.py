@@ -4,6 +4,7 @@
     python ../../scripts/review_video.py ../../tmp/test1.mp4
     python ../../scripts/review_video.py ../../tmp/test1.mp4 --language ru
     python ../../scripts/review_video.py ../../tmp/test1.mp4 --out ../../tmp/report.json
+    python ../../scripts/review_video.py ../../tmp/test1.mp4 --timings   # время шагов
 
 Защита от расходов: видео длиннее 3 минут не обрабатывается, а оценка стоимости
 печатается до первого платного запроса и требует подтверждения (или флага --yes).
@@ -30,6 +31,7 @@ from app.services.clients import build_review_deps  # noqa: E402
 from app.services.external import ExternalServiceError  # noqa: E402
 from app.services.ffmpeg_tools import PipelineError  # noqa: E402
 from app.services.review import ReviewCancelled, ReviewDeps, run_review  # noqa: E402
+from app.services.timings import Timings, format_timings, measuring  # noqa: E402
 from app.services.video_pipeline import VideoValidationError  # noqa: E402
 
 LANGUAGES = ["auto", "ru", "en", "es", "de", "fr", "it", "pt", "tr", "uk", "kk"]
@@ -56,9 +58,24 @@ def _print_estimate(estimate: CostEstimate) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Проверка готового видео PreFlight")
     parser.add_argument("video", type=Path, help="путь к файлу MP4 или MOV, до 3 минут")
-    parser.add_argument("--language", choices=LANGUAGES, default="auto", help="язык речи")
-    parser.add_argument("--yes", action="store_true", help="не спрашивать подтверждение")
+    parser.add_argument(
+        "--language", choices=LANGUAGES, default="auto", help="язык речи"
+    )
+    parser.add_argument(
+        "--report-language",
+        choices=("ru", "en", "ky"),
+        default="ru",
+        help="язык отчёта (язык интерфейса пользователя)",
+    )
+    parser.add_argument(
+        "--yes", action="store_true", help="не спрашивать подтверждение"
+    )
     parser.add_argument("--out", type=Path, help="сохранить отчёт JSON в файл")
+    parser.add_argument(
+        "--timings",
+        action="store_true",
+        help="напечатать время каждого шага (в stderr)",
+    )
     args = parser.parse_args()
 
     for stream in (sys.stdout, sys.stderr):
@@ -90,8 +107,12 @@ def main() -> int:
         file=sys.stderr,
     )
 
+    timings = Timings()
     try:
-        with tempfile.TemporaryDirectory(prefix="preflight-review-") as workdir:
+        with (
+            measuring(timings),
+            tempfile.TemporaryDirectory(prefix="preflight-review-") as workdir,
+        ):
             report = run_review(
                 args.video.resolve(),
                 Path(workdir),
@@ -101,6 +122,7 @@ def main() -> int:
                 scoring_config=scoring_config,
                 language=language,
                 confirm=confirm,
+                report_language=args.report_language,
             )
     except KeyboardInterrupt:
         print("Прервано (Ctrl+C).", file=sys.stderr)
@@ -120,6 +142,11 @@ def main() -> int:
     except (ConfigurationError, PipelineError) as exc:
         print(f"Сбой: {exc}", file=sys.stderr)
         return 1
+    finally:
+        if args.timings:
+            # В общее время входит и ожидание ответа на вопрос о стоимости (без --yes).
+            print("\nВремя шагов:", file=sys.stderr)
+            print(format_timings(timings.as_dict()), file=sys.stderr)
 
     _report_undeleted(video_model)
     text = report.model_dump_json(indent=2)
@@ -130,7 +157,11 @@ def main() -> int:
     if report.usage is not None:
         primary = report.model_versions.get("gemini_primary_model")
         answered = report.usage.gemini_model
-        note = f" (запасная, основная {primary} была недоступна)" if answered != primary else ""
+        note = (
+            f" (запасная, основная {primary} была недоступна)"
+            if answered != primary
+            else ""
+        )
         print(f"Ответила модель: {answered}{note}", file=sys.stderr)
         print(
             f"Фактический расход: Gemini {report.usage.gemini_calls} запрос(ов), "

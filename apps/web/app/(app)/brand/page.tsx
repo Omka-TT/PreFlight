@@ -1,16 +1,16 @@
-import { Palette } from "lucide-react";
+import { BrandForm } from "@/components/brand/brand-form";
+import { getServerMessages } from "@/lib/locale-server";
 
-import { SectionPage } from "@/components/section-page";
-import { getMessages } from "@/lib/i18n";
-
-export default function BrandPage() {
-  const section = getMessages().sections.brand;
+/** «Бренд»: профиль канала (ниша, аудитория, тон, цель, платформы). */
+export default async function BrandPage() {
+  const messages = await getServerMessages();
   return (
-    <SectionPage
-      title={section.title}
-      icon={Palette}
-      emptyTitle={section.emptyTitle}
-      emptyDescription={section.emptyDescription}
-    />
+    <div className="mx-auto w-full max-w-3xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">{messages.sections.brand.title}</h1>
+        <p className="text-muted-foreground mt-2 text-sm">{messages.brandPage.subtitle}</p>
+      </div>
+      <BrandForm />
+    </div>
   );
 }

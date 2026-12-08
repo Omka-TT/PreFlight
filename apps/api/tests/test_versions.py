@@ -21,7 +21,7 @@ from app.services import jobs as jobs_service
 from app.services.ai_prompts import RUBRIC_VERSION
 from app.services.uploads import storage_path_for
 from tests.agent_fakes import NOW, Turn, _call
-from tests.conftest import AuthHeaders, FakeStorage
+from tests.conftest import AuthHeaders, FakeStorage, grant_pro
 from tests.test_agent import _chat, _done, _events, _report_payload
 
 USER_A = uuid.UUID("aaaaaaaa-0000-4000-8000-0000000000a1")
@@ -358,6 +358,7 @@ def _with_result(
 def test_accuracy_says_too_little_data_without_numbers(
     client: TestClient, auth_headers: AuthHeaders, db: Session
 ) -> None:
+    grant_pro(db, USER_A)
     for score, views in [(40, 100), (60, 300), (80, 900)]:
         _with_result(db, USER_A, score, views)
 
@@ -373,6 +374,7 @@ def test_accuracy_says_too_little_data_without_numbers(
 def test_accuracy_uses_per_platform_medians_and_only_own_videos(
     client: TestClient, auth_headers: AuthHeaders, db: Session
 ) -> None:
+    grant_pro(db, USER_A)
     # TikTok: 7 видео, медианы 50 и 500; видео (50, 500) на медиане не считается;
     # не совпадают (40, 600) и (90, 300) — итого 4 из 6.
     tiktok = [(20, 100), (30, 200), (40, 600), (50, 500), (70, 700), (80, 800), (90, 300)]
@@ -416,13 +418,17 @@ def test_public_link_shows_report_without_video_costs_or_models(
     _version(db, project, 1, _payload())
     created = _share(client, auth_headers, project)
     token = created["token"]
+    # Маркеры по ссылке — Pro-функция автора.
+    assert client.get(f"/api/v1/public/reports/{token}").json()["markers_available"] is False
+    assert client.get(f"/api/v1/public/reports/{token}/markers.csv").status_code == 402
+    grant_pro(db, USER_A)
 
     public = client.get(f"/api/v1/public/reports/{token}")
     markers = client.get(f"/api/v1/public/reports/{token}/markers.csv")
 
     assert public.status_code == 200
     body = public.json()
-    assert body["title"] == "Обзор"
+    assert body["title"] == "Обзор" and body["markers_available"] is True
     assert body["report"]["usage"] is None and body["report"]["model_versions"] == {}
     assert "storage" not in json.dumps(body) and "token" not in body
     assert markers.status_code == 200 and markers.text.startswith("﻿Таймкод")
@@ -430,7 +436,7 @@ def test_public_link_shows_report_without_video_costs_or_models(
     assert share is not None
     assert db.execute(select(UsageEvent.kind)).scalars().all() == ["share_link"]
     listed = _get(client, auth_headers, f"/projects/{project.id}/shares").json()["items"]
-    assert listed[0]["view_count"] == 1 and "token" not in listed[0]
+    assert listed[0]["view_count"] == 2 and "token" not in listed[0]
 
 
 def test_revoked_expired_wrong_and_deleted_links_are_404(
@@ -531,3 +537,72 @@ def test_coach_compare_and_log_result_card(
     saved = db.scalars(select(Result)).one()
     assert (saved.platform, saved.views_48h, saved.user_id) == ("tiktok", 1200, USER_A)
     assert db.scalars(select(AgentAction)).one().status == "confirmed"
+
+
+def test_accuracy_needs_paid_access(
+    client: TestClient, auth_headers: AuthHeaders, db: Session
+) -> None:
+    response = _get(client, auth_headers, "/me/accuracy")
+    assert response.status_code == 402
+    assert "Личная точность" in response.json()["detail"]
+
+
+def test_first_compare_is_free_and_others_need_paid_access(
+    client: TestClient, auth_headers: AuthHeaders, db: Session
+) -> None:
+    first = _project(db, title="Первый")
+    for number in (1, 2):
+        _version(db, first, number, _payload())
+    second = _project(db, title="Второй")
+    for number in (1, 2):
+        _version(db, second, number, _payload())
+
+    assert _get(client, auth_headers, f"/projects/{first.id}/compare").status_code == 200
+    # Повторный просмотр того же сравнения — бесплатно.
+    assert _get(client, auth_headers, f"/projects/{first.id}/compare").status_code == 200
+    refused = _get(client, auth_headers, f"/projects/{second.id}/compare")
+    assert refused.status_code == 402
+    assert "Первое сравнение версий бесплатно" in refused.json()["detail"]
+    grant_pro(db, USER_A)
+    assert _get(client, auth_headers, f"/projects/{second.id}/compare").status_code == 200
+
+
+def test_upsell_hint_is_shown_once_only_to_owner_and_not_to_paid_users(
+    client: TestClient, auth_headers: AuthHeaders, db: Session
+) -> None:
+    hint = UpsellEvent(
+        user_id=USER_A, kind="score_improved", dedupe_key="a:b", context={"delta": 7}
+    )
+    analytics = UpsellEvent(user_id=USER_A, kind="paywall")
+    db.add_all([hint, analytics])
+    db.commit()
+
+    body = _get(client, auth_headers, "/me/upsell").json()["upsell"]
+    assert body == {"id": str(hint.id), "kind": "score_improved", "delta": 7.0}
+    assert _get(client, auth_headers, "/me/upsell", USER_B).json()["upsell"] is None
+    # Чужую подсказку отметить нельзя.
+    foreign = client.post(
+        f"/api/v1/me/upsell/{hint.id}", json={"action": "shown"}, headers=auth_headers(USER_B)
+    )
+    assert foreign.status_code == 404
+    shown = client.post(
+        f"/api/v1/me/upsell/{hint.id}", json={"action": "shown"}, headers=auth_headers(USER_A)
+    )
+    assert shown.status_code == 204
+    assert _get(client, auth_headers, "/me/upsell").json()["upsell"] is None
+
+    other = UpsellEvent(user_id=USER_A, kind="first_report")
+    db.add(other)
+    db.commit()
+    grant_pro(db, USER_A)
+    assert _get(client, auth_headers, "/me/upsell").json()["upsell"] is None
+
+
+def test_public_plans_come_from_config_without_login(client: TestClient) -> None:
+    from app.core.plans import get_plans
+
+    billing = get_plans().billing
+    body = client.get("/api/v1/public/plans").json()
+    assert body["price"] == billing.offer.price and body["currency"] == billing.offer.currency
+    assert body["free_reviews"] == billing.free.reviews_lifetime
+    assert body["paid_max_video_sec"] == billing.paid_max_video_sec

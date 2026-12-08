@@ -1,47 +1,115 @@
 @import "tailwindcss";
 
-/* Тёмная тема включается классом .dark на <html> (next-themes). */
-@custom-variant dark (&:where(.dark, .dark *));
-
-/* Дизайн-токены. Tailwind 4 хранит их в CSS, отдельного tailwind.config нет. */
+/*
+ * Дизайн-токены: все цвета, тени, радиусы и анимации интерфейса — только здесь (Tailwind 4
+ * хранит их в CSS, отдельного tailwind.config нет). Компоненты пользуются именами токенов;
+ * цвет мимо токенов не пропускает tests/tokens.test.ts.
+ *
+ * Темы две: светлая (по умолчанию) и тёмная, логика одна — сине-белая, акцент один, синий;
+ * зелёный, янтарный и красный — только баллы, статусы и ошибки (решения владельца 25.11 и
+ * 26.11.2026). Тёмная тема — те же имена токенов в блоке .dark (next-themes ставит класс на
+ * <html> до первой отрисовки, без мигания). Тест сверяет, что набор токенов у тем одинаковый
+ * и контраст текста в обеих не ниже 4.5.
+ */
 :root {
-  --background: #f6f7f9;
-  --foreground: #14161a;
+  color-scheme: light;
+
+  --background: #f4f6fa;
+  --foreground: #1f2937;
   --card: #ffffff;
-  --card-foreground: #14161a;
+  --card-foreground: #1f2937;
   --sidebar: #ffffff;
-  --muted: #eceef2;
-  --muted-foreground: #5f6673;
-  --border: #dfe2e8;
-  --input: #cfd4dc;
-  --ring: #6d5efc;
-  --primary: #6d5efc;
+  --muted: #f2f5fa;
+  --muted-foreground: #566070;
+  --border: #e4e9f2;
+  --input: #c3cede;
+  --ring: #2563eb;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft: #e8f0fe;
+  --primary-soft-hover: #d8e5fd;
   --primary-foreground: #ffffff;
-  --accent-from: #7c5cff;
-  --accent-to: #3f8cff;
-  --success: #16a34a;
-  --warning: #ca8a04;
-  --danger: #dc2626;
+  --success: #15803d;
+  --warning: #b45309;
+  --danger: #b91c1c;
+  --video: #0b1220;
+  /* Текст поверх кадра ролика и затемнения: белый в обеих темах. */
+  --on-video: #ffffff;
+  --overlay: rgb(15 23 42 / 0.4);
+
+  --elevation-card:
+    0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.05),
+    0 10px 24px -12px rgb(30 64 140 / 0.12);
+  --elevation-raised:
+    0 2px 4px -1px rgb(16 24 40 / 0.06), 0 12px 24px -6px rgb(30 64 140 / 0.16),
+    0 24px 48px -16px rgb(30 64 140 / 0.18);
+  --elevation-overlay: 0 24px 64px rgb(15 23 42 / 0.2);
+  /* Мягкое синее свечение под основной кнопкой при наведении. */
+  --elevation-glow: 0 8px 20px -6px rgb(37 99 235 / 0.45);
+  --glow-ring: rgb(37 99 235 / 0.35);
+  --shine: rgb(255 255 255 / 0.35);
+  /* Тонкая линия сайдбара и верхней панели вместо рамки. */
+  --hairline: rgb(16 24 40 / 0.06);
+  /* Главные действия: градиент синий → индиго (решение владельца 29.11.2026), белый текст. */
+  --cta-from: #2563eb;
+  --cta-to: #4f46e5;
+  --on-cta: #ffffff;
+  /* Стекло карточек и свечение сверху рабочей области. */
+  --card-glass: rgb(255 255 255 / 0.8);
+  --card-edge: rgb(255 255 255 / 0.9);
+  --glow-top: rgb(59 130 246 / 0.1);
+  --glow-ai: rgb(79 70 229 / 0.35);
+  /* Фоновая дорожка круга балла. */
+  --ring-track: rgb(16 24 40 / 0.08);
+  /* Подложка QR-кода оплаты: белая в обеих темах, иначе банк не считает код. */
+  --qr: #ffffff;
 }
 
+/* Тёмная: глубокий сине-серый фон, карточки чуть светлее фона (рамок нет), акцент светлее,
+   текст на синих кнопках — тёмный (белый на светло-синем не даёт контраста 4.5). */
 .dark {
-  --background: #0f1115;
-  --foreground: #f2f3f5;
-  --card: #171a21;
-  --card-foreground: #f2f3f5;
-  --sidebar: #13161c;
-  --muted: #1f232c;
-  --muted-foreground: #9aa0ab;
-  --border: #262a33;
-  --input: #323742;
-  --ring: #8b7dff;
-  --primary: #7c6cff;
-  --primary-foreground: #ffffff;
-  --accent-from: #8b5cf6;
-  --accent-to: #3b82f6;
-  --success: #22c55e;
-  --warning: #eab308;
-  --danger: #ef4444;
+  color-scheme: dark;
+
+  --background: #090d16;
+  --foreground: #e6ebf2;
+  --card: #111827;
+  --card-foreground: #e6ebf2;
+  --sidebar: #0b111c;
+  --muted: #1a2333;
+  --muted-foreground: #9aa7b8;
+  --border: #263142;
+  --input: #364356;
+  --ring: #60a5fa;
+  --primary: #60a5fa;
+  --primary-hover: #93c5fd;
+  --primary-soft: #1a2a42;
+  --primary-soft-hover: #213453;
+  --primary-foreground: #0b1220;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --video: #05080d;
+  --on-video: #ffffff;
+  --overlay: rgb(0 0 0 / 0.6);
+
+  --elevation-card:
+    0 1px 2px rgb(0 0 0 / 0.35), 0 0 0 1px rgb(255 255 255 / 0.04),
+    0 10px 24px -12px rgb(0 0 0 / 0.5);
+  --elevation-raised: 0 2px 4px rgb(0 0 0 / 0.4), 0 10px 28px rgb(0 0 0 / 0.45);
+  --elevation-overlay: 0 24px 64px rgb(0 0 0 / 0.6);
+  --elevation-glow: 0 8px 24px -6px rgb(96 165 250 / 0.5);
+  --glow-ring: rgb(96 165 250 / 0.4);
+  --shine: rgb(255 255 255 / 0.45);
+  --hairline: rgb(255 255 255 / 0.06);
+  --cta-from: #2563eb;
+  --cta-to: #4f46e5;
+  --on-cta: #ffffff;
+  --card-glass: rgb(17 24 39 / 0.6);
+  --card-edge: rgb(255 255 255 / 0.08);
+  --glow-top: rgb(59 130 246 / 0.14);
+  --glow-ai: rgb(99 102 241 / 0.45);
+  --ring-track: rgb(255 255 255 / 0.08);
+  --qr: #ffffff;
 }
 
 @theme inline {
@@ -56,27 +124,316 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-soft-hover: var(--primary-soft-hover);
   --color-primary-foreground: var(--primary-foreground);
-  --color-accent-from: var(--accent-from);
-  --color-accent-to: var(--accent-to);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  --color-video: var(--video);
+  --color-on-video: var(--on-video);
+  --color-cta-from: var(--cta-from);
+  --color-cta-to: var(--cta-to);
+  --color-on-cta: var(--on-cta);
+  --color-qr: var(--qr);
+  --color-overlay: var(--overlay);
+  --shadow-card: var(--elevation-card);
+  --shadow-raised: var(--elevation-raised);
+  --shadow-overlay: var(--elevation-overlay);
+  --shadow-glow: var(--elevation-glow);
+  --color-hairline: var(--hairline);
   --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --radius-card: 16px;
+  --radius-card: 12px;
   --radius-control: 12px;
+
+  /* Движение тихое: только прозрачность и transform, 150-300 мс, без бесконечных циклов
+     (кроме индикатора загрузки). Исключения по решению владельца 26.11.2026 — заполнение
+     круга балла и полос критериев, 650 мс. Страница появляется только прозрачностью (сдвиг
+     всей страницы ломал бы закреплённые окна тренера и диалогов). Без fill-mode: с ним блок
+     навсегда остаётся отдельным слоем, и диалоги уходят под верхнюю панель; поочерёдное
+     появление задаёт fill-mode отдельно (утилита stagger). tests/motion.test.ts. */
+  --animate-fade-in: fade-in 200ms ease-out;
+  --animate-rise-in: rise-in 450ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-scale-in: scale-in 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --animate-ring-fill: ring-fill 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  --animate-bar-fill: bar-fill 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Блик по основной кнопке при наведении — один проход. */
+  --animate-shine: shine 700ms ease-out;
+  /* Только пока идёт работа: бегущий отрезок на полосе проверки и пунктир зоны загрузки
+     во время перетаскивания (индикаторы, как вращение загрузки). */
+  --animate-scan: scan 1600ms ease-in-out infinite;
+  --animate-dash: dash 900ms linear infinite;
+  --animate-breathe: breathe 1200ms ease-in-out infinite;
+  /* Точка статуса «ждёт» или «проверяется» на карточке проекта. */
+  --animate-ping-soft: ping-soft 1600ms cubic-bezier(0, 0, 0.2, 1) infinite;
+  /* Звуковая волна в демо-плеере лендинга (решение владельца 29.11.2026). */
+  --animate-wave: wave 900ms ease-in-out infinite;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* Круг балла заполняется от нуля: 346 — длина окружности в score-ring.tsx. */
+  @keyframes ring-fill {
+    from {
+      stroke-dashoffset: 346;
+    }
+  }
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+
+  @keyframes shine {
+    from {
+      transform: translateX(-120%) skewX(-20deg);
+    }
+    to {
+      transform: translateX(220%) skewX(-20deg);
+    }
+  }
+
+  @keyframes scan {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(400%);
+    }
+  }
+
+  @keyframes dash {
+    to {
+      background-position:
+        24px 0,
+        -24px 100%,
+        0 -24px,
+        100% 24px;
+    }
+  }
+
+  @keyframes ping-soft {
+    75%,
+    100% {
+      transform: scale(2.4);
+      opacity: 0;
+    }
+  }
+
+  @keyframes wave {
+    50% {
+      transform: scaleY(0.45);
+    }
+  }
+
+  @keyframes breathe {
+    50% {
+      transform: scale(1.08);
+    }
+  }
+
+  /* Меню и подсказки: из точки, к которой привязаны. */
+  @keyframes scale-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  /* Полоса балла растёт от левого края (transform, а не ширина: без перерасчёта вёрстки). */
+  @keyframes bar-fill {
+    from {
+      transform: scaleX(0);
+    }
+  }
 }
 
+/* Поочерёдное появление в списке: шаг 40 мс, не больше 8 элементов с задержкой (--i — номер
+   элемента). backwards — до старта элемент невидим; после конца анимации fill не действует. */
+@utility stagger {
+  animation-delay: calc(min(var(--i, 0), 7) * 60ms);
+  animation-fill-mode: backwards;
+}
+
+/* Карточка — матовое стекло: полупрозрачный фон, размытие под ним, светлая кромка сверху и
+   едва заметный контур вместо рамки. */
+@utility surface {
+  border-radius: var(--radius-card);
+  background: var(--card-glass);
+  backdrop-filter: blur(12px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 var(--card-edge),
+    0 0 0 1px var(--hairline),
+    var(--elevation-card);
+}
+
+/* Выпадающее меню (язык и др.): плотное матовое стекло, тонкая светлая рамка 10 % от цвета
+   текста и глубокая мягкая тень — в духе Linear/Vercel (полировка 01.12.2026). */
+@utility popover {
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  backdrop-filter: blur(24px) saturate(150%);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--foreground) 10%, transparent),
+    var(--elevation-overlay);
+}
+
+/* Главное действие: градиент синий → индиго, свечение при наведении. */
+@utility cta {
+  background-image: linear-gradient(135deg, var(--cta-from), var(--cta-to));
+  color: var(--on-cta);
+  box-shadow: 0 10px 24px -10px var(--glow-ai);
+}
+
+/* Действие ИИ (тренер): мягкий градиентный фон и свечение при наведении. */
+@utility ai-action {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cta-from) 22%, transparent),
+    color-mix(in srgb, var(--cta-to) 22%, transparent)
+  );
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cta-to) 45%, transparent);
+  &:hover {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--cta-from) 70%, transparent),
+      0 8px 24px -8px var(--glow-ai);
+  }
+}
+
+/* Блок, который подсвечивает границу при наведении: тонкое синее кольцо и тень глубже. */
+@utility surface-glow {
+  transition: box-shadow 250ms ease-out;
+  &:hover {
+    box-shadow:
+      var(--elevation-raised),
+      0 0 0 1px var(--glow-ring);
+  }
+}
+
+/* Зона нажатия пальцем больше видимой кнопки (тайм-коды, значки): невидимая рамка вокруг,
+   вёрстка не меняется. Минимум для телефона — около 40 px (этап 2, 30.11.2026). Элемент
+   должен быть позиционирован (relative или absolute): утилита position не меняет. */
+@utility touch-target {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -12px -10px;
+  }
+}
+
+/* Слова заголовка лендинга: градиент от акцента к индиго. */
+@utility text-gradient {
+  background-image: linear-gradient(
+    100deg,
+    var(--primary),
+    color-mix(in srgb, var(--cta-to) 55%, var(--primary))
+  );
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+/* Свечение первого экрана лендинга: синее пятно сверху и индиго сбоку. */
+@utility landing-glow {
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 0%, var(--glow-ai), transparent 70%),
+    radial-gradient(ellipse 35% 30% at 85% 30%, var(--glow-top), transparent 70%);
+}
+
+/* Блик по кнопке: светлая полоса проходит слева направо один раз при наведении. */
+@utility shine {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, var(--shine), transparent);
+    transform: translateX(-120%) skewX(-20deg);
+    pointer-events: none;
+  }
+  &:hover::after {
+    animation: var(--animate-shine);
+  }
+}
+
+/* Пунктир, который бежит по краю зоны загрузки, пока над ней файл. */
+@utility dash-border {
+  background-image:
+    linear-gradient(90deg, var(--primary) 50%, transparent 50%),
+    linear-gradient(90deg, var(--primary) 50%, transparent 50%),
+    linear-gradient(0deg, var(--primary) 50%, transparent 50%),
+    linear-gradient(0deg, var(--primary) 50%, transparent 50%);
+  background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
+  background-size:
+    12px 2px,
+    12px 2px,
+    2px 12px,
+    2px 12px;
+  background-position:
+    0 0,
+    0 100%,
+    0 0,
+    100% 0;
+  animation: var(--animate-dash);
+}
+
+/* Карточка, по которой можно нажать: приподнимается и получает тень глубже. */
+@utility surface-interactive {
+  transition:
+    transform 200ms ease-out,
+    box-shadow 200ms ease-out;
+  &:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--elevation-raised);
+  }
+  &:active {
+    transform: translateY(0);
+  }
+}
+
+/* Глубокий фон и мягкое сине-фиолетовое свечение сверху по центру рабочей области. */
 body {
-  background: var(--background);
+  background:
+    radial-gradient(ellipse 80% 50% at 50% -10%, var(--glow-top), transparent 60%),
+    var(--background);
+  background-attachment: fixed;
   color: var(--foreground);
 }
 
+/* Меньше движения: анимации и переходы мгновенные и не повторяются. Без iteration-count
+   бесконечные анимации (индикатор загрузки) не останавливались бы, а мерцали. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Индикаторы ожидания не замирают (иначе кажется, что сайт завис): вместо вращения —
+     мягкое мерцание прозрачностью, без движения (полировка 01.12.2026). */
+  .animate-spin,
+  .animate-pulse {
+    animation: busy-fade 1.6s ease-in-out infinite !important;
+  }
+}
+
+@keyframes busy-fade {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
   }
 }

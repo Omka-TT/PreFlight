@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from app.core.ai_config import TranscriptionConfig
 from app.schemas.review import SpeechMetrics, Transcript, Word
-from app.services.external import ExternalServiceError
+from app.services.external import ExternalServiceError, code_for_status
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +59,7 @@ class GroqTranscriber:
                 f"Аудио слишком большое для распознавания: {size / BYTES_IN_MB:.1f} МБ, "
                 f"предел {self._config.max_file_mb:g} МБ",
                 retryable=False,
+                code="input_rejected",
             )
 
         data: dict[str, Any] = {
@@ -91,7 +92,10 @@ class GroqTranscriber:
                 )
                 if attempt == attempts:
                     raise ExternalServiceError(
-                        SERVICE, "Сервис распознавания речи недоступен", retryable=True
+                        SERVICE,
+                        "Сервис распознавания речи недоступен",
+                        retryable=True,
+                        code="network",
                     ) from exc
             else:
                 status = response.status_code
@@ -104,6 +108,7 @@ class GroqTranscriber:
                             SERVICE,
                             "Сервис распознавания речи перегружен. Попробуй позже",
                             retryable=True,
+                            code=code_for_status(status),
                         )
                     wait = _retry_after(response, self._config.max_retry_after_sec)
                 else:
@@ -116,12 +121,17 @@ def _client_error(status: int) -> ExternalServiceError:
     if status in {httpx.codes.UNAUTHORIZED, httpx.codes.FORBIDDEN}:
         message = "Ключ Groq не подошёл. Проверь GROQ_API_KEY в .env"
     elif status == httpx.codes.REQUEST_ENTITY_TOO_LARGE:
-        message = "Аудио слишком большое для распознавания"
+        return ExternalServiceError(
+            SERVICE,
+            "Аудио слишком большое для распознавания",
+            retryable=False,
+            code="input_rejected",
+        )
     elif status == httpx.codes.NOT_FOUND:
         message = "Модель распознавания не найдена. Проверь WHISPER_MODEL в .env"
     else:
         message = f"Сервис распознавания речи отклонил запрос (код {status})"
-    return ExternalServiceError(SERVICE, message, retryable=False)
+    return ExternalServiceError(SERVICE, message, retryable=False, code=code_for_status(status))
 
 
 def _retry_after(response: httpx.Response, cap: float) -> float | None:
@@ -139,9 +149,13 @@ def _json_object(response: httpx.Response) -> dict[str, Any]:
     try:
         body = response.json()
     except ValueError as exc:
-        raise ExternalServiceError(SERVICE, "Сервис вернул не JSON", retryable=True) from exc
+        raise ExternalServiceError(
+            SERVICE, "Сервис вернул не JSON", retryable=True, code="invalid_response"
+        ) from exc
     if not isinstance(body, dict):
-        raise ExternalServiceError(SERVICE, "Сервис вернул неожиданный ответ", retryable=True)
+        raise ExternalServiceError(
+            SERVICE, "Сервис вернул неожиданный ответ", retryable=True, code="invalid_response"
+        )
     return body
 
 
@@ -164,7 +178,10 @@ def _parse_transcript(body: dict[str, Any]) -> Transcript:
         )
     except (KeyError, TypeError, ValidationError) as exc:
         raise ExternalServiceError(
-            SERVICE, "Не удалось разобрать ответ распознавания", retryable=True
+            SERVICE,
+            "Не удалось разобрать ответ распознавания",
+            retryable=True,
+            code="invalid_response",
         ) from exc
 
 

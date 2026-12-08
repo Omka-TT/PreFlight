@@ -7,11 +7,12 @@ from app.core.security import CurrentUser
 from app.db.session import DbSession
 from app.schemas.upload import SignUploadRequest, SignUploadResponse
 from app.services import uploads as uploads_service
-from app.services.storage import Storage, get_storage
+from app.services.storage import CoverStorage, Storage, get_cover_storage, get_storage
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
 StorageDep = Annotated[Storage, Depends(get_storage)]
+CoverStorageDep = Annotated[CoverStorage, Depends(get_cover_storage)]
 
 
 @router.post("/sign")

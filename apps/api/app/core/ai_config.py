@@ -31,10 +31,15 @@ class AiReviewConfig(_Strict):
     max_output_tokens: int = Field(ge=256)
     max_attempts: int = Field(ge=1, le=5)
     request_timeout_sec: float = Field(gt=0)
+    files_timeout_sec: float = Field(gt=0)
     file_ready_timeout_sec: float = Field(gt=0)
     retry_delays_sec: tuple[float, ...] = Field(max_length=10)
     model_time_budget_sec: float = Field(gt=0)
     total_time_budget_sec: float = Field(gt=0)
+    unavailable_cooldown_sec: float = Field(ge=0)
+    quota_cooldown_sec: float = Field(ge=0)
+    sticky_model_sec: float = Field(ge=0)
+    cooling_request_timeout_sec: float = Field(gt=0)
     backoff_sec: float = Field(ge=0)
 
 
@@ -50,12 +55,40 @@ class CostConfig(_Strict):
     gemini_output_tokens_estimate: int = Field(ge=0)
 
 
+class ModelLimit(_Strict):
+    # Запросов в минуту и в сутки на бесплатном уровне (по каждой модели отдельно).
+    rpm: int = Field(ge=1)
+    rpd: int = Field(ge=1)
+
+
+class QuotaConfig(_Strict):
+    # Часовой пояс суточного сброса квот Google.
+    reset_timezone: str = Field(min_length=1)
+    # Файл состояния квот относительно корня репозитория (общий для API и воркера).
+    state_file: str = Field(min_length=1)
+    # Сколько ждать места в минутном лимите, прежде чем идти к следующей модели.
+    rpm_max_wait_sec: float = Field(ge=0)
+    models: dict[str, ModelLimit]
+
+    @field_validator("reset_timezone")
+    @classmethod
+    def _zone_exists(cls, value: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"Неизвестный часовой пояс: {value}") from exc
+        return value
+
+
 class AiConfig(_Strict):
     transcription: TranscriptionConfig
     ai_review: AiReviewConfig
     forbidden_phrases: tuple[str, ...] = Field(min_length=1)
     loudness_patterns: tuple[str, ...] = ()
     cost: CostConfig
+    quotas: QuotaConfig
 
     @field_validator("forbidden_phrases", "loudness_patterns")
     @classmethod

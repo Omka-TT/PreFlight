@@ -21,13 +21,24 @@ from sqlalchemy.orm import Session
 
 from app.core.agent_config import AgentConfig
 from app.core.plans import PlansConfig
+from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
 from app.db.models import USER_NOTE_KEYS, AgentAction, Project, Report, Transcript, UserNote, Video
 from app.schemas.review import ReviewReport
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
 from app.services.agent.guard import KnownRefs, clean_data, clean_text
+from app.services.agent.hook_facts import HOOK_SPEECH_SEC
 from app.services.agent.model import ToolCall, ToolResult, ToolSpec
+from app.services.agent.report_facts import (
+    REPORT_LABELS,
+    build_facts,
+    numbers_in,
+    report_numbers,
+    sourced_values,
+    strong_criteria,
+)
+from app.services.ffmpeg_tools import aspect_label
 from app.services.reports import parse_report
 
 logger = logging.getLogger(__name__)
@@ -83,6 +94,11 @@ class LogResultArgs(ProjectArgs):
 class NoteArgs(_Args):
     key: Literal["platform", "niche", "goal", "style", "frequent_mistakes"]
     value: str = Field(min_length=1, max_length=500)
+
+
+# Речь в контексте тренера: фраза до паузы, знака конца предложения или 14 слов.
+SPEECH_PAUSE_SEC = 0.8
+SPEECH_SEGMENT_WORDS = 14
 
 
 def _schema(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -231,22 +247,128 @@ def report_refs(parsed: ReviewReport, duration: float | None) -> KnownRefs:
     weakness = parsed.main_weakness
     if weakness is not None and weakness.evidence_sec is not None:
         refs.seconds.add(weakness.evidence_sec)
+    refs.sources = sourced_values(parsed)
+    refs.numbers = report_numbers(parsed)
+    refs.facts = build_facts(
+        parsed, report_priorities(parsed), get_scoring_config().advice.max_score
+    )
     return refs
+
+
+def report_priorities(parsed: ReviewReport) -> list[dict[str, Any]]:
+    """Порядок исправлений: совет по главной слабости первым, дальше порядок отчёта
+    (по силе влияния на балл). Советы в отчёте есть только у критериев ниже порога
+    advice.max_score и у измеренной громкости."""
+    weakness = parsed.main_weakness
+
+    def rank(item: Any) -> int:
+        if weakness is not None and item.criterion == weakness.criterion:
+            return 0
+        # Измеренная громкость — последней («ориентир справочный»).
+        return 2 if item.source == "измерено" else 1
+
+    ordered = sorted(parsed.advice, key=rank)
+    return [
+        {
+            "rank": rank,
+            "advice_id": item.id,
+            "title": item.title,
+            "text": item.text,
+            "evidence_sec": item.evidence_sec,
+            "main_weakness": weakness is not None and item.criterion == weakness.criterion,
+        }
+        for rank, item in enumerate(ordered, start=1)
+    ]
 
 
 def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
     project = _own_project(ctx, args.project_id)
     video, report = _report_of(ctx, project)
+    data, refs = report_payload(project, video, report)
+    ctx.refs.merge(refs)
+    return data
+
+
+def report_topic(parsed: Any) -> str | None:
+    """Тема ролика по отчёту (наблюдение topic); нет — None."""
+    return next((o.value for o in parsed.observations if o.key == "topic" and o.value), None)
+
+
+def history_items(
+    db: Any, user_id: Any, limit: int, now: Callable[[], dt.datetime]
+) -> list[dict[str, Any]]:
+    """Последние проверки автора: название, тема, балл, вердикт, слабые критерии."""
+    rows = db.execute(
+        select(Report, Project)
+        .join(Video, Video.id == Report.video_id)
+        .join(Project, Project.id == Video.project_id)
+        .where(
+            Report.user_id == user_id,
+            Video.user_id == user_id,
+            Project.user_id == user_id,
+            Project.deleted_at.is_(None),
+        )
+        .order_by(Report.created_at.desc())
+        .limit(limit)
+    ).all()
+    items: list[dict[str, Any]] = []
+    for report, project in rows:
+        parsed = parse_report(report) if report.report is not None else None
+        items.append(
+            {
+                "project_id": str(project.id),
+                "title": project.title,
+                "topic": report_topic(parsed) if parsed else None,
+                "checked_at": (jobs_service._aware(report.created_at) or now()).date().isoformat(),
+                "score": report.score,
+                "verdict": parsed.verdict_title if parsed else report.verdict,
+                "weak_criteria": (
+                    [f"{c.title}: {c.score}" for c in parsed.criteria if c.score < 60]
+                    if parsed
+                    else []
+                ),
+            }
+        )
+    return items
+
+
+def frame_format(report: Report) -> dict[str, Any] | None:
+    """Формат кадра ролика из входов отчёта: «16:9», ориентация и размер (правило 24)."""
+    analysis = (report.inputs or {}).get("analysis")
+    probe = analysis.get("probe") if isinstance(analysis, dict) else None
+    if not isinstance(probe, dict):
+        return None
+    width, height = probe.get("width"), probe.get("height")
+    if not isinstance(width, int) or not isinstance(height, int) or width <= 0 or height <= 0:
+        return None
+    return {
+        "aspect_ratio": aspect_label(width, height),
+        "orientation": probe.get("orientation"),
+        "resolution": f"{width}x{height}",
+    }
+
+
+def report_payload(
+    project: Project, video: Video, report: Report
+) -> tuple[dict[str, Any], KnownRefs]:
+    """Отчёт для тренера (инструмент get_report и контекст разговора о проекте) и то, на что
+    тренер может ссылаться: советы, секунды, числа."""
     parsed = parse_report(report)
     duration = float(video.duration) if video.duration is not None else None
-    ctx.refs.merge(report_refs(parsed, duration))
+    refs = report_refs(parsed, duration)
+    threshold = get_scoring_config().advice.max_score
     weakness = parsed.main_weakness
-    return {
+    data = {
         "project_id": str(project.id),
         "title": project.title,
+        # Тема — из отчёта (наблюдение ИИ), а не из названия проекта (02.12.2026: тренер
+        # назвал «test1» роликом «про еду», хотя это обзор Mazda в Need for Speed).
+        "topic": report_topic(parsed),
         "report_id": str(report.id),
         "version_number": video.version_number,
         "duration_sec": duration,
+        # Формат кадра (05.12.2026): советы о композиции и тексте — под него (правило 24).
+        "frame_format": frame_format(report),
         "score": parsed.score,
         "verdict": parsed.verdict_title,
         "verdict_note": parsed.verdict_note,
@@ -268,7 +390,7 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
                 "key": c.key,
                 "title": c.title,
                 "score": c.score,
-                "source": c.source,
+                "source": REPORT_LABELS.get(c.source, c.source),
                 "reason": c.reason,
                 "evidence_sec": c.evidence_sec,
                 "labels": c.labels,
@@ -289,9 +411,62 @@ def get_report(ctx: ToolContext, args: ProjectArgs) -> dict[str, Any]:
             {"title": o.title, "value": o.value, "source": o.label} for o in parsed.observations
         ],
         "measured": [
-            {"title": m.title, "value": m.value, "source": m.label} for m in parsed.measured
+            {
+                "title": m.title,
+                "value": m.value,
+                "source": REPORT_LABELS[m.label],
+            }
+            for m in parsed.measured
+        ],
+        # Посчитано кодом: что исправлять и в каком порядке, и что уже сильное.
+        "priorities": report_priorities(parsed),
+        "advice_threshold": threshold,
+        "strong": [
+            {"title": c.title, "score": c.score} for c in strong_criteria(parsed, threshold)
         ],
     }
+    return data, refs
+
+
+def speech_segments(words: list[Any], *, max_words: int = 1500) -> list[dict[str, Any]]:
+    """Вся речь ролика фразами с секундой начала: короче, чем слово за словом (ролик до
+    3 минут — около тысячи токенов). Фраза заканчивается на паузе от 0,8 с, на знаке конца
+    предложения или через 14 слов."""
+    segments: list[dict[str, Any]] = []
+    current: list[str] = []
+    start: float | None = None
+    last_end: float | None = None
+    for word in words[:max_words]:
+        if not isinstance(word, dict) or not isinstance(word.get("start"), int | float):
+            continue
+        text = clean_text(str(word.get("word", "")), 60).strip()
+        if not text:
+            continue
+        begin = float(word["start"])
+        pause = last_end is not None and begin - last_end >= SPEECH_PAUSE_SEC
+        if current and (pause or len(current) >= SPEECH_SEGMENT_WORDS):
+            segments.append({"start": round(start or 0.0, 1), "text": " ".join(current)})
+            current, start = [], None
+        if start is None:
+            start = begin
+        current.append(text)
+        end = word.get("end")
+        last_end = float(end) if isinstance(end, int | float) else begin
+        if text.endswith((".", "!", "?", "…")):
+            segments.append({"start": round(start, 1), "text": " ".join(current)})
+            current, start = [], None
+    if current:
+        segments.append({"start": round(start or 0.0, 1), "text": " ".join(current)})
+    return segments
+
+
+def speech_refs(segments: list[dict[str, Any]], duration: float | None) -> KnownRefs:
+    """Секунды фраз и числа, произнесённые в ролике: на них тренер может ссылаться."""
+    refs = KnownRefs(duration_sec=duration)
+    for segment in segments:
+        refs.seconds.add(float(segment["start"]))
+        refs.numbers |= numbers_in(str(segment["text"]))
+    return refs
 
 
 def get_transcript_excerpt(ctx: ToolContext, args: TranscriptArgs) -> dict[str, Any]:
@@ -331,40 +506,28 @@ def get_transcript_excerpt(ctx: ToolContext, args: TranscriptArgs) -> dict[str, 
     }
 
 
+def hook_source(ctx: ToolContext, project_id: uuid.UUID) -> tuple[list[str], str] | None:
+    """Слова речи первых 30 с и тема отчёта — чем ограничены варианты хука."""
+    video = jobs_service.current_video(ctx.db, ctx.user.id, project_id)
+    report = jobs_service.latest_report(ctx.db, ctx.user.id, video.id) if video else None
+    if video is None or report is None or report.report is None:
+        return None
+    words = ctx.db.get(Transcript, video.id)
+    speech = [
+        str(word.get("word", ""))
+        for word in (words.words or [] if words and words.user_id == ctx.user.id else [])
+        if isinstance(word, dict)
+        and isinstance(word.get("start"), int | float)
+        and float(word["start"]) < HOOK_SPEECH_SEC
+    ]
+    parsed = parse_report(report)
+    topic = next((item.value for item in parsed.observations if item.key == "topic"), "")
+    return speech, topic
+
+
 def get_user_history(ctx: ToolContext, args: HistoryArgs) -> dict[str, Any]:
     limit = min(args.limit, ctx.config.limits.history_reports_max)
-    rows = ctx.db.execute(
-        select(Report, Project)
-        .join(Video, Video.id == Report.video_id)
-        .join(Project, Project.id == Video.project_id)
-        .where(
-            Report.user_id == ctx.user.id,
-            Video.user_id == ctx.user.id,
-            Project.user_id == ctx.user.id,
-            Project.deleted_at.is_(None),
-        )
-        .order_by(Report.created_at.desc())
-        .limit(limit)
-    ).all()
-    items: list[dict[str, Any]] = []
-    for report, project in rows:
-        parsed = parse_report(report) if report.report is not None else None
-        items.append(
-            {
-                "project_id": str(project.id),
-                "title": project.title,
-                "checked_at": (jobs_service._aware(report.created_at) or ctx.now())
-                .date()
-                .isoformat(),
-                "score": report.score,
-                "verdict": parsed.verdict_title if parsed else report.verdict,
-                "weak_criteria": (
-                    [f"{c.title}: {c.score}" for c in parsed.criteria if c.score < 60]
-                    if parsed
-                    else []
-                ),
-            }
-        )
+    items = history_items(ctx.db, ctx.user.id, limit, ctx.now)
     return {"reports": items, "count": len(items)}
 
 

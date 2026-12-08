@@ -8,6 +8,13 @@ from pydantic import BaseModel
 
 from app.schemas.review import ReviewReport
 
+# Известная причина ошибки — стабильный код для фронтенда (свой текст на ru/en/ky и кнопка
+# «Повторить»). paywall — нет проверок или ролик длиннее тарифа (кнопка «Оплатить»).
+# С 08.12.2026 и сбои ИИ: ai_unavailable (сервис недоступен, таймаут, сеть), ai_rate_limited
+# (лимит запросов или суточная квота), analysis_failed (ответ ИИ не годится или отклонён).
+JobFailReason = Literal[
+    "overloaded", "paywall", "ai_unavailable", "ai_rate_limited", "analysis_failed"
+]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 # Шаги для экрана обработки. Порядок совпадает с ходом работы воркера.
 JobStep = Literal[
@@ -27,15 +34,18 @@ class JobOut(BaseModel):
     attempt: int
     created_at: dt.datetime
     finished_at: dt.datetime | None
+    # Оценка оставшегося времени по замерам прошлых проверок, секунды. 0 — «почти готово»,
+    # None — задача не активна.
+    eta_sec: int | None = None
+    reason: JobFailReason | None = None
 
 
 class RecheckEstimate(BaseModel):
-    """Что будет при «Проверить ещё раз»: бесплатно (кеш) или сколько минут спишется."""
+    """Что будет при «Проверить ещё раз»: бесплатно (кеш) или спишется одна проверка."""
 
     free: bool
-    minutes: float
-    minutes_left: float
-    minutes_limit: int
+    # Сколько проверок можно начать сейчас (бесплатные и оплаченные, за вычетом идущих).
+    checks_left: int
 
 
 class ProjectStatusOut(BaseModel):

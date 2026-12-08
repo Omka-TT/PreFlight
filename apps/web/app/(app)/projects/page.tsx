@@ -1,6 +1,7 @@
 import { AccuracyCard } from "@/components/projects/accuracy-card";
+import { getServerMessages } from "@/lib/locale-server";
 import { ProjectGrid } from "@/components/projects/project-grid";
-import { formatMessage, getMessages } from "@/lib/i18n";
+import { formatMessage } from "@/lib/i18n";
 
 const PROJECTS_PAGE_LIMIT = 100;
 
@@ -11,7 +12,7 @@ export default async function ProjectsPage({
 }) {
   const { q } = await searchParams;
   const query = (Array.isArray(q) ? q[0] : q)?.trim() || undefined;
-  const messages = getMessages();
+  const messages = await getServerMessages();
   const section = messages.sections.projects;
 
   return (

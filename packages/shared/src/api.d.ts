@@ -105,6 +105,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Billing
+         * @description Предложение, текущий доступ и платёж «на проверке» (если есть).
+         */
+        get: operations["read_billing_api_v1_billing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Calendar
+         * @description Пункты плана за период (до 62 дней) с баллом и обложкой проекта.
+         */
+        get: operations["read_calendar_api_v1_calendar_get"];
+        put?: never;
+        /**
+         * Create Post
+         * @description Новый пункт: свой проект или идея на дату.
+         */
+        post: operations["create_post_api_v1_calendar_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/{post_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Post */
+        delete: operations["delete_post_api_v1_calendar__post_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Post
+         * @description Перенос на другую дату, смена статуса, платформы, проекта или текста.
+         */
+        patch: operations["update_post_api_v1_calendar__post_id__patch"];
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -154,11 +219,276 @@ export interface paths {
         };
         /**
          * Accuracy
-         * @description Личная точность: только по видео автора.
+         * @description Личная точность: только по видео автора, с оплаченным доступом (иначе 402).
          */
         get: operations["accuracy_api_v1_me_accuracy_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/brand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Brand
+         * @description Профиль канала («Бренд»): свой, user_id из токена. Нет строки — пустой профиль.
+         */
+        get: operations["read_brand_api_v1_me_brand_get"];
+        /**
+         * Update Brand
+         * @description Профиль канала целиком. Учитывается в следующих разборах и в тренере.
+         */
+        put: operations["update_brand_api_v1_me_brand_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Consent
+         * @description Галочка согласия при регистрации по почте: дата первого согласия в профиле.
+         */
+        post: operations["accept_consent_api_v1_me_consent_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/delete-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete My Data
+         * @description Удаляет все данные пользователя, по желанию — и аккаунт. Повтор безопасен.
+         */
+        post: operations["delete_my_data_api_v1_me_delete_data_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/interest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Interest
+         * @description Разделы, о запуске которых пользователь просил сообщить.
+         */
+        get: operations["read_interest_api_v1_me_interest_get"];
+        put?: never;
+        /**
+         * Add Interest
+         * @description «Хочу, сообщите»: повторное нажатие ничего не добавляет.
+         */
+        post: operations["add_interest_api_v1_me_interest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/locale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Locale
+         * @description Язык интерфейса, разборов и тренера (свой профиль: user_id из токена).
+         */
+        put: operations["update_locale_api_v1_me_locale_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Display Name
+         * @description Как обращаться к пользователю (только своё имя: user_id из токена).
+         */
+        put: operations["update_display_name_api_v1_me_name_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Onboarding
+         * @description Согласие и ответы трёх шагов (платформа, ниша, цель) — в профиль и заметки тренера.
+         */
+        post: operations["complete_onboarding_api_v1_me_onboarding_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/upsell": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Upsell
+         * @description Следующая подсказка о тарифе (каждая показывается один раз).
+         */
+        get: operations["read_upsell_api_v1_me_upsell_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/upsell/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Upsell
+         * @description Показана, закрыта или нажата. Чужая подсказка — 404.
+         */
+        post: operations["mark_upsell_api_v1_me_upsell__event_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Payment
+         * @description Платёж «на проверке» с кодом для комментария к переводу (повтор вернёт тот же).
+         */
+        post: operations["open_payment_api_v1_payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/{payment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Payment */
+        get: operations["read_payment_api_v1_payments__payment_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/{payment_id}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receipt Upload
+         * @description Подписанная ссылка на загрузку чека (путь формирует бэкенд).
+         */
+        post: operations["receipt_upload_api_v1_payments__payment_id__receipt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/{payment_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Payment
+         * @description «Я оплатил»: сообщение админу в Telegram с чеком и кнопками.
+         */
+        post: operations["submit_payment_api_v1_payments__payment_id__submit_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -175,6 +505,8 @@ export interface paths {
         /**
          * List Projects
          * @description Проекты текущего пользователя, новые сверху. q ищет по названию.
+         *
+         *     У каждого — балл последней проверки и обложка: ссылки подписываются одним запросом.
          */
         get: operations["list_projects_api_v1_projects_get"];
         put?: never;
@@ -202,7 +534,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Project
-         * @description Удаляет проект владельца вместе с загруженными файлами.
+         * @description Удаляет проект владельца вместе с загруженными файлами и обложками всех версий.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -389,7 +721,7 @@ export interface paths {
         };
         /**
          * Get Status
-         * @description Статус для экрана обработки: фронтенд опрашивает раз в 2 секунды.
+         * @description Статус для экрана обработки: фронтенд опрашивает раз в 4 секунды.
          */
         get: operations["get_status_api_v1_projects__project_id__status_get"];
         put?: never;
@@ -415,6 +747,26 @@ export interface paths {
          * @description Регистрирует исправленную версию (файл уже загружен по подписанной ссылке).
          */
         post: operations["create_version_api_v1_projects__project_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public Plans
+         * @description Цена и лимиты для лендинга — из config/plans.yaml, без входа и без базы.
+         */
+        get: operations["public_plans_api_v1_public_plans_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -458,6 +810,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/telegram/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Telegram Webhook
+         * @description Нажатия «Подтвердить» / «Отклонить». Без верного секрета — 401; чужие нажатия
+         *     отклоняются внутри (handle_update проверяет отправителя).
+         */
+        post: operations["telegram_webhook_api_v1_telegram_webhook_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uploads/sign": {
         parameters: {
             query?: never;
@@ -482,6 +855,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessOut */
+        AccessOut: {
+            /** Active */
+            active: boolean;
+            /** Ends At */
+            ends_at: string | null;
+            /** Reviews Left */
+            reviews_left: number;
+            /** Reviews Limit */
+            reviews_limit: number;
+        };
         /** AccuracyOut */
         AccuracyOut: {
             /** Baseline Note */
@@ -558,6 +942,84 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** BillingOut */
+        BillingOut: {
+            access: components["schemas"]["AccessOut"];
+            offer: components["schemas"]["OfferOut"];
+            payment: components["schemas"]["PaymentOut"] | null;
+        };
+        /** BrandProfileIn */
+        BrandProfileIn: {
+            /**
+             * Audience
+             * @default
+             */
+            audience: string;
+            /** Goal */
+            goal?: ("followers" | "sales" | "reach" | "other") | null;
+            /** Niche */
+            niche?: ("games" | "education" | "beauty" | "business" | "humor" | "travel" | "food" | "sport" | "lifestyle" | "expert" | "other") | null;
+            /**
+             * Niche Details
+             * @default
+             */
+            niche_details: string;
+            /** Platforms */
+            platforms?: ("tiktok" | "instagram_reels" | "youtube_shorts")[];
+            /** Tone */
+            tone?: ("friendly" | "provocative" | "calm_expert" | "energetic" | "humorous" | "other") | null;
+            /**
+             * Tone Details
+             * @default
+             */
+            tone_details: string;
+        };
+        /** BrandProfileOut */
+        BrandProfileOut: {
+            /**
+             * Audience
+             * @default
+             */
+            audience: string;
+            /**
+             * Filled
+             * @default false
+             */
+            filled: boolean;
+            /** Goal */
+            goal?: ("followers" | "sales" | "reach" | "other") | null;
+            /** Niche */
+            niche?: ("games" | "education" | "beauty" | "business" | "humor" | "travel" | "food" | "sport" | "lifestyle" | "expert" | "other") | null;
+            /**
+             * Niche Details
+             * @default
+             */
+            niche_details: string;
+            /** Platforms */
+            platforms?: ("tiktok" | "instagram_reels" | "youtube_shorts")[];
+            /** Tone */
+            tone?: ("friendly" | "provocative" | "calm_expert" | "energetic" | "humorous" | "other") | null;
+            /**
+             * Tone Details
+             * @default
+             */
+            tone_details: string;
+        };
+        /** CalendarOut */
+        CalendarOut: {
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Items */
+            items: components["schemas"]["PostOut"][];
+        };
         /** ChatMessageOut */
         ChatMessageOut: {
             /** Content */
@@ -590,6 +1052,30 @@ export interface components {
             /** Quick Action */
             quick_action?: ("priorities" | "rewrite_hook" | "caption" | "compare") | null;
         };
+        /**
+         * ChecksOut
+         * @description Счётчик проверок для сайдбара.
+         */
+        ChecksOut: {
+            /** Available */
+            available: number;
+            /** Free Left */
+            free_left: number;
+            /** Free Max Video Sec */
+            free_max_video_sec: number;
+            /** Free Total */
+            free_total: number;
+            /** Paid Active */
+            paid_active: boolean;
+            /** Paid Ends At */
+            paid_ends_at: string | null;
+            /** Paid Left */
+            paid_left: number;
+            /** Paid Limit */
+            paid_limit: number;
+            /** Paid Max Video Sec */
+            paid_max_video_sec: number;
+        };
         /** CoachUsage */
         CoachUsage: {
             /** Conversation Limit */
@@ -600,6 +1086,11 @@ export interface components {
             left_today: number;
             /** Limit Today */
             limit_today: number;
+            /**
+             * Unlimited
+             * @default false
+             */
+            unlimited: boolean;
             /** Used Today */
             used_today: number;
         };
@@ -648,6 +1139,14 @@ export interface components {
             /** Subscores */
             subscores: components["schemas"]["ScoreDelta"][];
             total: components["schemas"]["ScoreDelta"];
+        };
+        /** ConsentRequest */
+        ConsentRequest: {
+            /**
+             * Accept Terms
+             * @constant
+             */
+            accept_terms: true;
         };
         /** ConversationOut */
         ConversationOut: {
@@ -755,6 +1254,36 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * DeleteDataRequest
+         * @description «Удалить все мои данные». Подтверждение словом защищает от случайного запроса.
+         */
+        DeleteDataRequest: {
+            /**
+             * Confirm
+             * @constant
+             */
+            confirm: "delete";
+            /**
+             * Delete Account
+             * @default false
+             */
+            delete_account: boolean;
+        };
+        /** DeleteDataResponse */
+        DeleteDataResponse: {
+            /** Account Deleted */
+            account_deleted: boolean;
+            /** Files */
+            files: number;
+            /** Projects */
+            projects: number;
+        };
+        /** DisplayNameRequest */
+        DisplayNameRequest: {
+            /** Display Name */
+            display_name?: string | null;
+        };
         /** GreetingRequest */
         GreetingRequest: {
             /**
@@ -780,6 +1309,19 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** InterestRequest */
+        InterestRequest: {
+            /**
+             * Feature
+             * @enum {string}
+             */
+            feature: "calendar" | "brand";
+        };
+        /** InterestResponse */
+        InterestResponse: {
+            /** Features */
+            features: ("calendar" | "brand")[];
+        };
         /** JobOut */
         JobOut: {
             /** Attempt */
@@ -791,6 +1333,8 @@ export interface components {
             created_at: string;
             /** Error */
             error: string | null;
+            /** Eta Sec */
+            eta_sec?: number | null;
             /** Finished At */
             finished_at: string | null;
             /**
@@ -800,6 +1344,8 @@ export interface components {
             id: string;
             /** Progress */
             progress: number;
+            /** Reason */
+            reason?: ("overloaded" | "paywall" | "ai_unavailable" | "ai_rate_limited" | "analysis_failed") | null;
             /** Retryable */
             retryable: boolean;
             /**
@@ -812,6 +1358,14 @@ export interface components {
              * @enum {string}
              */
             step: "queued" | "download" | "probe" | "analyze" | "transcribe" | "ai_review" | "report" | "done";
+        };
+        /** LocaleRequest */
+        LocaleRequest: {
+            /**
+             * Locale
+             * @enum {string}
+             */
+            locale: "ky" | "ru" | "en";
         };
         /**
          * MainWeakness
@@ -834,12 +1388,14 @@ export interface components {
             /**
              * Title
              * @default Главная слабость
-             * @constant
              */
-            title: "Главная слабость";
+            title: string;
         };
         /** MeResponse */
         MeResponse: {
+            checks: components["schemas"]["ChecksOut"];
+            /** Display Name */
+            display_name?: string | null;
             /** Email */
             email: string | null;
             /**
@@ -847,6 +1403,16 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Limits Disabled
+             * @default false
+             */
+            limits_disabled: boolean;
+            /**
+             * Locale
+             * @default ru
+             */
+            locale: string;
             /** Onboarding Completed */
             onboarding_completed: boolean;
             /**
@@ -854,6 +1420,11 @@ export interface components {
              * @enum {string}
              */
             plan: "free" | "starter" | "pro";
+            /**
+             * Terms Accepted
+             * @default false
+             */
+            terms_accepted: boolean;
             upload_limits: components["schemas"]["UploadLimitsOut"];
             usage: components["schemas"]["UsageOut"];
         };
@@ -887,6 +1458,92 @@ export interface components {
             /** Value */
             value: string;
         };
+        /**
+         * OfferOut
+         * @description Что даёт оплата (из config/plans.yaml).
+         */
+        OfferOut: {
+            /** Coach Messages Per Day */
+            coach_messages_per_day: number;
+            /** Currency */
+            currency: string;
+            /** Days */
+            days: number;
+            /** Free Max Video Sec */
+            free_max_video_sec: number;
+            /** Free Reviews */
+            free_reviews: number;
+            /** Max Video Sec */
+            max_video_sec: number;
+            /** Price */
+            price: number;
+            /** Reviews */
+            reviews: number;
+        };
+        /**
+         * OnboardingRequest
+         * @description Три шага после регистрации. Согласие обязательно и здесь: вход через Google.
+         */
+        OnboardingRequest: {
+            /**
+             * Accept Terms
+             * @constant
+             */
+            accept_terms: true;
+            /**
+             * Data Improvement Consent
+             * @default false
+             */
+            data_improvement_consent: boolean;
+            /** Display Name */
+            display_name?: string | null;
+            /**
+             * Goal
+             * @enum {string}
+             */
+            goal: "first_followers" | "more_views" | "better_quality" | "sales" | "try";
+            /**
+             * Niche
+             * @enum {string}
+             */
+            niche: "games" | "education" | "beauty" | "business" | "humor" | "travel" | "food" | "sport" | "other";
+            /** Platforms */
+            platforms: ("tiktok" | "youtube_shorts" | "instagram_reels")[];
+        };
+        /** PaymentOut */
+        PaymentOut: {
+            /** Amount */
+            amount: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Days */
+            days: number;
+            /** Decided At */
+            decided_at: string | null;
+            /** Has Receipt */
+            has_receipt: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Payment Code */
+            payment_code: string;
+            /** Reviews */
+            reviews: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "rejected";
+            /** Submitted */
+            submitted: boolean;
+        };
         /** PlatformAccuracy */
         PlatformAccuracy: {
             /** Matches */
@@ -906,10 +1563,153 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** PostIn */
+        PostIn: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            /** Planned Time */
+            planned_time?: string | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "tiktok" | "instagram_reels" | "youtube_shorts";
+            /** Project Id */
+            project_id?: string | null;
+            /**
+             * Status
+             * @default planned
+             * @enum {string}
+             */
+            status: "planned" | "published";
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /** PostOut */
+        PostOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string;
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            /** Planned Time */
+            planned_time: string | null;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "tiktok" | "instagram_reels" | "youtube_shorts";
+            project?: components["schemas"]["PostProject"] | null;
+            /** Project Id */
+            project_id: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "published";
+            /** Title */
+            title: string;
+        };
+        /**
+         * PostPatch
+         * @description Изменение пункта: только переданные поля.
+         */
+        PostPatch: {
+            /** Note */
+            note?: string | null;
+            /** Planned Date */
+            planned_date?: string | null;
+            /** Planned Time */
+            planned_time?: string | null;
+            /** Platform */
+            platform?: ("tiktok" | "instagram_reels" | "youtube_shorts") | null;
+            /** Project Id */
+            project_id?: string | null;
+            /** Status */
+            status?: ("planned" | "published") | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** PostProject */
+        PostProject: {
+            /** Cover Url */
+            cover_url?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Score */
+            score?: number | null;
+            /** Title */
+            title: string;
+            /** Verdict */
+            verdict?: string | null;
+        };
+        /**
+         * ProjectListItem
+         * @description Карточка в списке: балл и вердикт последней проверки и обложка (если есть).
+         */
+        ProjectListItem: {
+            /** Checked At */
+            checked_at?: string | null;
+            /** Cover Url */
+            cover_url?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration */
+            duration: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "review" | "clipping";
+            /** Score */
+            score?: number | null;
+            /**
+             * Source Type
+             * @enum {string}
+             */
+            source_type: "upload" | "youtube";
+            /** Source Url */
+            source_url: string | null;
+            /** Status */
+            status: string;
+            /** Title */
+            title: string;
+            /** Verdict */
+            verdict?: ("high" | "medium" | "low") | null;
+        };
         /** ProjectListResponse */
         ProjectListResponse: {
             /** Items */
-            items: components["schemas"]["ProjectOut"][];
+            items: components["schemas"]["ProjectListItem"][];
         };
         /**
          * ProjectOptions
@@ -993,6 +1793,30 @@ export interface components {
             /** Version Number */
             version_number?: number | null;
         };
+        /**
+         * PublicPlansOut
+         * @description Предложение для лендинга (значения — config/plans.yaml, раздел billing).
+         */
+        PublicPlansOut: {
+            /** Currency */
+            currency: string;
+            /** Days */
+            days: number;
+            /** Free Coach Per Day */
+            free_coach_per_day: number;
+            /** Free Max Video Sec */
+            free_max_video_sec: number;
+            /** Free Reviews */
+            free_reviews: number;
+            /** Paid Coach Per Day */
+            paid_coach_per_day: number;
+            /** Paid Max Video Sec */
+            paid_max_video_sec: number;
+            /** Paid Reviews */
+            paid_reviews: number;
+            /** Price */
+            price: number;
+        };
         /** PublicReportOut */
         PublicReportOut: {
             /**
@@ -1005,6 +1829,11 @@ export interface components {
              * Format: date-time
              */
             expires_at: string;
+            /**
+             * Markers Available
+             * @default false
+             */
+            markers_available: boolean;
             report: components["schemas"]["PublicReviewReport"];
             /** Title */
             title: string;
@@ -1053,19 +1882,27 @@ export interface components {
             /** Verdict Title */
             verdict_title: string;
         };
+        /** ReceiptUploadOut */
+        ReceiptUploadOut: {
+            /** Upload Url */
+            upload_url: string;
+        };
+        /** ReceiptUploadRequest */
+        ReceiptUploadRequest: {
+            /** Content Type */
+            content_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
         /**
          * RecheckEstimate
-         * @description Что будет при «Проверить ещё раз»: бесплатно (кеш) или сколько минут спишется.
+         * @description Что будет при «Проверить ещё раз»: бесплатно (кеш) или спишется одна проверка.
          */
         RecheckEstimate: {
+            /** Checks Left */
+            checks_left: number;
             /** Free */
             free: boolean;
-            /** Minutes */
-            minutes: number;
-            /** Minutes Left */
-            minutes_left: number;
-            /** Minutes Limit */
-            minutes_limit: number;
         };
         /** ReportOut */
         ReportOut: {
@@ -1254,6 +2091,11 @@ export interface components {
             allowed_content_types: string[];
             /** Clipping Max File Mb */
             clipping_max_file_mb: number;
+            /**
+             * Paid Max File Mb
+             * @default 0
+             */
+            paid_max_file_mb: number;
             /** Review Max File Mb */
             review_max_file_mb: number;
         };
@@ -1271,6 +2113,36 @@ export interface components {
              * Format: uuid
              */
             upload_id: string;
+        };
+        /** UpsellActionRequest */
+        UpsellActionRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "shown" | "dismissed" | "clicked";
+        };
+        /**
+         * UpsellOut
+         * @description Подсказка о тарифе в момент ценности; текст — в интерфейсе по виду.
+         */
+        UpsellOut: {
+            /** Delta */
+            delta?: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "first_report" | "score_improved" | "one_free_left";
+        };
+        /** UpsellResponse */
+        UpsellResponse: {
+            upsell: components["schemas"]["UpsellOut"] | null;
         };
         /** UsageOut */
         UsageOut: {
@@ -1540,6 +2412,155 @@ export interface operations {
             };
         };
     };
+    read_billing_api_v1_billing_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingOut"];
+                };
+            };
+        };
+    };
+    read_calendar_api_v1_calendar_get: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_post_api_v1_calendar_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_post_api_v1_calendar__post_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_post_api_v1_calendar__post_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -1596,6 +2617,441 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccuracyOut"];
+                };
+            };
+        };
+    };
+    read_brand_api_v1_me_brand_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandProfileOut"];
+                };
+            };
+        };
+    };
+    update_brand_api_v1_me_brand_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrandProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrandProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_consent_api_v1_me_consent_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_my_data_api_v1_me_delete_data_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteDataRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteDataResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_interest_api_v1_me_interest_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterestResponse"];
+                };
+            };
+        };
+    };
+    add_interest_api_v1_me_interest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterestRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_locale_api_v1_me_locale_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocaleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_display_name_api_v1_me_name_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisplayNameRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisplayNameRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_onboarding_api_v1_me_onboarding_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardingRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_upsell_api_v1_me_upsell_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpsellResponse"];
+                };
+            };
+        };
+    };
+    mark_upsell_api_v1_me_upsell__event_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsellActionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_payment_api_v1_payments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+        };
+    };
+    read_payment_api_v1_payments__payment_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    receipt_upload_api_v1_payments__payment_id__receipt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceiptUploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptUploadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_payment_api_v1_payments__payment_id__submit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                payment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -2184,6 +3640,26 @@ export interface operations {
             };
         };
     };
+    public_plans_api_v1_public_plans_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPlansOut"];
+                };
+            };
+        };
+    };
     public_report_api_v1_public_reports__token__get: {
         parameters: {
             query?: never;
@@ -2233,6 +3709,39 @@ export interface operations {
                 };
                 content: {
                     "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    telegram_webhook_api_v1_telegram_webhook_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Telegram-Bot-Api-Secret-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
                 };
             };
             /** @description Validation Error */

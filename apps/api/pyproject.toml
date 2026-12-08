@@ -9,6 +9,8 @@ description = "PreFlight: бэкенд (FastAPI)"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    # Отчёты об ошибках API и воркера (Sentry); ветка 2.x, 3.0 вышла 23.11.2026 — позже.
+    "sentry-sdk[fastapi]>=2.75,<3",
     "uvicorn[standard]>=0.30",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
@@ -26,6 +28,9 @@ dependencies = [
     "google-genai>=2.3.0",
     # Официальный SDK Anthropic: потоковый ответ тренера с вызовом инструментов (этап 6).
     "anthropic>=0.110,<1",
+    # Словарь русского языка (OpenCorpora, MIT): отметить в ответе тренера несуществующие
+    # слова вроде «новайс-чек». Список слов вручную не покрыл бы формы слов.
+    "pymorphy3>=2.0.6,<3",
 ]
 
 [project.optional-dependencies]

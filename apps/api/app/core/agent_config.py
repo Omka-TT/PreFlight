@@ -24,6 +24,8 @@ class AgentLimits(_Strict):
     message_max_chars: int = Field(ge=100, le=8000)
     transcript_excerpt_max_sec: float = Field(gt=0, le=180)
     history_reports_max: int = Field(ge=1, le=50)
+    # Жёсткий срок одного ответа целиком (все шаги, повторы и переписывание).
+    answer_deadline_sec: float = Field(gt=0, le=600)
 
 
 class ActionsConfig(_Strict):
@@ -36,9 +38,17 @@ class RequestsConfig(_Strict):
     total_time_budget_sec: float = Field(gt=0)
 
 
+ThinkingLevel = Literal["minimal", "low", "medium", "high"]
+
+
 class GeminiAgentConfig(_Strict):
     api_version: str
-    thinking_level: Literal["minimal", "low", "medium", "high"]
+    thinking_level: ThinkingLevel
+    # Модели, у которых нет уровня thinking_level (gemini-3.8-flash не знает minimal).
+    thinking_level_overrides: dict[str, ThinkingLevel] = Field(default_factory=dict)
+
+    def thinking_level_for(self, model: str) -> ThinkingLevel:
+        return self.thinking_level_overrides.get(model, self.thinking_level)
 
 
 class ModelPrice(_Strict):
@@ -55,6 +65,8 @@ class AgentConfig(_Strict):
     gemini: GeminiAgentConfig
     prices: dict[str, ModelPrice]
     forbidden_phrases: tuple[str, ...]
+    # Глаголы, с которых шаг в ответе начинаться не должен: шаг без действия.
+    forbidden_step_verbs: tuple[str, ...] = Field(min_length=1)
 
     @field_validator("forbidden_phrases")
     @classmethod

@@ -3,7 +3,18 @@ import type {
   Accuracy,
   ActionResult,
   Compare,
+  Billing,
   CreatedShare,
+  DeleteDataResponse,
+  DisplayName,
+  BrandProfile,
+  CalendarPost,
+  CalendarPostInput,
+  CalendarPostPatch,
+  CalendarResponse,
+  BrandProfileInput,
+  Upsell,
+  UpsellAction,
   PublicReport,
   ResultIn,
   ResultItem,
@@ -13,6 +24,8 @@ import type {
   Conversation,
   CreateProjectRequest,
   Me,
+  OnboardingRequest,
+  Payment,
   Playback,
   Project,
   ProjectList,
@@ -21,13 +34,16 @@ import type {
   SignUploadRequest,
   SignUploadResponse,
 } from "@/lib/api-types";
+import { currentLocale, formatMessage, getMessages, type Locale } from "@/lib/i18n";
 
 const DEFAULT_API_URL = "http://localhost:8000";
 const API_PREFIX = "/api/v1";
 const DEFAULT_TIMEOUT_MS = 15_000;
 
-export const NETWORK_ERROR_MESSAGE = "Не удалось связаться с сервером. Проверь соединение";
-export const VALIDATION_ERROR_MESSAGE = "Проверь введённые данные и попробуй ещё раз";
+// Строки — на языке пользователя в момент обращения (ленивый словарь).
+const common = getMessages().common;
+export const networkErrorMessage = (): string => common.networkError;
+const validationErrorMessage = (): string => common.validationError;
 
 export type ApiResult<T> =
   { ok: true; data: T } | { ok: false; status: number | null; message: string };
@@ -39,7 +55,7 @@ export function getApiBaseUrl(): string {
 interface ApiRequestOptions {
   /** null — публичный запрос без входа (страница отчёта по ссылке). */
   token: string | null;
-  method?: "GET" | "POST" | "PUT" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   query?: Record<string, string | number | undefined>;
   timeoutMs?: number;
@@ -59,7 +75,10 @@ export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions,
 ): Promise<ApiResult<T>> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Accept-Language": currentLocale(),
+  };
   if (options.token) {
     headers.Authorization = `Bearer ${options.token}`;
   }
@@ -68,11 +87,12 @@ export async function apiRequest<T>(
   }
 
   try {
+    // Без cache: "no-store": с ним Chromium шлёт OPTIONS перед каждым запросом. Ответы и так
+    // не кешируются: сервер отдаёт Cache-Control: no-store.
     const response = await fetch(buildUrl(path, options.query), {
       method: options.method ?? "GET",
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      cache: "no-store",
       signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
     if (!response.ok) {
@@ -83,7 +103,7 @@ export async function apiRequest<T>(
     }
     return { ok: true, data: (await response.json()) as T };
   } catch {
-    return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
+    return { ok: false, status: null, message: networkErrorMessage() };
   }
 }
 
@@ -97,13 +117,13 @@ export async function readErrorDetail(response: Response): Promise<string> {
         return detail;
       }
       if (Array.isArray(detail)) {
-        return VALIDATION_ERROR_MESSAGE;
+        return validationErrorMessage();
       }
     }
   } catch {
     // Тело ответа не JSON: вернём код состояния.
   }
-  return `Ошибка сервера (HTTP ${response.status})`;
+  return formatMessage(getMessages().common.serverError, { status: response.status });
 }
 
 export function getMe(token: string): Promise<ApiResult<Me>> {
@@ -188,8 +208,7 @@ export async function downloadMarkers(
   const path = `/projects/${encodeURIComponent(projectId)}/report/markers.csv`;
   try {
     const response = await fetch(buildUrl(path, { video_id: videoId }), {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store",
+      headers: { Authorization: `Bearer ${token}`, "Accept-Language": currentLocale() },
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
     });
     if (!response.ok) {
@@ -197,7 +216,7 @@ export async function downloadMarkers(
     }
     return { ok: true, data: await response.blob() };
   } catch {
-    return { ok: false, status: null, message: NETWORK_ERROR_MESSAGE };
+    return { ok: false, status: null, message: networkErrorMessage() };
   }
 }
 
@@ -331,4 +350,138 @@ export function getPublicReport(token: string): Promise<ApiResult<PublicReport>>
 
 export function publicMarkersUrl(token: string): string {
   return buildUrl(`/public/reports/${encodeURIComponent(token)}/markers.csv`, undefined);
+}
+
+/** Галочка согласия при регистрации по почте. */
+export function acceptConsent(token: string): Promise<ApiResult<void>> {
+  return apiRequest<void>("/me/consent", { token, method: "POST", body: { accept_terms: true } });
+}
+
+export function completeOnboarding(
+  token: string,
+  body: OnboardingRequest,
+): Promise<ApiResult<void>> {
+  return apiRequest<void>("/me/onboarding", { token, method: "POST", body });
+}
+
+/** «Удалить все мои данные» (по желанию — и аккаунт). Повтор безопасен. */
+export function deleteMyData(
+  token: string,
+  deleteAccount: boolean,
+): Promise<ApiResult<DeleteDataResponse>> {
+  return apiRequest<DeleteDataResponse>("/me/delete-data", {
+    token,
+    method: "POST",
+    body: { confirm: "delete", delete_account: deleteAccount },
+    timeoutMs: 60_000,
+  });
+}
+
+/** «Тариф»: предложение, текущий доступ и платёж на проверке. */
+export function getBilling(token: string): Promise<ApiResult<Billing>> {
+  return apiRequest<Billing>("/billing", { token });
+}
+
+/** Платёж «на проверке» с кодом (повтор вернёт тот же). */
+export function openPayment(token: string): Promise<ApiResult<Payment>> {
+  return apiRequest<Payment>("/payments", { token, method: "POST" });
+}
+
+export function getPayment(token: string, paymentId: string): Promise<ApiResult<Payment>> {
+  return apiRequest<Payment>(`/payments/${encodeURIComponent(paymentId)}`, { token });
+}
+
+export function requestReceiptUpload(
+  token: string,
+  paymentId: string,
+  contentType: string,
+  sizeBytes: number,
+): Promise<ApiResult<{ upload_url: string }>> {
+  return apiRequest<{ upload_url: string }>(`/payments/${encodeURIComponent(paymentId)}/receipt`, {
+    token,
+    method: "POST",
+    body: { content_type: contentType, size_bytes: sizeBytes },
+  });
+}
+
+/** «Я оплатил»: сообщение админу в Telegram. */
+export function submitPayment(token: string, paymentId: string): Promise<ApiResult<Payment>> {
+  return apiRequest<Payment>(`/payments/${encodeURIComponent(paymentId)}/submit`, {
+    token,
+    method: "POST",
+    timeoutMs: 45_000,
+  });
+}
+
+/** Следующая подсказка о тарифе (или null). */
+export function getUpsell(token: string): Promise<ApiResult<{ upsell?: Upsell | null }>> {
+  return apiRequest<{ upsell?: Upsell | null }>("/me/upsell", { token });
+}
+
+export function markUpsell(
+  token: string,
+  id: string,
+  action: UpsellAction,
+): Promise<ApiResult<void>> {
+  return apiRequest<void>(`/me/upsell/${encodeURIComponent(id)}`, {
+    token,
+    method: "POST",
+    body: { action },
+  });
+}
+
+/** Как обращаться к пользователю; null — стереть (показывается почта). */
+export function updateDisplayName(
+  token: string,
+  name: string | null,
+): Promise<ApiResult<DisplayName>> {
+  return apiRequest<DisplayName>("/me/name", {
+    token,
+    method: "PUT",
+    body: { display_name: name },
+  });
+}
+
+/** Язык интерфейса, разборов и тренера — в профиль (на других устройствах тот же). */
+export function updateLocale(token: string, locale: Locale): Promise<ApiResult<void>> {
+  return apiRequest<void>("/me/locale", { token, method: "PUT", body: { locale } });
+}
+
+/** Профиль канала («Бренд»): свой, по токену. */
+export function getBrand(token: string): Promise<ApiResult<BrandProfile>> {
+  return apiRequest<BrandProfile>("/me/brand", { token });
+}
+
+export function updateBrand(
+  token: string,
+  body: BrandProfileInput,
+): Promise<ApiResult<BrandProfile>> {
+  return apiRequest<BrandProfile>("/me/brand", { token, method: "PUT", body });
+}
+
+/** Контент-план за период (даты ГГГГ-ММ-ДД, до 62 дней). */
+export function getCalendar(
+  token: string,
+  range: { from: string; to: string },
+): Promise<ApiResult<CalendarResponse>> {
+  return apiRequest<CalendarResponse>("/calendar", { token, query: range });
+}
+
+export function createCalendarPost(
+  token: string,
+  body: CalendarPostInput,
+): Promise<ApiResult<CalendarPost>> {
+  return apiRequest<CalendarPost>("/calendar", { token, method: "POST", body });
+}
+
+export function updateCalendarPost(
+  token: string,
+  id: string,
+  body: CalendarPostPatch,
+): Promise<ApiResult<CalendarPost>> {
+  return apiRequest<CalendarPost>(`/calendar/${id}`, { token, method: "PATCH", body });
+}
+
+export function deleteCalendarPost(token: string, id: string): Promise<ApiResult<void>> {
+  return apiRequest<void>(`/calendar/${id}`, { token, method: "DELETE" });
 }

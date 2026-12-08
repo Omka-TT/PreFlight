@@ -15,6 +15,8 @@ export interface NavItem {
   key: NavKey;
   href: string;
   icon: LucideIcon;
+  /** Раздела ещё нет: пометка «Скоро» и страница «Хочу, сообщите». */
+  soon?: boolean;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [

@@ -31,7 +31,7 @@ from app.services.agent.model import (
     UserMessage,
 )
 from app.services.agent.retry import stream_with_retries
-from app.services.external import ExternalServiceError
+from app.services.external import ExternalServiceError, code_for_status
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +126,7 @@ def to_service_error(exc: BaseException, model: str) -> ExternalServiceError:
             "Ключ Anthropic не подошёл. Проверь ANTHROPIC_API_KEY в .env",
             retryable=False,
             details=details,
+            code="configuration",
         )
     if status == 404:
         return ExternalServiceError(
@@ -133,18 +134,31 @@ def to_service_error(exc: BaseException, model: str) -> ExternalServiceError:
             f"Модель {model} не найдена. Проверь AGENT_MODEL в .env",
             retryable=False,
             details=details,
+            code="configuration",
         )
     if status == 400:
         return ExternalServiceError(
-            SERVICE, "Anthropic отклонил запрос тренера", retryable=False, details=details
+            SERVICE,
+            "Anthropic отклонил запрос тренера",
+            retryable=False,
+            details=details,
+            code="rejected",
         )
     if status is None and ("Timeout" in name or "Connection" in name):
         return ExternalServiceError(
-            SERVICE, f"Модель {model} не ответила вовремя", retryable=True, details=details
+            SERVICE,
+            f"Модель {model} не ответила вовремя",
+            retryable=True,
+            details=details,
+            code="timeout" if "Timeout" in name else "network",
         )
     retryable = status is None or status in RETRYABLE_STATUSES
     return ExternalServiceError(
-        SERVICE, f"Модель {model} временно недоступна", retryable=retryable, details=details
+        SERVICE,
+        f"Модель {model} временно недоступна",
+        retryable=retryable,
+        details=details,
+        code=code_for_status(status),
     )
 
 
@@ -245,6 +259,7 @@ class AnthropicCoachModel:
         history: Sequence[Message],
         tools: Sequence[ToolSpec],
         max_output_tokens: int,
+        budget_sec: float | None = None,
     ) -> Iterator[ModelEvent]:
         def open_stream(model: str, timeout: float) -> Iterator[ModelEvent]:
             request = build_request(
@@ -271,4 +286,5 @@ class AnthropicCoachModel:
             retry_after=retry_after,
             config=self._config.requests,
             sleep=self._sleep or time.sleep,
+            budget_sec=budget_sec,
         )

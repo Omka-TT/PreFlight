@@ -8,7 +8,7 @@ import json
 import logging
 import re
 from collections.abc import Iterator, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -16,10 +16,13 @@ from typing import Any, Protocol
 from pydantic import BaseModel, ValidationError
 
 from app.core.ai_config import AiConfig
+from app.core.locale import Locale
 from app.schemas.analysis import VideoAnalysis
 from app.schemas.review import AiReviewResult, SpeechMetrics, Transcript
-from app.services.ai_prompts import SYSTEM_INSTRUCTION, build_prompt
+from app.services.ai_prompts import build_prompt, system_instruction
 from app.services.external import ExternalServiceError
+from app.services.ffmpeg_tools import aspect_label
+from app.services.report_texts import texts
 from app.services.transcription import transcript_lines
 
 logger = logging.getLogger(__name__)
@@ -66,12 +69,24 @@ class ModelReply:
 class VideoSession(Protocol):
     """Один загруженный ролик, к которому можно обратиться несколько раз."""
 
-    def generate(self, *, system_instruction: str, prompt: str) -> ModelReply: ...
+    def generate(
+        self,
+        *,
+        system_instruction: str,
+        prompt: str,
+        frames: Sequence[FrameImage] | None = None,
+    ) -> ModelReply:
+        """frames — кадры к этому запросу; None — кадры, переданные в open_video."""
+        ...
 
 
 class VideoModel(Protocol):
     @property
     def model(self) -> str: ...
+
+    def ensure_available(self) -> None:
+        """ServiceOverloadedError, если заведомо нечем ответить (квоты исчерпаны)."""
+        ...
 
     def open_video(
         self,
@@ -172,7 +187,9 @@ def find_promises(texts: list[str], patterns: tuple[str, ...]) -> list[str]:
     return [text for text in texts if any(regex.search(text) for regex in compiled)]
 
 
-def _sanitize(result: AiReviewResult, patterns: tuple[str, ...]) -> tuple[AiReviewResult, int]:
+def _sanitize(
+    result: AiReviewResult, patterns: tuple[str, ...], neutral: str = NEUTRAL_TEXT
+) -> tuple[AiReviewResult, int]:
     """Последняя линия защиты: заменяет тексты с обещаниями нейтральной фразой."""
     compiled = [re.compile(pattern, re.IGNORECASE) for pattern in patterns]
     replaced = 0
@@ -181,7 +198,7 @@ def _sanitize(result: AiReviewResult, patterns: tuple[str, ...]) -> tuple[AiRevi
         nonlocal replaced
         if isinstance(value, str) and any(regex.search(value) for regex in compiled):
             replaced += 1
-            return NEUTRAL_TEXT
+            return neutral
         if isinstance(value, list):
             return [clean(item) for item in value]
         if isinstance(value, dict):
@@ -199,6 +216,8 @@ def metrics_for_prompt(analysis: VideoAnalysis, speech: SpeechMetrics, language:
     data: dict[str, Any] = {
         "duration_sec": round(probe.duration_sec, 2),
         "resolution": f"{probe.width}x{probe.height}",
+        # Формат кадра (правило 13 рубрики): советы по композиции и тексту — под него.
+        "aspect_ratio": aspect_label(probe.width, probe.height),
         "orientation": probe.orientation,
         "has_audio": probe.has_audio,
         "language_hint": language or "auto",
@@ -229,13 +248,21 @@ def review_with_ai(
     config: AiConfig,
     language: str | None,
     mime_type: str = "video/mp4",
+    session: VideoSession | None = None,
+    report_language: Locale = "ru",
+    channel: dict[str, str] | None = None,
 ) -> AiReviewOutcome:
-    """Запрашивает оценку; при невалидном JSON или обещаниях просит переделать."""
+    """Запрашивает оценку; при невалидном JSON или обещаниях просит переделать.
+
+    session — уже загруженный ролик (загрузка шла параллельно с анализом); без него
+    ролик загружается здесь. Запрос к модели в обоих случаях одинаковый.
+    """
     if analysis.probe.duration_sec > config.ai_review.max_video_sec:
         raise ExternalServiceError(
             SERVICE,
             f"Видео длиннее {config.ai_review.max_video_sec:g} с не отправляется на оценку",
             retryable=False,
+            code="input_rejected",
         )
 
     metrics_json = metrics_for_prompt(analysis, speech, language)
@@ -253,13 +280,21 @@ def review_with_ai(
     last_valid: AiReviewResult | None = None
     model_version = video_model.model
 
-    with video_model.open_video(
-        video_path, mime_type, response_schema=gemini_schema(AiReviewResult), frames=frames
-    ) as session:
+    with ExitStack() as stack:
+        if session is None:
+            session = stack.enter_context(
+                video_model.open_video(
+                    video_path,
+                    mime_type,
+                    response_schema=gemini_schema(AiReviewResult),
+                    frames=frames,
+                )
+            )
         for _attempt in _range(attempts):
             reply = session.generate(
-                system_instruction=SYSTEM_INSTRUCTION,
-                prompt=build_prompt(metrics_json, lines, frame_lines, correction),
+                system_instruction=system_instruction(report_language),
+                prompt=build_prompt(metrics_json, lines, frame_lines, correction, channel),
+                frames=frames,
             )
             calls += 1
             model_version = reply.model_version or model_version
@@ -298,9 +333,12 @@ def review_with_ai(
 
     if last_valid is None:
         raise ExternalServiceError(
-            SERVICE, "Модель не вернула корректный ответ. Попробуй ещё раз", retryable=True
+            SERVICE,
+            "Модель не вернула корректный ответ. Попробуй ещё раз",
+            retryable=True,
+            code="invalid_response",
         )
-    sanitized, replaced = _sanitize(last_valid, patterns)
+    sanitized, replaced = _sanitize(last_valid, patterns, texts(report_language).hidden_promise)
     return AiReviewOutcome(
         result=sanitized,
         calls=calls,

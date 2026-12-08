@@ -60,6 +60,18 @@ class Storage(Protocol):
         ...
 
 
+class CoverStorage(Protocol):
+    """Бакет обложек: загрузка с бэкенда и пакетные операции (одно обращение на список)."""
+
+    def upload_bytes(self, path: str, data: bytes, content_type: str) -> None: ...
+
+    def create_signed_download_urls(self, paths: list[str], expires_in_sec: int) -> dict[str, str]:
+        """Ссылки на чтение по путям; путь без файла в ответ не попадает."""
+        ...
+
+    def delete_objects(self, paths: list[str]) -> None: ...
+
+
 class SupabaseStorage:
     def __init__(
         self,
@@ -105,6 +117,62 @@ class SupabaseStorage:
         response = self._request("DELETE", f"/object/{self._bucket}", json={"prefixes": [path]})
         if response.status_code != httpx.codes.OK:
             raise self._unexpected("delete_object", response)
+
+    def upload_bytes(self, path: str, data: bytes, content_type: str) -> None:
+        """Загрузка небольшого файла (обложки) с перезаписью: повторная проверка той же версии."""
+        url = f"{self._storage_url}/object/{self._object_path(path)}"
+        last_error: Exception | None = None
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                response = self._client.post(
+                    url,
+                    content=data,
+                    headers={**self._headers, "Content-Type": content_type, "x-upsert": "true"},
+                )
+            except httpx.TransportError as exc:
+                last_error = exc
+            else:
+                if response.status_code == httpx.codes.OK:
+                    return
+                if response.status_code < httpx.codes.INTERNAL_SERVER_ERROR:
+                    raise self._unexpected("upload_bytes", response)
+                last_error = self._unexpected("upload_bytes", response)
+            if attempt < MAX_ATTEMPTS:
+                time.sleep(BACKOFF_SECONDS * 2 ** (attempt - 1))
+        raise StorageError("Хранилище недоступно") from last_error
+
+    def delete_objects(self, paths: list[str]) -> None:
+        if not paths:
+            return
+        response = self._request("DELETE", f"/object/{self._bucket}", json={"prefixes": paths})
+        if response.status_code != httpx.codes.OK:
+            raise self._unexpected("delete_objects", response)
+
+    def create_signed_download_urls(self, paths: list[str], expires_in_sec: int) -> dict[str, str]:
+        if not paths:
+            return {}
+        response = self._request(
+            "POST",
+            f"/object/sign/{self._bucket}",
+            json={"expiresIn": expires_in_sec, "paths": paths},
+        )
+        if response.status_code != httpx.codes.OK:
+            raise self._unexpected("create_signed_download_urls", response)
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise StorageError("Хранилище вернуло не JSON") from exc
+        if not isinstance(body, list):
+            raise StorageError("Хранилище вернуло неожиданный ответ")
+        urls: dict[str, str] = {}
+        for item in body:
+            if not isinstance(item, dict):
+                continue
+            path, relative = item.get("path"), item.get("signedURL")
+            # У отсутствующего файла signedURL пустой, а в error — причина.
+            if isinstance(path, str) and isinstance(relative, str) and "token=" in relative:
+                urls[path] = f"{self._storage_url}{relative}"
+        return urls
 
     def create_signed_download_url(self, path: str, expires_in_sec: int) -> str:
         response = self._request(
@@ -228,6 +296,33 @@ def _is_not_found(response: httpx.Response) -> bool:
         return False
     markers = {str(body.get("statusCode", "")), str(body.get("error", "")).lower()}
     return bool(markers & {"404", "not_found", "not found"})
+
+
+@lru_cache
+def get_cover_storage() -> CoverStorage:
+    settings = get_settings()
+    key = settings.supabase_service_role_key
+    if key is None:
+        raise ConfigurationError("Не задана переменная SUPABASE_SERVICE_ROLE_KEY")
+    return SupabaseStorage(
+        base_url=settings.supabase_base_url,
+        service_key=key.get_secret_value(),
+        bucket=settings.covers_bucket,
+    )
+
+
+@lru_cache
+def get_receipt_storage() -> SupabaseStorage:
+    """Бакет чеков об оплате (миграция 0008)."""
+    settings = get_settings()
+    key = settings.supabase_service_role_key
+    if key is None:
+        raise ConfigurationError("Не задана переменная SUPABASE_SERVICE_ROLE_KEY")
+    return SupabaseStorage(
+        base_url=settings.supabase_base_url,
+        service_key=key.get_secret_value(),
+        bucket=settings.receipts_bucket,
+    )
 
 
 @lru_cache

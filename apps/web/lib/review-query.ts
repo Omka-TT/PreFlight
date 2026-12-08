@@ -1,3 +1,5 @@
+import { getMessages } from "@/lib/i18n";
+import { numberFormat } from "@/lib/format";
 import { queryOptions } from "@tanstack/react-query";
 
 import type { ApiResult } from "@/lib/api-client";
@@ -14,8 +16,12 @@ export const PROJECT_STATUS_QUERY_KEY = "project-status";
 export const REPORT_QUERY_KEY = "report";
 export const PLAYBACK_QUERY_KEY = "playback";
 
-/** Экран обработки опрашивает статус раз в 2 секунды, пока задача в очереди или в работе. */
-export const STATUS_POLL_INTERVAL_MS = 2_000;
+/**
+ * Экран обработки опрашивает статус, пока задача в очереди или в работе: раз в 4 секунды, а в
+ * фоновой вкладке раз в 15 (две открытые вкладки иначе опрашивают вдвое чаще).
+ */
+export const STATUS_POLL_INTERVAL_MS = 4_000;
+export const STATUS_POLL_HIDDEN_MS = 15_000;
 
 /** Шаги в порядке выполнения: по ним строится список на экране обработки. */
 export const JOB_STEPS: readonly JobStep[] = [
@@ -42,8 +48,12 @@ export function isJobActive(status: ProjectStatus | undefined): boolean {
 }
 
 /** Интервал опроса для TanStack Query: false — опрос остановлен. */
-export function statusPollInterval(status: ProjectStatus | undefined): number | false {
-  return isJobActive(status) ? STATUS_POLL_INTERVAL_MS : false;
+export function statusPollInterval(
+  status: ProjectStatus | undefined,
+  hidden = typeof document !== "undefined" && document.visibilityState === "hidden",
+): number | false {
+  if (!isJobActive(status)) return false;
+  return hidden ? STATUS_POLL_HIDDEN_MS : STATUS_POLL_INTERVAL_MS;
 }
 
 async function load<T>(
@@ -54,7 +64,7 @@ async function load<T>(
 ): Promise<T> {
   const token = await deps.getAccessToken();
   if (!token) {
-    throw new Error("Сессия истекла. Войди снова");
+    throw new Error(getMessages().home.errors.sessionExpired);
   }
   // Без версии — прежний вызов (последняя версия), версия передаётся, только если выбрана.
   const result =
@@ -111,6 +121,8 @@ export function playbackQueryOptions(projectId: string, deps: ReviewQueryDeps, v
     // Ссылка живёт час (config/processing.yaml); обновляем заранее.
     staleTime: 50 * 60_000,
     refetchInterval: 50 * 60_000,
+    // Ссылка на видео не зависит от языка: при смене языка плеер не перезапускается.
+    meta: { keepOnLocaleChange: true },
     retry: (count, error) => !(error instanceof ApiQueryError && error.status === 410) && count < 2,
   });
 }
@@ -132,7 +144,10 @@ export interface TimelineMarker {
   kind: "weakness" | "advice";
 }
 
-/** Отметки на шкале ролика: главная слабость и советы с секундой, по времени. */
+/**
+ * Отметки на шкале ролика: главная слабость и советы с секундой, по времени. Совет по главной
+ * слабости — одна отметка (вида «weakness»), а не две друг на друге.
+ */
 export function timelineMarkers(
   advice: readonly AdviceItem[],
   weakness: MainWeakness | null | undefined,
@@ -143,7 +158,14 @@ export function timelineMarkers(
   }
   const toPercent = (seconds: number) => Math.min(Math.max((seconds / durationSec) * 100, 0), 100);
   const markers: TimelineMarker[] = [];
-  if (weakness && weakness.evidence_sec !== null && weakness.evidence_sec !== undefined) {
+  const isWeakness = (item: AdviceItem) =>
+    weakness?.criterion === item.criterion && item.evidence_sec === weakness.evidence_sec;
+  if (
+    weakness &&
+    weakness.evidence_sec !== null &&
+    weakness.evidence_sec !== undefined &&
+    !advice.some(isWeakness)
+  ) {
     markers.push({
       id: `weakness-${weakness.criterion}`,
       seconds: weakness.evidence_sec,
@@ -161,27 +183,27 @@ export function timelineMarkers(
       seconds: item.evidence_sec,
       percent: toPercent(item.evidence_sec),
       label: item.title,
-      kind: "advice",
+      kind: isWeakness(item) ? "weakness" : "advice",
     });
   }
   return markers.sort((a, b) => a.seconds - b.seconds);
 }
 
-const minutesFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+const minutesFormatter = numberFormat({ maximumFractionDigits: 2 });
 
 /** 0.9 → «0,9», 59.1 → «59,1». */
 export function formatMinutes(value: number): string {
   return minutesFormatter.format(Math.max(value, 0));
 }
 
-const signedNumber = new Intl.NumberFormat("ru-RU", { signDisplay: "exceptZero" });
+const signedNumber = numberFormat({ signDisplay: "exceptZero" });
 
 /** Разница баллов со знаком: «+5», «−3», «0». */
 export function formatDelta(delta: number): string {
   return signedNumber.format(delta).replace("-", "−");
 }
 
-const viewsFormatter = new Intl.NumberFormat("ru-RU");
+const viewsFormatter = numberFormat();
 
 export function formatViews(value: number | null | undefined): string | null {
   return value === null || value === undefined ? null : viewsFormatter.format(value);

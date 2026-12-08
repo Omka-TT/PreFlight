@@ -8,35 +8,34 @@ import datetime as dt
 import logging
 import uuid
 from collections.abc import Callable
-from decimal import Decimal
-from typing import Any
+from typing import Any, cast, get_args
 
-from sqlalchemy import select, update
+from sqlalchemy import Engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.errors import ServiceError
+from app.core.locale import Locale
 from app.core.plans import PlansConfig, get_plans
-from app.core.processing_config import WorkerConfig
+from app.core.processing_config import WorkerConfig, get_processing_config
 from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
-from app.db.models import ACTIVE_JOB_STATUSES, Job, Project, Report, Video
+from app.db.models import ACTIVE_JOB_STATUSES, Job, Profile, Project, Report, Video
 from app.schemas.processing import (
+    JobFailReason,
     JobOut,
     JobStatus,
     JobStep,
     ProjectStatusOut,
     RecheckEstimate,
 )
+from app.services import brand as brand_service
+from app.services import entitlements
+from app.services import eta as eta_service
 from app.services import projects as projects_service
-from app.services.profiles import (
-    billed_minutes,
-    check_minutes_available,
-    current_period,
-    get_minutes_used,
-    minutes_limit,
-)
-from app.services.review_cache import find_cached_report, project_language
+from app.services.ai_prompts import rubric_version
+from app.services.review_cache import has_cached_report, project_language
 
 logger = logging.getLogger(__name__)
 
@@ -137,8 +136,10 @@ def enqueue_review(
     project_id: uuid.UUID,
     *,
     now: Clock = utc_now,
+    report_language: Locale = "ru",
 ) -> Job:
-    """Ставит проверку в очередь (кнопка «Проверить»). Повторное нажатие — та же задача."""
+    """Ставит проверку в очередь (кнопка «Проверить»). Повторное нажатие — та же задача.
+    report_language — язык разбора (язык пользователя, этап 3)."""
     project = _require_review_project(db, user.id, project_id)
     video = current_video(db, user.id, project.id)
     if video is None or video.storage_path is None:
@@ -154,7 +155,8 @@ def enqueue_review(
     if existing is not None:
         return existing
 
-    check_minutes_available(db, user, plans)
+    # Лимит и постановка — одна транзакция под блокировкой строки профиля.
+    entitlements.require_available(db, user.id, user.email, plans, now(), lock=True)
 
     options: dict[str, Any] = project.options or {}
     language = options.get("language")
@@ -167,7 +169,14 @@ def enqueue_review(
         status="queued",
         progress=0,
         attempt=0,
-        payload={"language": None if language in (None, "auto") else language},
+        payload={
+            "language": None if language in (None, "auto") else language,
+            # Ключ бесплатных проверок (хеш почты, без самой почты) для воркера.
+            "free_key": entitlements.dump_key(entitlements.FreeKey.of(user.email)),
+            "report_language": report_language,
+            # Снимок профиля канала: разбор учитывает профиль на момент нажатия.
+            "channel": brand_service.brand_context(brand_service.get_brand(db, user.id)),
+        },
         created_at=now(),
     )
     db.add(job)
@@ -214,13 +223,46 @@ def claim_next(db: Session, *, now: Clock = utc_now) -> Job | None:
     return job
 
 
+def _engine_of(db: Session) -> Engine:
+    bind = db.get_bind()
+    return bind if isinstance(bind, Engine) else bind.engine
+
+
 def mark_step(db: Session, job_id: uuid.UUID, step: JobStep, *, now: Clock = utc_now) -> None:
-    db.execute(
+    """Шаг для экрана обработки — одним обращением к базе.
+
+    Если у сессии нет открытой транзакции, UPDATE идёт в режиме autocommit, без BEGIN и
+    COMMIT: база далеко (около 440 мс на обращение, замер 24.11.2026), и обычная
+    транзакция стоила бы трёх обращений вместо одного.
+    """
+    statement = (
         update(Job)
         .where(Job.id == job_id, Job.status == "running")
         .values(step=step, progress=STEP_PROGRESS[step], heartbeat_at=now())
     )
-    db.commit()
+    if db.in_transaction():
+        db.execute(statement)
+        db.commit()
+        return
+    with _engine_of(db).connect() as connection:
+        connection.execution_options(isolation_level="AUTOCOMMIT").execute(statement)
+
+
+def save_payload_value(db: Session, job_id: uuid.UUID, key: str, value: Any) -> None:
+    """Одно поле payload задачи одним обращением (autocommit), не трогая сессию."""
+    job = db.get(Job, job_id)
+    if job is None:
+        return
+    payload = {**(job.payload or {}), key: value}
+    statement = update(Job).where(Job.id == job_id).values(payload=payload)
+    if db.in_transaction():
+        db.execute(statement)
+        db.commit()
+    else:
+        with _engine_of(db).connect() as connection:
+            connection.execution_options(isolation_level="AUTOCOMMIT").execute(statement)
+    # Значение уже в базе: в сессии оно не помечается изменённым (без второго UPDATE).
+    set_committed_value(job, "payload", payload)
 
 
 def heartbeat(db: Session, job_id: uuid.UUID, *, now: Clock = utc_now) -> None:
@@ -236,12 +278,14 @@ def fail_job(
     message: str,
     *,
     retryable: bool,
+    reason: JobFailReason | None = None,
     now: Clock = utc_now,
 ) -> None:
+    """reason — известная причина для экрана («сервис анализа перегружен»)."""
     job.status = "failed"
     job.error = message
     job.finished_at = now()
-    job.payload = {**(job.payload or {}), "retryable": retryable}
+    job.payload = {**(job.payload or {}), "retryable": retryable, "reason": reason}
     project = db.get(Project, job.project_id)
     if project is not None and project.deleted_at is None:
         project.status = PROJECT_FAILED
@@ -301,9 +345,11 @@ def _known_step(value: str) -> JobStep:
     return "queued"
 
 
-def job_out(job: Job) -> JobOut:
+def job_out(job: Job, *, eta_sec: int | None = None) -> JobOut:
     payload = job.payload or {}
     return JobOut(
+        eta_sec=eta_sec,
+        reason=_fail_reason(payload.get("reason")),
         id=job.id,
         status=_known_status(job.status),
         step=_known_step(job.step),
@@ -316,6 +362,13 @@ def job_out(job: Job) -> JobOut:
     )
 
 
+def _channel_hash(db: Session, user_id: uuid.UUID) -> str | None:
+    """Отпечаток текущего профиля канала: подсказка «бесплатно» совпадает с кешем воркера."""
+    return brand_service.context_hash(
+        brand_service.brand_context(brand_service.get_brand(db, user_id))
+    )
+
+
 def recheck_estimate(
     db: Session,
     user_id: uuid.UUID,
@@ -324,22 +377,42 @@ def recheck_estimate(
     plans: PlansConfig,
     *,
     now: Clock = utc_now,
+    report_language: Locale = "ru",
 ) -> RecheckEstimate | None:
-    """Повтор того же файла бесплатен, если для него есть отчёт текущей рубрики и формулы."""
-    if video.content_sha256 is None or video.duration is None:
+    """Повтор того же файла бесплатен, если для него есть отчёт текущей рубрики и формулы;
+    иначе спишется одна проверка."""
+    if video.content_sha256 is None:
         return None
     scoring_version = get_scoring_config().version
-    cached = find_cached_report(
-        db, user_id, video.content_sha256, project_language(project.options), scoring_version
+    free = has_cached_report(
+        db,
+        user_id,
+        video.content_sha256,
+        project_language(project.options),
+        scoring_version,
+        rubric_version(report_language),
+        _channel_hash(db, user_id),
     )
-    limit = minutes_limit(db, user_id, None, plans)
-    used = get_minutes_used(db, user_id, current_period(now().date()))
-    return RecheckEstimate(
-        free=cached is not None,
-        minutes=float(billed_minutes(float(video.duration))),
-        minutes_left=float(max(Decimal(limit) - used, Decimal(0))),
-        minutes_limit=limit,
+    email = db.scalar(select(Profile.email).where(Profile.id == user_id))
+    ent = entitlements.entitlement(db, user_id, email, plans, now())
+    return RecheckEstimate(free=free, checks_left=ent.available)
+
+
+def _eta(db: Session, job: Job, video: Video | None, now: Clock) -> int | None:
+    if job.status not in ACTIVE_JOB_STATUSES:
+        return None
+    config = get_processing_config().eta
+    measured = (job.payload or {}).get("video_sec")
+    if isinstance(measured, int | float):
+        video_sec: float | None = float(measured)
+    elif video is not None and video.duration is not None:
+        video_sec = float(video.duration)
+    else:
+        video_sec = None
+    total = eta_service.estimate_total_sec(
+        video_sec, eta_service.recent_samples(db, config), config
     )
+    return eta_service.remaining_sec(job, total, now(), _aware(job.started_at))
 
 
 def project_status(
@@ -349,13 +422,54 @@ def project_status(
     plans: PlansConfig | None = None,
     *,
     now: Clock = utc_now,
+    report_language: Locale = "ru",
 ) -> ProjectStatusOut:
-    project = projects_service.get_project(db, user_id, project_id)
-    if project is None:
+    """Экран проекта. Пока задача в очереди или в работе — одно обращение к базе.
+
+    Проект, последняя версия, её последняя задача и id отчёта читаются одним запросом и без
+    самого отчёта (JSON отчёта статусу не нужен). Сведения о повторной проверке нужны только
+    вне обработки.
+    """
+    latest_video = (
+        select(Video.id)
+        .where(
+            Video.project_id == Project.id,
+            Video.user_id == user_id,
+            Video.deleted_at.is_(None),
+        )
+        .order_by(Video.version_number.desc(), Video.created_at.desc())
+        .limit(1)
+        .correlate(Project)
+        .scalar_subquery()
+    )
+    last_job = (
+        select(Job.id)
+        .where(Job.video_id == Video.id, Job.user_id == user_id)
+        .order_by(Job.created_at.desc())
+        .limit(1)
+        .correlate(Video)
+        .scalar_subquery()
+    )
+    last_report = (
+        select(Report.id)
+        .where(Report.video_id == Video.id, Report.user_id == user_id)
+        .order_by(Report.created_at.desc())
+        .limit(1)
+        .correlate(Video)
+        .scalar_subquery()
+    )
+    row = db.execute(
+        select(Project, Video, Job, last_report)
+        .outerjoin(Video, Video.id == latest_video)
+        .outerjoin(Job, Job.id == last_job)
+        .where(Project.id == project_id, Project.user_id == user_id, Project.deleted_at.is_(None))
+    ).one_or_none()
+    if row is None:
         raise ServiceError(404, "Проект не найден")
-    video = current_video(db, user_id, project.id)
-    job = latest_job(db, user_id, video.id) if video is not None else None
-    report = latest_report(db, user_id, video.id) if video is not None else None
+    project: Project = row[0]
+    video: Video | None = row[1]
+    job: Job | None = row[2]
+    report_id: uuid.UUID | None = row[3]
     source_available = video is not None and video.storage_path is not None
     job_is_active = job is not None and job.status in ACTIVE_JOB_STATUSES
     # Ошибка в самом файле (формат, длина, ориентация) повторится: нужен другой файл.
@@ -363,30 +477,48 @@ def project_status(
     return ProjectStatusOut(
         project_id=project.id,
         project_status=project.status,
-        job=job_out(job) if job is not None else None,
-        report_id=report.id if report is not None else None,
+        job=job_out(job, eta_sec=_eta(db, job, video, now)) if job is not None else None,
+        report_id=report_id,
         can_start=(
             project.mode == "review" and source_available and not job_is_active and not blocked
         ),
         source_available=source_available,
         source_delete_after=_aware(video.source_delete_after) if video is not None else None,
         recheck=(
-            recheck_estimate(db, user_id, project, video, plans or get_plans(), now=now)
-            if video is not None and report is not None
+            recheck_estimate(
+                db,
+                user_id,
+                project,
+                video,
+                plans or get_plans(),
+                now=now,
+                report_language=report_language,
+            )
+            if video is not None and report_id is not None and not job_is_active
             else None
         ),
         first_check_free=(
             video is not None
-            and report is None
+            and report_id is None
+            and not job_is_active
             and video.declared_sha256 is not None
-            and find_cached_report(
+            and has_cached_report(
                 db,
                 user_id,
                 video.declared_sha256,
                 project_language(project.options),
                 get_scoring_config().version,
+                rubric_version(report_language),
+                _channel_hash(db, user_id),
             )
-            is not None
         ),
         version_number=video.version_number if video is not None else None,
     )
+
+
+def _fail_reason(value: object) -> JobFailReason | None:
+    """Известные причины для экрана (JobFailReason); прочее — без причины, только текст."""
+    for reason in get_args(JobFailReason):
+        if value == reason:
+            return cast(JobFailReason, reason)
+    return None

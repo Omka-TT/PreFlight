@@ -29,7 +29,13 @@ from app.core.processing_config import load_processing_config
 from app.core.scoring_config import load_scoring_config
 from app.services import jobs as jobs_service
 from app.services.cleanup import OrphanFinder, PostgresOrphanFinder, run_cleanup
-from app.services.processing import ProcessingDeps, process_job
+from app.services.processing import (
+    JobOutcome,
+    OutcomeNotSaved,
+    ProcessingDeps,
+    apply_outcome,
+    process_job,
+)
 
 logger = logging.getLogger("app.worker")
 
@@ -86,10 +92,14 @@ class Worker:
         self._sleep = sleep
         self._monotonic = monotonic
         self._last_cleanup: float | None = None
+        # Итоги, которые не удалось записать из-за обрыва связи с базой: дописываются
+        # перед следующей задачей, чтобы задача не висела «в работе» до stale_after_sec.
+        self._unsaved: list[JobOutcome] = []
 
     def run_once(self) -> bool:
         """Обрабатывает одну задачу. False, если очередь пуста."""
         config = self._deps.processing_config.worker
+        self._save_pending_outcomes()
         with self._session_factory() as db:
             jobs_service.recover_stale(db, config, now=self._deps.now)
             job = jobs_service.claim_next(db, now=self._deps.now)
@@ -98,11 +108,27 @@ class Worker:
             logger.info(
                 "Задача взята в работу", extra={"job_id": str(job.id), "attempt": job.attempt}
             )
-            with _Heartbeat(self._session_factory, job.id, config.heartbeat_interval_sec):
-                process_job(db, job, self._deps)
-            logger.info("Задача завершена", extra={"job_id": str(job.id), "status": job.status})
+            job_id = job.id
+            try:
+                with _Heartbeat(self._session_factory, job_id, config.heartbeat_interval_sec):
+                    process_job(db, job, self._deps)
+            except OutcomeNotSaved as exc:
+                self._unsaved.append(exc.outcome)
+                logger.error(
+                    "Итог задачи запишется, когда база вернётся", extra={"job_id": str(job_id)}
+                )
+            else:
+                logger.info("Задача завершена", extra={"job_id": str(job_id)})
         self._report_undeleted_files()
         return True
+
+    def _save_pending_outcomes(self) -> None:
+        while self._unsaved:
+            outcome = self._unsaved[0]
+            with self._session_factory() as db:
+                apply_outcome(db, outcome, now=self._deps.now)
+            self._unsaved.pop(0)
+            logger.info("Итог задачи дописан", extra={"job_id": str(outcome.job_id)})
 
     def cleanup_if_due(self) -> None:
         interval = self._deps.processing_config.worker.cleanup_interval_sec
@@ -119,6 +145,7 @@ class Worker:
                     self._deps.processing_config.retention,
                     orphan_finder=finder,
                     now=self._deps.now,
+                    covers=self._deps.covers,
                 )
         except SQLAlchemyError as exc:
             # Очистка не должна останавливать проверки: попробуем в следующий раз.
@@ -147,10 +174,16 @@ class Worker:
 def build_worker() -> Worker:
     from app.db.session import get_session_factory
     from app.services.clients import build_review_deps
-    from app.services.storage import get_storage
+    from app.services.storage import get_cover_storage, get_storage
 
-    settings = get_settings()
+    settings = get_settings()  # проверяет и переключатель LIMITS_DISABLED
+    from app.core.observability import init_sentry
+
+    if init_sentry(settings, "worker"):
+        logger.info("Sentry включён")
     config_dir = settings.config_dir
+    if settings.limits_disabled:
+        logger.warning("Лимиты выключены (LIMITS_DISABLED, только для разработки)")
     ai_config = load_ai_config(config_dir)
     deps = ProcessingDeps(
         storage=get_storage(),
@@ -160,6 +193,7 @@ def build_worker() -> Worker:
         ai_config=ai_config,
         scoring_config=load_scoring_config(config_dir),
         processing_config=load_processing_config(config_dir),
+        covers=get_cover_storage(),
     )
     bucket = settings.storage_bucket
     return Worker(

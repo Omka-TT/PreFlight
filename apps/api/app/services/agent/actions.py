@@ -14,6 +14,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import ServiceError
+from app.core.locale import Locale
 from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import AgentAction
@@ -64,13 +65,16 @@ def confirm_action(
     action_id: uuid.UUID,
     *,
     now: Callable[[], dt.datetime] = jobs_service.utc_now,
+    report_language: Locale = "ru",
 ) -> ActionResultOut:
     moment = now()
     project_id, kind, payload = _decide(db, user, action_id, "confirmed", moment)
     db.commit()
     try:
         if kind == "recheck":
-            jobs_service.enqueue_review(db, user, plans, project_id, now=now)
+            jobs_service.enqueue_review(
+                db, user, plans, project_id, now=now, report_language=report_language
+            )
         elif kind == "log_result":
             results_service.save_result(
                 db, user, project_id, ResultIn.model_validate(payload), now=moment

@@ -1,5 +1,10 @@
 /** Проверки и загрузка видео из браузера. */
 
+import { getMessages } from "@/lib/i18n";
+
+/** Тексты ошибок загрузки — на языке сайта (их показывает, например, оплата с чеком). */
+const errors = () => getMessages().home.errors;
+
 export interface FileInfo {
   name: string;
   size: number;
@@ -93,7 +98,16 @@ export class UploadError extends Error {
 interface UploadOptions {
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
+  /** Сколько ждать продвижения загрузки; по умолчанию UPLOAD_STALL_MS. */
+  stallMs?: number;
 }
+
+/**
+ * Загрузка «встала»: ни одного байта за 60 с (сеть пропала, телефон уснул) — запрос
+ * прерывается с понятной ошибкой и кнопкой «Повторить» вместо застывшей полосы. Общего
+ * предела нет: большой файл на медленной сети грузится сколько нужно, пока идёт.
+ */
+export const UPLOAD_STALL_MS = 60_000;
 
 /**
  * Загружает файл по подписанной ссылке хранилища (PUT). XMLHttpRequest вместо fetch,
@@ -102,11 +116,20 @@ interface UploadOptions {
 export function uploadFileToSignedUrl(
   uploadUrl: string,
   file: File,
-  { onProgress, signal }: UploadOptions = {},
+  { onProgress, signal, stallMs = UPLOAD_STALL_MS }: UploadOptions = {},
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    let stalled: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    const watch = () => {
+      clearTimeout(stalled);
+      stalled = setTimeout(() => {
+        timedOut = true;
+        request.abort();
+      }, stallMs);
+    };
     if (signal?.aborted) {
-      reject(new DOMException("Загрузка отменена", "AbortError"));
+      reject(new DOMException(errors().uploadCancelled, "AbortError"));
       return;
     }
     const request = new XMLHttpRequest();
@@ -115,23 +138,30 @@ export function uploadFileToSignedUrl(
     request.setRequestHeader("x-upsert", "false");
 
     request.upload.onprogress = (event) => {
+      watch();
       if (event.lengthComputable && onProgress) {
         onProgress(Math.round((event.loaded / event.total) * 100));
       }
     };
+    request.onloadend = () => clearTimeout(stalled);
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) {
         resolve();
       } else {
-        reject(new UploadError("Хранилище отклонило файл", request.status));
+        reject(new UploadError(errors().uploadFailed, request.status));
       }
     };
-    request.onerror = () => reject(new UploadError("Сбой сети при загрузке", null));
-    request.ontimeout = () =>
-      reject(new UploadError("Загрузка заняла слишком много времени", null));
-    request.onabort = () => reject(new DOMException("Загрузка отменена", "AbortError"));
+    request.onerror = () => reject(new UploadError(errors().uploadFailed, null));
+    request.ontimeout = () => reject(new UploadError(errors().uploadFailed, null));
+    request.onabort = () =>
+      reject(
+        timedOut
+          ? new UploadError(errors().uploadFailed, null)
+          : new DOMException(errors().uploadCancelled, "AbortError"),
+      );
     signal?.addEventListener("abort", () => request.abort(), { once: true });
 
+    watch();
     request.send(file);
   });
 }

@@ -1,3 +1,4 @@
+import { getMessages } from "@/lib/i18n";
 import { queryOptions } from "@tanstack/react-query";
 
 import type { ApiResult } from "@/lib/api-client";
@@ -24,7 +25,7 @@ export function projectsQueryOptions(
     queryFn: async (): Promise<ProjectList> => {
       const token = await deps.getAccessToken();
       if (!token) {
-        throw new Error("Сессия истекла. Войди снова");
+        throw new Error(getMessages().home.errors.sessionExpired);
       }
       const result = await deps.fetchProjects(token, { q, limit: params.limit });
       if (!result.ok) {

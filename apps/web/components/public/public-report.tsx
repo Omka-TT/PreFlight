@@ -1,8 +1,10 @@
 "use client";
 
+import { dateFormat } from "@/lib/format";
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, Download, VideoOff } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getPublicReport, publicMarkersUrl } from "@/lib/api-client";
@@ -13,7 +15,7 @@ import { ApiQueryError, formatTimecode } from "@/lib/review-query";
 const messages = getMessages();
 const text = messages.publicReport;
 const reportText = messages.review.report;
-const dateFormatter = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium" });
+const dateFormatter = dateFormat({ dateStyle: "medium" });
 
 /** Отчёт по публичной ссылке: только чтение, без видео, тренера и расходов. */
 export function PublicReport({ token }: { token: string }) {
@@ -38,6 +40,17 @@ export function PublicReport({ token }: { token: string }) {
         icon={CircleAlert}
         title={gone ? text.notFound : text.loadError}
         description={gone ? "" : report.error.message}
+        action={
+          gone ? null : (
+            <Button
+              variant="secondary"
+              loading={report.isFetching}
+              onClick={() => void report.refetch()}
+            >
+              {getMessages().common.retry}
+            </Button>
+          )
+        }
       />
     );
   }
@@ -57,7 +70,7 @@ export function PublicReport({ token }: { token: string }) {
           {formatMessage(text.expires, { date: dateFormatter.format(new Date(data.expires_at)) })}
         </p>
       </header>
-      <section className="rounded-card border-border bg-card border p-5">
+      <section className="surface p-5">
         <p className="text-muted-foreground text-xs">{reportText.scoreLabel}</p>
         <p className="mt-1 flex items-baseline gap-2">
           <span className="text-5xl font-semibold">{body.score}</span>
@@ -66,7 +79,7 @@ export function PublicReport({ token }: { token: string }) {
         </p>
         <p className="text-muted-foreground mt-3 text-xs">{body.disclaimer}</p>
         {!body.calibrated && body.calibration_note ? (
-          <p className="text-warning mt-1 text-xs">{body.calibration_note}</p>
+          <p className="text-muted-foreground mt-1 text-xs">{body.calibration_note}</p>
         ) : null}
       </section>
       {body.main_weakness ? (
@@ -75,7 +88,7 @@ export function PublicReport({ token }: { token: string }) {
           <p className="mt-2 text-sm">{body.main_weakness.text}</p>
         </section>
       ) : null}
-      <section className="rounded-card border-border bg-card border p-5">
+      <section className="surface p-5">
         <h2 className="font-semibold">{reportText.advice}</h2>
         {body.advice.length === 0 ? (
           <p className="text-muted-foreground mt-2 text-sm">{reportText.adviceEmpty}</p>
@@ -96,19 +109,21 @@ export function PublicReport({ token }: { token: string }) {
             ))}
           </ol>
         )}
-        <a
-          href={publicMarkersUrl(token)}
-          className="text-primary mt-4 inline-flex items-center gap-1 text-sm underline-offset-2 hover:underline"
-        >
-          <Download className="h-4 w-4" aria-hidden="true" />
-          {text.markers}
-        </a>
+        {data.markers_available ? (
+          <a
+            href={publicMarkersUrl(token)}
+            className="text-primary mt-4 inline-flex items-center gap-1 text-sm underline-offset-2 hover:underline"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            {text.markers}
+          </a>
+        ) : null}
       </section>
       <section>
         <h2 className="font-semibold">{reportText.criteria}</h2>
         <ul className="mt-3 grid gap-3 md:grid-cols-2">
           {body.criteria.map((item) => (
-            <li key={item.key} className="rounded-card border-border bg-card border p-4 text-sm">
+            <li key={item.key} className="surface p-4 text-sm">
               <div className="flex items-center justify-between">
                 <span className="font-semibold">{item.title}</span>
                 <span className="text-lg font-semibold">{item.score}</span>

@@ -4,14 +4,17 @@ import datetime as dt
 import logging
 import uuid
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import ColumnElement, delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import ServiceError
+from app.core.locale import Locale
+from app.core.scoring_config import get_scoring_config
 from app.core.security import AuthenticatedUser
-from app.db.models import AgentRun, ChatMessage, Project, Report, UserNote, Video
+from app.db.models import AgentRun, ChatMessage, Project, Report, Transcript, UserNote, Video
 from app.schemas.agent import (
     ChatMessageOut,
     ChatRequest,
@@ -19,19 +22,27 @@ from app.schemas.agent import (
     ConversationOut,
     GreetingState,
 )
+from app.services import brand as brand_service
 from app.services import jobs as jobs_service
 from app.services import projects as projects_service
-from app.services.agent.guard import KnownRefs, clean_text
+from app.services.agent.coach_texts import coach_texts
+from app.services.agent.greeting import CODE_MODEL, greeting_text
+from app.services.agent.guard import KnownRefs, check_links, clean_data, clean_text
+from app.services.agent.hook_facts import is_hook_request
 from app.services.agent.limits import conversation_tokens, daily_usage, reserve_run
 from app.services.agent.loop import AnswerSetup, CoachDeps
 from app.services.agent.model import AssistantMessage, Message, UserMessage
 from app.services.agent.prompts import (
-    GREETING_REQUEST,
-    QUICK_ACTION_TITLES,
     QUICK_ACTIONS,
     build_system_prompt,
 )
-from app.services.agent.tools import report_refs
+from app.services.agent.tools import (
+    DATA_MAX_CHARS,
+    history_items,
+    report_payload,
+    speech_refs,
+    speech_segments,
+)
 from app.services.reports import parse_report
 
 logger = logging.getLogger(__name__)
@@ -45,6 +56,9 @@ class ProjectContext:
     project: Project | None
     report: Report | None
     refs: KnownRefs
+    # Отчёт и вся речь ролика — в системный промпт сразу (с 29.11.2026, промпт v10): модель
+    # видит всё без вызова инструментов, ответ глубже и на один запрос короче.
+    data: dict[str, Any] | None = None
 
 
 def _project_context(
@@ -58,10 +72,29 @@ def _project_context(
     video = jobs_service.current_video(db, user.id, project.id)
     report = jobs_service.latest_report(db, user.id, video.id) if video is not None else None
     refs = KnownRefs()
+    data: dict[str, Any] | None = None
     if video is not None and report is not None and report.report is not None:
         duration = float(video.duration) if video.duration is not None else None
-        refs = report_refs(parse_report(report), duration)
-    return ProjectContext(project=project, report=report, refs=refs)
+        payload, refs = report_payload(project, video, report)
+        words = db.get(Transcript, video.id)
+        segments = (
+            speech_segments(list(words.words or []))
+            if words is not None and words.user_id == user.id
+            else []
+        )
+        refs.merge(speech_refs(segments, duration))
+        # Та же чистка, что у результатов инструментов: без управляющих и невидимых символов
+        # (название проекта и речь — данные пользователя).
+        data = clean_data({"report": payload, "speech": segments}, DATA_MAX_CHARS)
+    return ProjectContext(project=project, report=report, refs=refs, data=data)
+
+
+def _speech_texts(context: ProjectContext) -> tuple[str, ...]:
+    """Речь ролика фразами (её тренер может цитировать, см. PromiseFilter.allowing)."""
+    if not context.data:
+        return ()
+    speech = context.data.get("speech") or []
+    return tuple(str(item.get("text", "")) for item in speech if isinstance(item, dict))
 
 
 def _conversation_filter(
@@ -96,29 +129,86 @@ def load_history(
     return history
 
 
+def already_advised(
+    db: Session, user_id: uuid.UUID, project_id: uuid.UUID | None, limit: int
+) -> list[str]:
+    """Советы отчёта, на которые тренер уже ссылался в этом диалоге (по порядку).
+
+    После «Новый диалог» сообщения удаляются — список начинается заново.
+    """
+    rows = db.scalars(
+        select(ChatMessage)
+        .where(*_conversation_filter(user_id, project_id), ChatMessage.role == "assistant")
+        .order_by(ChatMessage.created_at.desc())
+        .limit(limit)
+    ).all()
+    advised: list[str] = []
+    for row in reversed(rows):
+        for advice_id in (row.meta or {}).get("advice_ids") or []:
+            if isinstance(advice_id, str) and advice_id not in advised:
+                advised.append(advice_id)
+    return advised
+
+
 def user_notes(db: Session, user_id: uuid.UUID) -> dict[str, str]:
     rows = db.scalars(select(UserNote).where(UserNote.user_id == user_id)).all()
     return {row.key: clean_text(row.value, 500) for row in rows}
 
 
-def _system(db: Session, user: AuthenticatedUser, context: ProjectContext, deps: CoachDeps) -> str:
+CHANNEL_NOTE_KEYS = frozenset({"niche", "goal", "platform"})
+# Последних проверок в контексте общего чата (тема, балл, слабые критерии).
+RECENT_PROJECTS = 5
+
+
+def _system(
+    db: Session,
+    user: AuthenticatedUser,
+    context: ProjectContext,
+    deps: CoachDeps,
+    locale: Locale = "ru",
+) -> str:
+    channel = brand_service.brand_context(brand_service.get_brand(db, user.id))
+    notes = user_notes(db, user.id)
+    if channel:
+        # Профиль канала новее ответов онбординга: ниша, цель и платформы — из него.
+        notes = {key: value for key, value in notes.items() if key not in CHANNEL_NOTE_KEYS}
     return build_system_prompt(
         project_id=context.project.id if context.project else None,
         project_title=clean_text(context.project.title, 200) if context.project else None,
-        notes=user_notes(db, user.id),
+        notes=notes,
+        channel=clean_data(channel, 400) if channel else None,
+        recent_projects=(
+            clean_data(history_items(db, user.id, RECENT_PROJECTS, deps.now), 300)
+            if context.project is None
+            else None
+        ),
         today=deps.now().date().isoformat(),
+        advised=already_advised(
+            db,
+            user.id,
+            context.project.id if context.project else None,
+            deps.config.limits.history_messages,
+        ),
+        project_data=context.data,
+        locale=locale,
     )
 
 
 def prepare_chat(
-    db: Session, user: AuthenticatedUser, deps: CoachDeps, request: ChatRequest
+    db: Session,
+    user: AuthenticatedUser,
+    deps: CoachDeps,
+    request: ChatRequest,
+    locale: Locale = "ru",
 ) -> AnswerSetup:
     """Проверки, резерв запуска в лимите и сообщение пользователя — одна транзакция."""
     context = _project_context(db, user, request.project_id)
     text = clean_text((request.message or "").strip(), deps.config.limits.message_max_chars)
     shown, for_model = text, text
     if request.quick_action is not None:
-        shown = QUICK_ACTION_TITLES[request.quick_action] + (f"\n{text}" if text else "")
+        shown = coach_texts(locale).quick_titles[request.quick_action] + (
+            f"\n{text}" if text else ""
+        )
         for_model = QUICK_ACTIONS[request.quick_action] + (f"\n{text}" if text else "")
     if request.advice_id is not None:
         if context.report is None or context.report.report is None:
@@ -129,7 +219,9 @@ def prepare_chat(
         )
         if advice is None:
             raise ServiceError(404, "Совет не найден в отчёте")
-        shown = f"Как исправить: {advice.title}" + (f"\n{text}" if text else "")
+        shown = coach_texts(locale).how_to_fix.format(title=advice.title) + (
+            f"\n{text}" if text else ""
+        )
         for_model = (
             f"Как исправить совет [совет:{advice.id}] «{advice.title}» "
             f"({advice.source}): {advice.text}" + (f"\nМой вопрос: {text}" if text else "")
@@ -167,11 +259,17 @@ def prepare_chat(
         run_id=run.id,
         project_id=request.project_id,
         report_id=context.report.id if context.report else None,
-        system=_system(db, user, context, deps),
+        system=_system(db, user, context, deps, locale),
         history=history,
         request_text=for_model,
         user_message_id=message.id,
         refs=context.refs,
+        advised=already_advised(
+            db, user.id, request.project_id, deps.config.limits.history_messages
+        ),
+        hook_request=request.quick_action == "rewrite_hook" or is_hook_request(text),
+        locale=locale,
+        quotable=(*_speech_texts(context), text),
     )
 
 
@@ -212,13 +310,18 @@ def report_project_id(db: Session, report: Report) -> uuid.UUID | None:
 
 
 def prepare_greeting(
-    db: Session, user: AuthenticatedUser, deps: CoachDeps, project_id: uuid.UUID
-) -> AnswerSetup | ChatMessage:
-    """Первое сообщение с планом. Уже есть (или пишется) — возвращается без вызова модели.
+    db: Session,
+    user: AuthenticatedUser,
+    deps: CoachDeps,
+    project_id: uuid.UUID,
+    locale: Locale = "ru",
+) -> ChatMessage:
+    """Первое сообщение с планом — кодом по отчёту, без вызова модели (greeting.py).
 
-    Заготовка сообщения вставляется ДО вызова модели: уникальный индекс
-    uq_chat_messages_greeting_report не даст второму параллельному запросу вставить свою,
-    и он вернёт первую, не тратя запрос к модели.
+    Уже есть — возвращается как есть. Параллельный второй запрос упирается в уникальный
+    индекс uq_chat_messages_greeting_report и получает первое сообщение. Запуск в
+    agent_runs (модель «code», без токенов, не в лимите) отмечает, что приветствие по
+    отчёту было: после «Новый диалог» оно повторно не пишется (решение этапа 6).
     """
     context = _project_context(db, user, project_id)
     if context.report is None or context.report.report is None:
@@ -228,17 +331,43 @@ def prepare_greeting(
         return existing
     if greeting_was_written(db, user.id, context.report):
         raise ServiceError(409, "Первое сообщение по этому отчёту уже было. Задай вопрос тренеру")
-    placeholder = ChatMessage(
+    parsed = parse_report(context.report)
+    text = greeting_text(parsed, get_scoring_config().advice.max_score, context.refs, locale)
+    links = check_links(text, context.refs)
+    moment = deps.now()
+    run = AgentRun(
+        user_id=user.id,
+        project_id=project_id,
+        provider=deps.model.provider,
+        kind="greeting",
+        model=CODE_MODEL,
+        status="completed",
+        counted=False,
+        tool_calls=[],
+        created_at=moment,
+        finished_at=moment,
+    )
+    db.add(run)
+    db.flush()
+    message = ChatMessage(
         user_id=user.id,
         project_id=project_id,
         report_id=context.report.id,
+        agent_run_id=run.id,
         role="assistant",
-        content="",
-        meta={"kind": GREETING, "status": PENDING},
+        content=links.text,
+        meta={
+            "kind": GREETING,
+            "status": "ready",
+            "advice_ids": links.advice_ids,
+            "timecodes": links.timecodes,
+            "actions": [],
+            "source": CODE_MODEL,
+        },
         # Реальное время с микросекундами: порядок сообщений в истории однозначен.
         created_at=jobs_service.utc_now(),
     )
-    db.add(placeholder)
+    db.add(message)
     try:
         db.commit()
     except IntegrityError:
@@ -246,35 +375,9 @@ def prepare_greeting(
         raced = _greeting_of(db, user.id, context.report.id)
         if raced is None:
             raise
-        logger.info("Приветствие уже создаётся параллельным запросом")
+        logger.info("Приветствие уже создано параллельным запросом")
         return raced
-    try:
-        run = reserve_run(
-            db,
-            user,
-            plans=deps.plans,
-            config=deps.config,
-            provider=deps.model.provider,
-            model=deps.model.model,
-            project_id=project_id,
-            kind="greeting",
-            now=deps.now,
-        )
-        db.commit()
-    except ServiceError:
-        db.delete(db.get(ChatMessage, placeholder.id))
-        db.commit()
-        raise
-    return AnswerSetup(
-        run_id=run.id,
-        project_id=project_id,
-        report_id=context.report.id,
-        system=_system(db, user, context, deps),
-        history=load_history(db, user.id, project_id, deps.config.limits.history_messages),
-        request_text=GREETING_REQUEST,
-        greeting_message_id=placeholder.id,
-        refs=context.refs,
-    )
+    return message
 
 
 def _message_out(row: ChatMessage) -> ChatMessageOut:
@@ -319,6 +422,7 @@ def conversation(
             used_today=usage.used,
             limit_today=usage.limit,
             left_today=usage.left,
+            unlimited=usage.unlimited,
             conversation_tokens=conversation_tokens(db, user.id, project_id),
             conversation_limit=deps.config.limits.max_tokens_per_conversation,
         ),
