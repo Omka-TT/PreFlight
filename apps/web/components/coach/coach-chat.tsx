@@ -14,6 +14,7 @@ import {
 import {
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -148,14 +149,70 @@ export function CoachChat({
   const greetingStarted = useRef(false);
   // Состояние live в замыканиях методов может отставать: занятость — ещё и в ref.
   const busyRef = useRef(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const liveRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Прокрутка за ответом: пока автор не прокрутил переписку сам.
+  const followRef = useRef(true);
+  const lastScrollRef = useRef(0);
+  const scrolledInitially = useRef(false);
   const busy = live !== null;
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [conversation.data?.items.length, live?.text, live?.tool]);
+  // Открытие переписки — к последнему сообщению (один раз; дальше позицию не трогаем).
+  const loaded = conversation.data !== undefined;
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    if (!loaded || !box || scrolledInitially.current) return;
+    scrolledInitially.current = true;
+    box.scrollTop = box.scrollHeight;
+    lastScrollRef.current = box.scrollTop;
+  }, [loaded]);
+
+  // Новый ответ: снова следим за ним.
+  useLayoutEffect(() => {
+    if (busy) followRef.current = true;
+  }, [busy]);
+
+  // Ответ пишется: прокрутка вниз за текстом, но не дальше начала вопроса и ответа —
+  // длинный ответ читается сверху, без рывков к его концу. Только контейнер переписки,
+  // страница не прокручивается.
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    const start = liveRef.current;
+    if (!box || !start || !followRef.current) return;
+    const bottom = box.scrollHeight - box.clientHeight;
+    const target = Math.min(bottom, Math.max(0, start.offsetTop - 12));
+    if (target > box.scrollTop) {
+      box.scrollTop = target;
+      lastScrollRef.current = box.scrollTop;
+    }
+  }, [busy, live?.text, live?.tool, live?.rewriting, live?.retracting, live?.actions.length]);
+
+  // Ошибка появляется внизу переписки — показать её.
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    if (!error || !box) return;
+    box.scrollTop = box.scrollHeight;
+    lastScrollRef.current = box.scrollTop;
+  }, [error]);
+
+  function onScroll() {
+    const box = scrollRef.current;
+    if (!box) return;
+    // Автор прокрутил вверх сам — больше не тянем переписку за ответом.
+    if (box.scrollTop < lastScrollRef.current - 8) followRef.current = false;
+    lastScrollRef.current = box.scrollTop;
+  }
+
+  // Поле ввода растёт с текстом до шести строк.
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 160)}px`;
+  }, [draft]);
 
   async function run(kind: LiveAnswer["kind"], body: ChatRequest | null, userText: string | null) {
     if (busyRef.current) return;
@@ -294,7 +351,12 @@ export function CoachChat({
 
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="relative min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:p-4"
+        aria-live="polite"
+      >
         {conversation.isPending ? (
           <div role="status" aria-label={messages.common.loading} className="space-y-3">
             <Skeleton className="h-16" />
@@ -335,7 +397,11 @@ export function CoachChat({
                 onAdvice={onAdvice}
               />
             ))}
-            {live ? <LiveBubble live={live} /> : null}
+            {live ? (
+              <div ref={liveRef} className="space-y-4">
+                <LiveBubble live={live} />
+              </div>
+            ) : null}
           </>
         )}
         {error ? (
@@ -362,17 +428,18 @@ export function CoachChat({
             ) : null}
           </div>
         ) : null}
-        <div ref={bottomRef} />
       </div>
 
-      <div className="border-border space-y-3 border-t p-4">
+      <div className="border-border space-y-2 border-t p-3 sm:space-y-3 sm:p-4">
         {projectId ? (
-          <div className="flex flex-wrap gap-2">
+          // На телефоне быстрые действия — одна строка с прокруткой вбок, а не три строки кнопок.
+          <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
             {quickActions.map((action) => (
               <Button
                 key={action}
                 size="sm"
                 variant="secondary"
+                className="shrink-0"
                 disabled={busy || outOfMessages}
                 onClick={() =>
                   send({ project_id: projectId, quick_action: action }, text.quick[action])
@@ -388,10 +455,11 @@ export function CoachChat({
             {projectId ? text.placeholder : text.placeholderGeneral}
           </label>
           <textarea
+            ref={inputRef}
             id={`coach-input-${projectId ?? "general"}`}
             value={draft}
             maxLength={MESSAGE_MAX_CHARS}
-            rows={2}
+            rows={1}
             disabled={outOfMessages}
             placeholder={
               outOfMessages
@@ -402,7 +470,7 @@ export function CoachChat({
             }
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
-            className="rounded-control border-input bg-background focus-visible:ring-ring min-h-11 flex-1 resize-none border px-3 py-2 text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60"
+            className="rounded-control border-input bg-background focus-visible:ring-ring max-h-40 min-h-11 flex-1 resize-none border px-3 py-2.5 text-base sm:text-sm focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60"
           />
           {busy ? (
             <Button
@@ -465,57 +533,67 @@ function ChatFooter({
     ? Math.max(0, Math.round((1 - usage.conversation_tokens / usage.conversation_limit) * 100))
     : 100;
 
+  const counter =
+    usage && !(usage.unlimited && !showDevBadges())
+      ? usage.unlimited
+        ? formatMessage(text.limitsOff, { used: usage.used_today })
+        : usage.left_today > 0
+          ? formatMessage(text.left, { left: usage.left_today, limit: usage.limit_today })
+          : text.limitReached
+      : null;
+  const canClear = conversation !== undefined && conversation.items.length > 0;
+
+  // Компактно: счётчик и «Новый диалог» одной строкой, подпись — мелко под ними.
   return (
     <div className="text-muted-foreground space-y-1 text-xs">
-      <p>{text.note}</p>
-      {usage && !(usage.unlimited && !showDevBadges()) ? (
-        <p>
-          {usage.unlimited
-            ? formatMessage(text.limitsOff, { used: usage.used_today })
-            : usage.left_today > 0
-              ? formatMessage(text.left, { left: usage.left_today, limit: usage.limit_today })
-              : text.limitReached}
-        </p>
+      {confirming && canClear ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>{text.newDialogConfirm}</span>
+          <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+            {messages.common.cancel}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="text-danger"
+            loading={clear.isPending}
+            onClick={() => clear.mutate()}
+          >
+            {text.newDialogDo}
+          </Button>
+          {clear.isError ? (
+            <span role="alert" className="text-danger w-full">
+              {clear.error.message}
+            </span>
+          ) : null}
+        </div>
+      ) : counter || canClear ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          {counter ? <span>{counter}</span> : <span />}
+          {canClear ? (
+            <button
+              type="button"
+              disabled={disabled}
+              className="text-primary inline-flex min-h-10 cursor-pointer items-center underline-offset-2 hover:underline disabled:opacity-50 md:min-h-0"
+              onClick={() => setConfirming(true)}
+            >
+              {text.newDialog}
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {longDialog ? (
         <p className="text-warning">{formatMessage(text.longDialog, { percent: percentLeft })}</p>
       ) : null}
-      {conversation && conversation.items.length > 0 ? (
-        confirming ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span>{text.newDialogConfirm}</span>
-            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-              {messages.common.cancel}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="text-danger"
-              loading={clear.isPending}
-              onClick={() => clear.mutate()}
-            >
-              {text.newDialogDo}
-            </Button>
-            {clear.isError ? (
-              <span role="alert" className="text-danger w-full">
-                {clear.error.message}
-              </span>
-            ) : null}
-          </div>
-        ) : (
-          <button
-            type="button"
-            disabled={disabled}
-            className="text-primary inline-flex min-h-10 cursor-pointer items-center underline-offset-2 hover:underline disabled:opacity-50 md:min-h-0"
-            onClick={() => setConfirming(true)}
-          >
-            {text.newDialog}
-          </button>
-        )
-      ) : null}
+      <p className="text-[11px] leading-snug sm:text-xs">{text.note}</p>
     </div>
   );
 }
+
+/** Ответ тренера: на телефоне во всю ширину, крупнее и с межстрочным интервалом — длинный
+ * разбор читается как текст, а не как узкая колонка. */
+const ANSWER_BUBBLE =
+  "bg-muted rounded-card px-4 py-3 text-[15px] leading-relaxed whitespace-pre-wrap sm:px-3 sm:py-2 sm:text-sm sm:leading-normal";
 
 function MessageBubble({
   message,
@@ -541,8 +619,8 @@ function MessageBubble({
   }
   const cards = meta.actions.filter(isActionCard);
   return (
-    <div className="animate-rise-in max-w-[92%] space-y-2">
-      <div className="bg-muted rounded-card px-3 py-2 text-sm whitespace-pre-wrap">
+    <div className="animate-rise-in space-y-2 sm:max-w-[92%]">
+      <div className={ANSWER_BUBBLE}>
         <span className="sr-only">{text.coach}: </span>
         <RichText
           content={message.content}
@@ -579,9 +657,9 @@ function LiveBubble({ live }: { live: LiveAnswer }) {
           </p>
         </div>
       ) : null}
-      <div className="animate-fade-in max-w-[92%] space-y-2">
+      <div className="animate-fade-in space-y-2 sm:max-w-[92%]">
         {live.text ? (
-          <div className="bg-muted rounded-card px-3 py-2 text-sm whitespace-pre-wrap">
+          <div className={ANSWER_BUBBLE}>
             {live.text}
             {/* Ответ ещё пишется: точки в конце текста. */}
             {!status ? (
