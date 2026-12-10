@@ -44,6 +44,8 @@ class ExtractionConfig(_Strict):
     seconds_per_frame: float = Field(gt=0)
     frame_max_side_px: int = Field(ge=64)
     audio_sample_rate: int = Field(ge=8000)
+    # Короткая сторона копии для ИИ, если ролик не MP4 с H.264 (например, HEVC с iPhone).
+    model_copy_side_px: int = Field(ge=240, multiple_of=2)
 
     @model_validator(mode="after")
     def _frames_range_is_ordered(self) -> Self:

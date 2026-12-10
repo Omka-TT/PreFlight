@@ -66,6 +66,7 @@ class FakeSession:
 class FakeVideoModel:
     replies: list[str]
     opened: list[Path] = field(default_factory=list)
+    mime_types: list[str] = field(default_factory=list)
     closed: int = 0
     schema: dict[str, Any] | None = None
     session: FakeSession | None = None
@@ -90,6 +91,7 @@ class FakeVideoModel:
         frames: Sequence[Any] = (),
     ) -> Iterator[FakeSession]:
         self.opened.append(video_path)
+        self.mime_types.append(mime_type)
         self.schema = response_schema
         self.frames = list(frames)
         self.session = FakeSession(list(self.replies), owner=self)

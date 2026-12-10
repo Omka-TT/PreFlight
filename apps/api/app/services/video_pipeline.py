@@ -339,6 +339,53 @@ def make_cuts_proxy(
     )
 
 
+def needs_model_copy(source: Path, probe: VideoProbe) -> bool:
+    """Нужна ли ИИ копия ролика: без неё уходит только MP4 с H.264."""
+    return source.suffix.lower() != ".mp4" or probe.video_codec != "h264"
+
+
+def make_model_copy(source: Path, target: Path, probe: VideoProbe, config: PipelineConfig) -> None:
+    """Копия ролика для ИИ: MP4, H.264, первая звуковая дорожка в AAC.
+
+    MOV с iPhone (обычно HEVC, 10 бит, служебные дорожки) Gemini принимал в Files API, но
+    отклонял запрос оценки с кодом 400 (10.12.2026, 3 из 3). H.264 переносится без
+    перекодирования. Остальное кодируется с короткой стороной не больше model_copy_side_px:
+    ИИ смотрит видео в низком разрешении, а измерения идут по исходнику.
+    """
+    if probe.video_codec == "h264":
+        video_args = ["-c:v", "copy"]
+    else:
+        side = config.extraction.model_copy_side_px
+        # Поворот ffmpeg применяет до фильтра: iw и ih — размеры кадра, как его видит зритель.
+        scale = (
+            f"scale=w='if(gt(iw,ih),-2,trunc(min({side},iw)/2)*2)'"
+            f":h='if(gt(iw,ih),trunc(min({side},ih)/2)*2,-2)'"
+        )
+        video_args = ["-vf", scale, "-c:v", "libx264", "-preset", "veryfast"]
+        video_args += ["-crf", "23", "-pix_fmt", "yuv420p"]
+    run_tool(
+        [
+            *_base_args(),
+            "-loglevel",
+            "error",
+            "-i",
+            str(source),
+            # V — видео без обложек; служебные дорожки (данные камеры) не берутся.
+            "-map",
+            "0:V:0",
+            "-map",
+            "0:a:0?",
+            *video_args,
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            str(target),
+        ],
+        timeout_sec=config.timeouts.for_duration(probe.duration_sec),
+    )
+
+
 def _optional_module(name: str) -> ModuleType:
     """Импортирует тяжёлую библиотеку в момент использования.
 

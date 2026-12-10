@@ -40,3 +40,23 @@ def test_console_formatter_shows_codes_only() -> None:
     line = ConsoleFormatter().format(record)
 
     assert line == "  · Сбой запроса к Gemini (model=gemini-3.8-flash, attempt=2, status=503)"
+
+
+def test_console_formatter_shows_why_a_service_refused() -> None:
+    """Без причины в журнале воркера отказ Gemini на MOV (10.12.2026) был виден только кодом."""
+    from app.core.logging import ConsoleFormatter
+    from app.services.external import ExternalServiceError
+
+    error = ExternalServiceError(
+        "Gemini",
+        "Gemini отклонил запрос",
+        retryable=False,
+        details={"http_status": 400, "status": "INVALID_ARGUMENT", "message": "Bad mime type"},
+        code="rejected",
+    )
+    record = logging.makeLogRecord({"msg": "Внешний сервис отказал", **error.log_fields()})
+
+    line = ConsoleFormatter().format(record)
+
+    assert "service=Gemini, error_code=rejected, http_status=400" in line
+    assert "reason=Bad mime type" in line

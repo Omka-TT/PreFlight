@@ -35,6 +35,8 @@ from app.services.video_pipeline import (
     VideoValidationError,
     analyze_video,
     frame_timestamps,
+    make_model_copy,
+    needs_model_copy,
     probe_video,
     validate_probe,
 )
@@ -128,6 +130,7 @@ def _analyze_and_review(
     workdir: Path,
     *,
     probe: VideoProbe,
+    model_source: Path,
     deps: ReviewDeps,
     pipeline_config: PipelineConfig,
     ai_config: AiConfig,
@@ -142,7 +145,8 @@ def _analyze_and_review(
     Основной поток загружает ролик в Gemini и ждёт его обработки; пайплайн (ffmpeg,
     склейки) идёт в отдельном потоке, распознавание речи — в третьем, как только готово
     аудио. Запрос к модели тот же, что и при последовательной работе: он отправляется,
-    когда готовы кадры, метрики и речь. on_step вызывается только из основного потока
+    когда готовы кадры, метрики и речь. model_source — файл для Gemini: сам ролик или его
+    копия в MP4; анализ всегда идёт по исходнику. on_step вызывается только из основного потока
     (сессия БД воркера не потокобезопасна). При ошибке пул дожидается запущенных шагов,
     затем ролик удаляется из Gemini и ошибка пробрасывается.
     """
@@ -171,7 +175,7 @@ def _analyze_and_review(
 
         analysis_future = pool.submit(contextvars.copy_context().run, analyze)
         with deps.video_model.open_video(
-            source, mime_type, response_schema=gemini_schema(AiReviewResult)
+            model_source, mime_type, response_schema=gemini_schema(AiReviewResult)
         ) as session:
             analysis = analysis_future.result()
             transcript = transcripts[0].result() if transcripts else None
@@ -186,7 +190,7 @@ def _analyze_and_review(
             step("ai_review")
             with timed("gemini"):
                 outcome = review_with_ai(
-                    source,
+                    model_source,
                     analysis,
                     transcript,
                     speech,
@@ -275,10 +279,19 @@ def run_review_full(
     # Файл проверяется до загрузки в Gemini: неподходящий ролик никуда не отправляется.
     validate_probe(probe, "review", pipeline_config)
     deps.video_model.ensure_available()
+    model_source = source
+    if needs_model_copy(source, probe):
+        # До анализа, а не вместе с ним: ещё один декодер 4K не помещается в память воркера.
+        workdir.mkdir(parents=True, exist_ok=True)
+        model_source = workdir / "model.mp4"
+        with timed("model_copy"):
+            make_model_copy(source, model_source, probe, pipeline_config)
+        mime_type = MIME_TYPES[model_source.suffix]
     transcript, analysis, speech, outcome = _analyze_and_review(
         source,
         workdir,
         probe=probe,
+        model_source=model_source,
         deps=deps,
         pipeline_config=pipeline_config,
         ai_config=ai_config,

@@ -36,7 +36,19 @@ def configure_logging(level: str) -> None:
 
 
 # Поля из extra, которые показываются в консоли ручных скриптов.
-_CONSOLE_FIELDS = ("model", "attempt", "status", "google_status", "action")
+_CONSOLE_FIELDS = (
+    "model",
+    "attempt",
+    "status",
+    "google_status",
+    "action",
+    # Причина отказа внешнего сервиса (ExternalServiceError.log_fields): только его ответ.
+    "service",
+    "error_code",
+    "http_status",
+    "provider_status",
+    "reason",
+)
 
 
 class ConsoleFormatter(logging.Formatter):

@@ -8,8 +8,9 @@ from app.core.ai_config import AiConfig, load_ai_config
 from app.core.pipeline_config import PipelineConfig, load_pipeline_config
 from app.core.scoring_config import ScoringConfig, load_scoring_config
 from app.schemas.review import CostEstimate
+from app.services.ffmpeg_tools import FFMPEG, run_tool
 from app.services.review import ReviewCancelled, ReviewDeps, estimate_cost, run_review
-from app.services.video_pipeline import VideoValidationError
+from app.services.video_pipeline import VideoValidationError, probe_video
 from tests.review_fakes import FakeTranscriber, FakeVideoModel, ai_payload, replies
 from tests.video_factory import make_video
 
@@ -196,3 +197,64 @@ def test_landscape_video_is_reviewed_with_its_aspect_ratio(
     assert '"aspect_ratio": "16:9"' in model.session.prompts[0]
     assert '"orientation": "horizontal"' in model.session.prompts[0]
     assert report.score >= 0
+
+
+@pytest.mark.parametrize("codec", ["hevc", "h264"])
+@pytest.mark.parametrize("suffix", [".mov", ".mp4"])
+def test_model_always_gets_h264_mp4(
+    codec: str,
+    suffix: str,
+    configs: tuple[PipelineConfig, AiConfig, ScoringConfig],
+    clip: Path,
+    tmp_path: Path,
+) -> None:
+    """iPhone снимает в MOV (HEVC, 10 бит, кадр повёрнут меткой): Gemini отвечал на него 400."""
+    pytest.importorskip("scenedetect")
+    pipeline, ai, scoring = configs
+    flat = tmp_path / f"flat{suffix}"
+    encoder = (
+        [
+            "-c:v",
+            "libx265",
+            "-x265-params",
+            "log-level=error",
+            "-tag:v",
+            "hvc1",
+            "-pix_fmt",
+            "yuv420p10le",
+        ]
+        if codec == "hevc"
+        else ["-c:v", "libx264", "-pix_fmt", "yuv420p"]
+    )
+    base = [FFMPEG, "-nostdin", "-y", "-loglevel", "error"]
+    size = ["-vf", "scale=1920:1080,setsar=1", "-preset", "ultrafast"]
+    run_tool([*base, "-i", str(clip), *size, *encoder, str(flat)], timeout_sec=120)
+    source = tmp_path / f"IMG_0890{suffix}"
+    run_tool(
+        [*base, "-display_rotation", "-90", "-i", str(flat), "-c", "copy", str(source)],
+        timeout_sec=60,
+    )
+    model = FakeVideoModel(replies(ai_payload(65)))
+
+    report = run_review(
+        source,
+        tmp_path / "work",
+        deps=_deps(model, FakeTranscriber([("Привет", 0.3, 0.7)])),
+        pipeline_config=pipeline,
+        ai_config=ai,
+        scoring_config=scoring,
+    )
+
+    (sent,) = model.opened
+    assert model.mime_types == ["video/mp4"]
+    assert sent.suffix == ".mp4"
+    assert (sent == source) == (codec == "h264" and suffix == ".mp4")
+    original, copy = probe_video(source, pipeline), probe_video(sent, pipeline)
+    assert copy.video_codec == "h264"
+    assert copy.has_audio
+    assert copy.orientation == original.orientation == "vertical"
+    assert copy.duration_sec == pytest.approx(original.duration_sec, abs=0.15)
+    if codec == "hevc":
+        assert (copy.width, copy.height) == (720, 1280)
+    # Измерения в отчёте — по исходнику, а не по уменьшенной копии.
+    assert any("1080" in item.value for item in report.measured)
