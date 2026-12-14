@@ -172,6 +172,8 @@ class PublicPlansOut(BaseModel):
     currency: str
     days: int
     paid_reviews: int
+    # Проверки обновляются каждые столько дней (30 — «в месяц»); None — на весь срок.
+    paid_reviews_every_days: int | None
     paid_max_video_sec: int
     paid_coach_per_day: int
     free_reviews: int

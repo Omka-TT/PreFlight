@@ -20,7 +20,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.plans import PlansConfig
+from app.core.plans import PlansConfig, get_plans
 from app.db.models import AccessPeriod, Payment, Profile
 from app.services import usage as usage_service
 from app.services.storage import CoverStorage, StorageError, StoredObject
@@ -212,9 +212,14 @@ def payment_text(payment: Payment, email: str | None, now: dt.datetime) -> str:
         f"Почта: {email or '—'}\n"
         f"Код: {payment.payment_code}\n"
         f"Время: {created:%d.%m.%Y %H:%M} UTC\n"
-        f"Доступ: {payment.days} дн., {payment.reviews} проверок\n"
+        f"Доступ: {payment.days} дн., {payment.reviews} проверок{_reviews_cadence(payment)}\n"
         f"Чек: {'на фото' if payment.receipt_path else 'не приложен'}"
     )
+
+
+def _reviews_cadence(payment: Payment) -> str:
+    every = get_plans().billing.offer.reviews_every_days
+    return f" каждые {every} дн." if every is not None and every < payment.days else ""
 
 
 def submit(
@@ -292,10 +297,22 @@ def decide(
     return payment
 
 
+def period_lengths(days: int, every_days: int | None) -> list[int]:
+    """Срок оплаты отрезками по every_days дней (у каждого свой лимит проверок); остаток — к
+    последнему отрезку: 365 по 30 → 11 по 30 и 35."""
+    if every_days is None or every_days >= days:
+        return [days]
+    count = days // every_days
+    return [every_days] * (count - 1) + [days - every_days * (count - 1)]
+
+
 def _grant(
     db: Session, payment: Payment, now: dt.datetime, granted_by: Literal["telegram", "script"]
-) -> AccessPeriod:
-    """Период от конца текущего (продление) или от сейчас."""
+) -> list[AccessPeriod]:
+    """Периоды от конца текущего (продление) или от сейчас: весь срок одним периодом или
+    отрезками с лимитом проверок у каждого (billing.offer.reviews_every_days, «в месяц»).
+    Срок и число проверок — из снимка платежа, шаг обновления — из текущего предложения.
+    payment_id — только у первого отрезка (индекс uq_access_periods_payment_id)."""
     assert payment.user_id is not None
     last_end = db.scalar(
         select(func.max(AccessPeriod.ends_at)).where(
@@ -303,20 +320,27 @@ def _grant(
         )
     )
     starts = max(now, _aware(last_end)) if last_end is not None else now
-    period = AccessPeriod(
-        user_id=payment.user_id,
-        plan=payment.plan,
-        starts_at=starts,
-        ends_at=starts + dt.timedelta(days=payment.days),
-        reviews_limit=payment.reviews,
-        payment_id=payment.id,
-        granted_by=granted_by,
-    )
-    db.add(period)
+    every = get_plans().billing.offer.reviews_every_days
+    periods: list[AccessPeriod] = []
+    for index, length in enumerate(period_lengths(payment.days, every)):
+        ends = starts + dt.timedelta(days=length)
+        periods.append(
+            AccessPeriod(
+                user_id=payment.user_id,
+                plan=payment.plan,
+                starts_at=starts,
+                ends_at=ends,
+                reviews_limit=payment.reviews,
+                payment_id=payment.id if index == 0 else None,
+                granted_by=granted_by,
+            )
+        )
+        starts = ends
+    db.add_all(periods)
     usage_service.record_usage(
         db, payment.user_id, "access_granted", billed=False, subject_key=str(payment.id)
     )
-    return period
+    return periods
 
 
 def _aware(value: dt.datetime) -> dt.datetime:

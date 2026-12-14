@@ -204,10 +204,11 @@
     "activeUntil": "Access until {date}",
     "reviewsLeft": "checks left: {left} of {limit}",
     "free": "Free: {reviews} checks in total, videos up to {seconds} s",
-    "offerTitle": "PreFlight for a month",
-    "som": "som",
-    "perDays": "{currency} for {days} days",
+    "offerTitle": "PreFlight Pro",
+    "perDays": "for {days} days",
+    "perYear": "per year",
     "featureReviews": "Up to {reviews} video checks",
+    "featureReviewsMonthly": "Up to {reviews} video checks a month",
     "featureLength": "Videos up to {minutes} minutes",
     "featureCoach": "AI coach — {messages} messages a day",
     "featureCompare": "Version comparison, editing markers, personal accuracy",
@@ -229,11 +230,13 @@
     "paid": "I've paid",
     "uploading": "Uploading receipt: {percent}%",
     "whatYouGet": "Once confirmed: {days} days of access and {reviews} checks.",
+    "whatYouGetMonthly": "Once confirmed: {days} days of access and {reviews} checks every month.",
     "waiting": "Payment sent for review",
     "waitingHint": "This usually takes 1–5 minutes. No need to refresh the page.",
     "codeLine": "Payment code: {code}",
     "approved": "Payment confirmed!",
     "approvedHint": "Access is open: {days} days, {reviews} checks.",
+    "approvedHintMonthly": "Access is open: {days} days, {reviews} checks every month.",
     "rejected": "Payment not confirmed",
     "rejectedHint": "We couldn't find a transfer with this code. Check the amount and the code, or attach the receipt and send again. If you were charged, contact support.",
     "tryAgain": "Try again",
@@ -774,7 +777,9 @@
         "name": "Pro access",
         "badge": "For regular posting",
         "period": "for {days} days, no auto-renewal",
+        "periodYear": "per year, no auto-renewal",
         "reviews": "{reviews} per period",
+        "reviewsMonthly": "{reviews} a month",
         "length": "Videos up to {length}",
         "coach": "Coach — {coach} a day",
         "compare": "Version comparison",
@@ -794,7 +799,8 @@
       "copyright": "© {year} PreFlight"
     },
     "currency": {
-      "KGS": "som"
+      "KGS": "som",
+      "USD": "$"
     },
     "units": {
       "reviews": ["check", "checks", "checks"],
@@ -981,7 +987,7 @@
           "title": "5. Free checks and payment",
           "paragraphs": [
             "A limited number of checks is free for the lifetime of the account (currently 3), for videos of limited length. Deleting your data or registering again does not restore free checks.",
-            "Paid access is valid for 30 days from payment and does not renew automatically. The price, the number of checks and other limits are shown on the \"Plan\" page at the time of payment. Access is currently granted manually after the transfer.",
+            "Paid access is valid for the term shown on the Plan page at the time of payment (currently one year) and does not renew automatically. The number of checks resets every month; unused checks do not carry over. The price, the number of checks and other limits are shown on the \"Plan\" page at the time of payment. Access is currently granted manually after the transfer.",
             "[Refund terms will be added before launch.]"
           ]
         },

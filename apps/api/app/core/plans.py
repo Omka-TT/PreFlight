@@ -57,6 +57,8 @@ class BillingOffer(BaseModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     days: int = Field(gt=0)
     reviews: int = Field(gt=0)
+    # Проверки обновляются каждые столько дней (30 — «в месяц»); None — reviews на весь срок.
+    reviews_every_days: int | None = Field(default=None, gt=0)
 
 
 class FreeAllowanceConfig(BaseModel):

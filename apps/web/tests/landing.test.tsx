@@ -20,10 +20,11 @@ function withProviders(node: ReactNode): ReactNode {
 }
 
 const plans: PublicPlans = {
-  price: 1000,
-  currency: "KGS",
-  days: 30,
+  price: 140,
+  currency: "USD",
+  days: 365,
   paid_reviews: 30,
+  paid_reviews_every_days: 30,
   paid_max_video_sec: 180,
   paid_coach_per_day: 50,
   free_reviews: 3,
@@ -63,7 +64,9 @@ describe("лендинг", () => {
     expect(html).toContain("Всем привет, сегодня расскажу…");
     expect(html).toContain("Диагностика на основе анализа видео. Не гарантирует результат");
     expect(html).toContain("3 проверки бесплатно");
-    expect(html).toContain("1000 сом");
+    expect(html).toContain("$140");
+    expect(html).toContain("в год, без автопродления");
+    expect(html).toContain("30 проверок в месяц");
     expect(html).toContain("Ролики до 3 минут");
     expect(html).toContain("Тренер — 50 сообщений в день");
     expect(html).toContain("/login?mode=signup");

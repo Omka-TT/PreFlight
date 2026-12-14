@@ -83,6 +83,7 @@ def read_billing(user: CurrentUser, db: DbSession, clock: ClockDep) -> BillingOu
             currency=offer.currency,
             days=offer.days,
             reviews=offer.reviews,
+            reviews_every_days=offer.reviews_every_days,
             max_video_sec=plans.billing.paid_max_video_sec,
             coach_messages_per_day=plans.limits_for(offer.plan).coach_messages_per_day,
             free_reviews=plans.billing.free.reviews_lifetime,

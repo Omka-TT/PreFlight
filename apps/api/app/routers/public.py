@@ -81,6 +81,7 @@ def public_plans(response: Response) -> PublicPlansOut:
         currency=billing.offer.currency,
         days=billing.offer.days,
         paid_reviews=billing.offer.reviews,
+        paid_reviews_every_days=billing.offer.reviews_every_days,
         paid_max_video_sec=billing.paid_max_video_sec,
         paid_coach_per_day=plans.plans[billing.offer.plan].coach_messages_per_day,
         free_reviews=billing.free.reviews_lifetime,

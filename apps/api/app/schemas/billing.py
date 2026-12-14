@@ -12,6 +12,8 @@ class OfferOut(BaseModel):
     currency: str
     days: int
     reviews: int
+    # Проверки обновляются каждые столько дней (30 — «в месяц»); None — reviews на весь срок.
+    reviews_every_days: int | None
     max_video_sec: int
     coach_messages_per_day: int
     # Бесплатно: проверок за всё время и длина ролика.

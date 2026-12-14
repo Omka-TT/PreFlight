@@ -25,6 +25,7 @@ import { Logo } from "@/components/logo";
 import { Reveal, StaggerItem, StaggerList } from "@/components/motion";
 import type { PublicPlans } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { formatMoney, isMonthly, isYear } from "@/lib/money";
 import { countRu, durationRu } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 
@@ -45,10 +46,6 @@ function Highlighted({ value }: { value: string }) {
       part
     ),
   );
-}
-
-function currency(code: string): string {
-  return (text.currency as Record<string, string>)[code] ?? code;
 }
 
 function Section({
@@ -359,7 +356,12 @@ function Pricing({ plans }: { plans: PublicPlans | null }) {
   const proItems = [
     ...(plans
       ? [
-          formatMessage(pro.reviews, { reviews: countRu(plans.paid_reviews, units.reviews) }),
+          formatMessage(
+            isMonthly(plans.paid_reviews_every_days) ? pro.reviewsMonthly : pro.reviews,
+            {
+              reviews: countRu(plans.paid_reviews, units.reviews),
+            },
+          ),
           formatMessage(pro.length, { length: durationRu(plans.paid_max_video_sec, units) }),
           formatMessage(pro.coach, { coach: countRu(plans.paid_coach_per_day, units.messages) }),
         ]
@@ -373,15 +375,21 @@ function Pricing({ plans }: { plans: PublicPlans | null }) {
       <StaggerList className="mx-auto grid max-w-4xl gap-6 md:grid-cols-2">
         <PlanCard
           name={free.name}
-          price={plans ? `0 ${currency(plans.currency)}` : null}
+          price={plans ? formatMoney(0, plans.currency) : null}
           period={free.period}
           items={freeItems}
           cta={free.cta}
         />
         <PlanCard
           name={pro.name}
-          price={plans ? `${plans.price} ${currency(plans.currency)}` : null}
-          period={plans ? formatMessage(pro.period, { days: plans.days }) : ""}
+          price={plans ? formatMoney(plans.price, plans.currency) : null}
+          period={
+            plans
+              ? isYear(plans.days)
+                ? pro.periodYear
+                : formatMessage(pro.period, { days: plans.days })
+              : ""
+          }
           items={proItems}
           cta={pro.cta}
           highlighted

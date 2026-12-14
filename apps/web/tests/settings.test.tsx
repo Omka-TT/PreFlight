@@ -126,10 +126,11 @@ describe("плашки режима разработки", () => {
 
 describe("тариф и оплата", () => {
   const offer = {
-    price: 1000,
-    currency: "KGS",
-    days: 30,
+    price: 140,
+    currency: "USD",
+    days: 365,
     reviews: 30,
+    reviews_every_days: 30,
     max_video_sec: 180,
     coach_messages_per_day: 50,
     free_reviews: 3,
@@ -139,9 +140,9 @@ describe("тариф и оплата", () => {
   const payment = {
     id: "11111111-1111-4111-8111-111111111111",
     payment_code: "PAY-7K2Q9M",
-    amount: 1000,
-    currency: "KGS",
-    days: 30,
+    amount: 140,
+    currency: "USD",
+    days: 365,
     reviews: 30,
     status: "pending" as const,
     submitted: false,
@@ -164,7 +165,9 @@ describe("тариф и оплата", () => {
   it("предложение из plans.yaml и кнопка «Оплатить»", async () => {
     const html = await page({ offer, access, payment: null });
     expect(html).toContain("Оплатить");
-    expect(html).toContain("До 30 проверок роликов");
+    expect(html).toContain("$140");
+    expect(html).toContain("в год");
+    expect(html).toContain("До 30 проверок роликов в месяц");
     expect(html).toContain("Ролики до 3 минут");
     expect(html).toContain("Без автопродления");
   });
@@ -173,6 +176,8 @@ describe("тариф и оплата", () => {
     const html = await page({ offer, access, payment });
     expect(html).toContain('src="/images/qr-payment.png"');
     expect(html).toContain("PAY-7K2Q9M");
+    expect(html).toContain("$140");
+    expect(html).toContain("30 проверок каждый месяц");
     expect(html).toContain("Укажи этот код в комментарии к переводу или просто прикрепи чек.");
     expect(html).toContain("Я оплатил");
   });
@@ -181,5 +186,11 @@ describe("тариф и оплата", () => {
     const html = await page({ offer, access, payment: { ...payment, submitted: true } });
     expect(html).toContain("Платёж отправлен на проверку");
     expect(html).toContain("Обычно это занимает 1–5 минут");
+  });
+
+  it("старый платёж в сомах показывается в сомах", async () => {
+    const { formatMoney } = await import("@/lib/money");
+    expect(formatMoney(1000, "KGS")).toMatch(/^1\s000 сом$/);
+    expect(formatMoney(140, "USD")).toBe("$140");
   });
 });

@@ -111,7 +111,9 @@ def main() -> int:
                 granted_by="script",
             )
             print(
-                f"Доступ выдан: {offer.days} дн., {offer.reviews} проверок ({payment.payment_code})"
+                f"Доступ выдан: {offer.days} дн., {offer.reviews} проверок"
+                + (f" каждые {offer.reviews_every_days} дн." if offer.reviews_every_days else "")
+                + f" ({payment.payment_code})"
             )
             return 0
     finally:

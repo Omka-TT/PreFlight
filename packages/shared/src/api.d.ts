@@ -1479,6 +1479,8 @@ export interface components {
             price: number;
             /** Reviews */
             reviews: number;
+            /** Reviews Every Days */
+            reviews_every_days: number | null;
         };
         /**
          * OnboardingRequest
@@ -1814,6 +1816,8 @@ export interface components {
             paid_max_video_sec: number;
             /** Paid Reviews */
             paid_reviews: number;
+            /** Paid Reviews Every Days */
+            paid_reviews_every_days: number | null;
             /** Price */
             price: number;
         };

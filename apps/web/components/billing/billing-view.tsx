@@ -1,6 +1,6 @@
 "use client";
 
-import { dateFormat, numberFormat } from "@/lib/format";
+import { dateFormat } from "@/lib/format";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
@@ -27,6 +27,7 @@ import {
 } from "@/lib/api-client";
 import type { Billing, Payment } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
+import { formatMoney, isMonthly, isYear } from "@/lib/money";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 import { uploadFileToSignedUrl } from "@/lib/upload";
 import { copyText } from "@/lib/clipboard";
@@ -44,7 +45,6 @@ const RECEIPT_MAX_BYTES = 5 * 1024 * 1024;
 const STATUS_POLL_MS = 4_000;
 
 const dateFormatter = dateFormat({ dateStyle: "long" });
-const priceFormatter = numberFormat();
 
 async function token(): Promise<string> {
   const value = await getBrowserAccessToken();
@@ -125,15 +125,22 @@ export function BillingView() {
           </p>
           <p className="mt-3 flex items-baseline gap-2">
             <span className="text-5xl font-bold tracking-tight">
-              {priceFormatter.format(offer.price)}
+              {formatMoney(offer.price, offer.currency)}
             </span>
             <span className="text-muted-foreground text-lg">
-              {formatMessage(text.perDays, { currency: text.som, days: offer.days })}
+              {isYear(offer.days)
+                ? text.perYear
+                : formatMessage(text.perDays, { days: offer.days })}
             </span>
           </p>
           <StaggerList className="mt-6 space-y-2.5">
             {[
-              formatMessage(text.featureReviews, { reviews: offer.reviews }),
+              formatMessage(
+                isMonthly(offer.reviews_every_days)
+                  ? text.featureReviewsMonthly
+                  : text.featureReviews,
+                { reviews: offer.reviews },
+              ),
               formatMessage(text.featureLength, { minutes: offer.max_video_sec / 60 }),
               formatMessage(text.featureCoach, { messages: offer.coach_messages_per_day }),
               text.featureCompare,
@@ -305,7 +312,11 @@ function PaymentPanel({
         </div>
         <h2 className="mt-4 text-xl font-semibold">{text.approved}</h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          {formatMessage(text.approvedHint, { days: payment.days, reviews: payment.reviews })}
+          {formatMessage(
+            // Срок дольше месяца выдаётся помесячными отрезками (billing.offer.reviews_every_days).
+            payment.days > 30 ? text.approvedHintMonthly : text.approvedHint,
+            { days: payment.days, reviews: payment.reviews },
+          )}
         </p>
       </section>
     );
@@ -386,7 +397,7 @@ function PaymentPanel({
           <div>
             <p className="text-muted-foreground text-sm">{text.amount}</p>
             <p className="text-3xl font-bold tracking-tight">
-              {priceFormatter.format(payment.amount)} {text.som}
+              {formatMoney(payment.amount, payment.currency)}
             </p>
           </div>
           <div>
@@ -471,10 +482,13 @@ function PaymentPanel({
               : text.paid}
           </Button>
           <p className="text-muted-foreground text-xs">
-            {formatMessage(text.whatYouGet, {
-              days: offer.days,
-              reviews: offer.reviews,
-            })}
+            {formatMessage(
+              isMonthly(offer.reviews_every_days) ? text.whatYouGetMonthly : text.whatYouGet,
+              {
+                days: offer.days,
+                reviews: offer.reviews,
+              },
+            )}
           </p>
         </div>
       </div>

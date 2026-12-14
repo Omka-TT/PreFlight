@@ -1,6 +1,7 @@
 """Оплата по QR с подтверждением в Telegram: платёж, чек, «Я оплатил», кнопки админа, период."""
 
 import datetime as dt
+import itertools
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -106,9 +107,9 @@ def test_payment_has_code_and_offer_snapshot_and_is_reused(
     assert first["payment_code"] == again["payment_code"]
     assert first["payment_code"].startswith("PAY-") and len(first["payment_code"]) == 10
     assert (first["amount"], first["currency"], first["days"], first["reviews"]) == (
-        1000,
-        "KGS",
-        30,
+        140,
+        "USD",
+        365,
         30,
     )
     assert first["status"] == "pending" and first["submitted"] is False
@@ -146,7 +147,7 @@ def test_submit_with_receipt_notifies_admin_once(
     message = telegram.sent[0]
     assert message["chat_id"] == ADMIN
     assert message["photo"] == b"png-bytes"
-    assert "1000 KGS" in message["text"] and "a@example.com" in message["text"]
+    assert "140 USD" in message["text"] and "a@example.com" in message["text"]
     assert payment["payment_code"] in message["text"]
     assert message["buttons"] == [
         ("✅ Подтвердить", f"approve_{payment['id']}"),
@@ -184,7 +185,7 @@ def test_telegram_down_leaves_payment_unsent_and_retry_works(
     assert len(telegram.sent) == 1
 
 
-def test_approve_grants_one_period_and_extends_existing(
+def test_approve_grants_monthly_periods_and_extends_existing(
     client: TestClient, db: Session, auth_headers: AuthHeaders, telegram: FakeTelegram
 ) -> None:
     headers = auth_headers(USER_A)
@@ -211,11 +212,15 @@ def test_approve_grants_one_period_and_extends_existing(
     periods = db.scalars(
         select(AccessPeriod).where(AccessPeriod.user_id == USER_A).order_by(AccessPeriod.ends_at)
     ).all()
-    assert len(periods) == 2
-    new = periods[-1]
-    assert new.starts_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=5)
-    assert new.ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=35)
-    assert new.reviews_limit == 30
+    # Год, 30 проверок в месяц: 12 отрезков (11 по 30 дней и 35), каждый со своим лимитом.
+    assert len(periods) == 13
+    new = periods[1:]
+    assert new[0].starts_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=5)
+    assert new[0].ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=35)
+    assert new[-1].ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=370)
+    assert all(a.ends_at == b.starts_at for a, b in itertools.pairwise(new))
+    assert [p.reviews_limit for p in new] == [30] * 12
+    assert [p.payment_id is not None for p in new] == [True] + [False] * 11
     stored = db.get(Payment, uuid.UUID(payment["id"]))
     assert stored is not None and stored.status == "approved" and stored.decided_by == str(ADMIN)
     assert telegram.closed[0]["text"].endswith("✅ Подтверждено")
@@ -224,6 +229,11 @@ def test_approve_grants_one_period_and_extends_existing(
     assert status["status"] == "approved"
     access = client.get("/api/v1/billing", headers=headers).json()["access"]
     assert access["active"] is True and access["reviews_left"] == 20
+    # Через месяц — новые 30 проверок, конец доступа — через год от продления.
+    later = billing_service.access_summary(db, USER_A, NOW + dt.timedelta(days=40))
+    assert later.active and later.reviews_left == 30
+    assert later.ends_at is not None
+    assert later.ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=370)
     kinds = {e.kind for e in db.scalars(select(UsageEvent).where(UsageEvent.user_id == USER_A))}
     assert {"payment_submitted", "access_granted"} <= kinds
 
@@ -331,3 +341,11 @@ def test_submit_without_bot_token_is_clear_503(
     get_telegram.cache_clear()
     assert response.status_code == 503
     assert "Оплата временно недоступна" in response.json()["detail"]
+
+
+def test_period_lengths_split_the_paid_term() -> None:
+    assert billing_service.period_lengths(365, 30) == [30] * 11 + [35]
+    assert billing_service.period_lengths(30, 30) == [30]
+    assert billing_service.period_lengths(30, None) == [30]
+    assert billing_service.period_lengths(59, 30) == [59]
+    assert sum(billing_service.period_lengths(400, 30)) == 400

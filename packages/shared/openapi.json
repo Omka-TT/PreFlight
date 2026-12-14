@@ -1661,6 +1661,17 @@
           "reviews": {
             "title": "Reviews",
             "type": "integer"
+          },
+          "reviews_every_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviews Every Days"
           }
         },
         "required": [
@@ -1668,6 +1679,7 @@
           "currency",
           "days",
           "reviews",
+          "reviews_every_days",
           "max_video_sec",
           "coach_messages_per_day",
           "free_reviews",
@@ -2599,6 +2611,17 @@
             "title": "Paid Reviews",
             "type": "integer"
           },
+          "paid_reviews_every_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Reviews Every Days"
+          },
           "price": {
             "title": "Price",
             "type": "integer"
@@ -2609,6 +2632,7 @@
           "currency",
           "days",
           "paid_reviews",
+          "paid_reviews_every_days",
           "paid_max_video_sec",
           "paid_coach_per_day",
           "free_reviews",
