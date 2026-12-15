@@ -429,7 +429,8 @@ export interface paths {
         put?: never;
         /**
          * Open Payment
-         * @description Платёж «на проверке» с кодом для комментария к переводу (повтор вернёт тот же).
+         * @description Платёж «на проверке» по выбранному тарифу (без тела — Creator) с кодом для комментария
+         *     к переводу. Повтор вернёт тот же; цену берёт сервер из plans.yaml, не из запроса.
          */
         post: operations["open_payment_api_v1_payments_post"];
         delete?: never;
@@ -861,6 +862,8 @@ export interface components {
             active: boolean;
             /** Ends At */
             ends_at: string | null;
+            /** Plan */
+            plan?: string | null;
             /** Reviews Left */
             reviews_left: number;
             /** Reviews Limit */
@@ -946,6 +949,8 @@ export interface components {
         BillingOut: {
             access: components["schemas"]["AccessOut"];
             offer: components["schemas"]["OfferOut"];
+            /** Offers */
+            offers: components["schemas"]["OfferOut"][];
             payment: components["schemas"]["PaymentOut"] | null;
         };
         /** BrandProfileIn */
@@ -1460,7 +1465,7 @@ export interface components {
         };
         /**
          * OfferOut
-         * @description Что даёт оплата (из config/plans.yaml).
+         * @description Что даёт оплата (из config/plans.yaml, billing.offers).
          */
         OfferOut: {
             /** Coach Messages Per Day */
@@ -1469,12 +1474,21 @@ export interface components {
             currency: string;
             /** Days */
             days: number;
+            /** Free Coach Messages Per Day */
+            free_coach_messages_per_day: number;
             /** Free Max Video Sec */
             free_max_video_sec: number;
             /** Free Reviews */
             free_reviews: number;
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "creator" | "pro";
             /** Max Video Sec */
             max_video_sec: number;
+            /** Plan */
+            plan: string;
             /** Price */
             price: number;
             /** Reviews */
@@ -1512,6 +1526,15 @@ export interface components {
             /** Platforms */
             platforms: ("tiktok" | "youtube_shorts" | "instagram_reels")[];
         };
+        /** OpenPaymentRequest */
+        OpenPaymentRequest: {
+            /**
+             * Offer
+             * @default creator
+             * @enum {string}
+             */
+            offer: "creator" | "pro";
+        };
         /** PaymentOut */
         PaymentOut: {
             /** Amount */
@@ -1536,6 +1559,8 @@ export interface components {
             id: string;
             /** Payment Code */
             payment_code: string;
+            /** Plan */
+            plan: string;
             /** Reviews */
             reviews: number;
             /**
@@ -1795,6 +1820,27 @@ export interface components {
             /** Version Number */
             version_number?: number | null;
         };
+        /** PublicOfferOut */
+        PublicOfferOut: {
+            /** Coach Per Day */
+            coach_per_day: number;
+            /** Currency */
+            currency: string;
+            /** Days */
+            days: number;
+            /** Key */
+            key: string;
+            /** Max Video Sec */
+            max_video_sec: number;
+            /** Plan */
+            plan: string;
+            /** Price */
+            price: number;
+            /** Reviews */
+            reviews: number;
+            /** Reviews Every Days */
+            reviews_every_days: number | null;
+        };
         /**
          * PublicPlansOut
          * @description Предложение для лендинга (значения — config/plans.yaml, раздел billing).
@@ -1810,6 +1856,11 @@ export interface components {
             free_max_video_sec: number;
             /** Free Reviews */
             free_reviews: number;
+            /**
+             * Offers
+             * @default []
+             */
+            offers: components["schemas"]["PublicOfferOut"][];
             /** Paid Coach Per Day */
             paid_coach_per_day: number;
             /** Paid Max Video Sec */
@@ -2950,7 +3001,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OpenPaymentRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -2959,6 +3014,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaymentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

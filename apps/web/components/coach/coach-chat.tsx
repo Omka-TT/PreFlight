@@ -35,6 +35,13 @@ import {
   type AgentEvent,
 } from "@/lib/agent-stream";
 import { readMeta, segmentMessage } from "@/lib/coach-format";
+import {
+  isFreshAnswer,
+  markFreshAnswer,
+  parseHighlights,
+  stripHighlights,
+} from "@/lib/coach-highlights";
+import { staggerStyle } from "@/lib/motion";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { coachErrorText } from "@/lib/user-errors";
 import { formatTimecode, formatViews, PROJECT_STATUS_QUERY_KEY } from "@/lib/review-query";
@@ -276,6 +283,9 @@ export function CoachChat({
         setLive((state) =>
           state ? { ...state, actions: [...state.actions, event.action] } : state,
         );
+      } else if (event.type === "done") {
+        // Выделения этого ответа прорисуются один раз, когда он появится в переписке.
+        markFreshAnswer(event.message.id);
       } else if (event.type === "error") {
         failure = {
           message: coachErrorText(event.code, event.message),
@@ -644,6 +654,8 @@ function MessageBubble({
   onAdvice?: (adviceId: string) => void;
 }) {
   const meta = readMeta(message.meta);
+  // Только что пришедший ответ — выделения прорисовываются; история — сразу целиком.
+  const [animate] = useState(() => isFreshAnswer(message.id));
   if (message.role === "user") {
     return (
       <div className="animate-rise-in flex justify-end">
@@ -665,6 +677,7 @@ function MessageBubble({
           adviceIds={meta.adviceIds}
           onSeek={onSeek}
           onAdvice={onAdvice}
+          animate={animate}
         />
       </div>
       {meta.replaced ? <p className="text-muted-foreground text-xs">{text.replaced}</p> : null}
@@ -697,7 +710,8 @@ function LiveBubble({ live, plain = false }: { live: LiveAnswer; plain?: boolean
       <div className={cn("animate-fade-in space-y-2", !plain && "sm:max-w-[92%]")}>
         {live.text ? (
           <div className={plain ? ANSWER_PLAIN : ANSWER_BUBBLE}>
-            {live.text}
+            {/* Метки выделений во время потока не показываются: линии — в готовом ответе. */}
+            {stripHighlights(live.text)}
             {/* Ответ ещё пишется: точки в конце текста. */}
             {!status ? (
               <span className="sr-only" role="status">
@@ -742,7 +756,46 @@ function TypingDots({ className }: { className?: string }) {
   );
 }
 
+const HIGHLIGHT_CLASS = {
+  marker: "hl hl-marker",
+  gradient: "hl hl-gradient",
+  accent: "hl hl-accent",
+} as const;
+
+/** Ответ тренера: выделения (==фраза==) — React-элементами поверх обычного текста, внутри них
+ * тайм-коды и ссылки на советы работают как везде. HTML из ответа не вставляется. */
 function RichText({
+  animate = false,
+  ...props
+}: {
+  content: string;
+  timecodes: number[];
+  adviceIds: string[];
+  onSeek?: (seconds: number) => void;
+  onAdvice?: (adviceId: string) => void;
+  animate?: boolean;
+}) {
+  return (
+    <>
+      {parseHighlights(props.content).map((part, index) =>
+        part.kind === "plain" ? (
+          <Segments key={index} {...props} content={part.text} />
+        ) : (
+          <span
+            key={index}
+            data-highlight={part.style}
+            className={cn(HIGHLIGHT_CLASS[part.style], animate && "hl-draw")}
+            style={animate ? staggerStyle(part.index) : undefined}
+          >
+            <Segments {...props} content={part.text} />
+          </span>
+        ),
+      )}
+    </>
+  );
+}
+
+function Segments({
   content,
   timecodes,
   adviceIds,

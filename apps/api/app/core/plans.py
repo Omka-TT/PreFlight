@@ -11,6 +11,12 @@ from app.core.config import get_settings
 
 PlanName = Literal["free", "starter", "pro"]
 PLAN_NAMES: tuple[PlanName, ...] = get_args(PlanName)
+# Порядок тарифов: выше — больше лимиты; действует самый высокий оплаченный период.
+PLAN_RANK: dict[str, int] = {"free": 0, "starter": 1, "pro": 2}
+# Платные предложения на странице «Тариф» (billing.offers в plans.yaml).
+OfferKey = Literal["creator", "pro"]
+OFFER_KEYS: tuple[OfferKey, ...] = get_args(OfferKey)
+DEFAULT_OFFER: OfferKey = "creator"
 
 
 class PlanLimits(BaseModel):
@@ -83,10 +89,25 @@ class ReceiptConfig(BaseModel):
 class BillingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    offer: BillingOffer
+    offers: dict[OfferKey, BillingOffer]
     free: FreeAllowanceConfig
     paid_max_video_sec: int = Field(gt=0)
     receipt: ReceiptConfig
+
+    @model_validator(mode="after")
+    def _all_offers_present(self) -> "BillingConfig":
+        missing = [key for key in OFFER_KEYS if key not in self.offers]
+        if missing:
+            raise ValueError(f"В plans.yaml нет предложений: {', '.join(missing)}")
+        return self
+
+    @property
+    def offer(self) -> BillingOffer:
+        """Предложение по умолчанию (Creator): для старых клиентов и лендинга без выбора."""
+        return self.offers[DEFAULT_OFFER]
+
+    def offer_key_for_plan(self, plan: str) -> OfferKey | None:
+        return next((key for key in OFFER_KEYS if self.offers[key].plan == plan), None)
 
 
 class PlansConfig(BaseModel):

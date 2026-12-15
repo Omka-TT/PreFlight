@@ -4,10 +4,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.plans import DEFAULT_OFFER, OfferKey
+
 
 class OfferOut(BaseModel):
-    """Что даёт оплата (из config/plans.yaml)."""
+    """Что даёт оплата (из config/plans.yaml, billing.offers)."""
 
+    # Предложение (creator, pro) и внутренний тариф (starter, pro).
+    key: OfferKey
+    plan: str
     price: int
     currency: str
     days: int
@@ -19,10 +24,13 @@ class OfferOut(BaseModel):
     # Бесплатно: проверок за всё время и длина ролика.
     free_reviews: int
     free_max_video_sec: int
+    free_coach_messages_per_day: int
 
 
 class AccessOut(BaseModel):
     active: bool
+    # Тариф действующего периода (starter — Creator, pro — Pro); None — доступа нет.
+    plan: str | None = None
     # Конец доступа с учётом уже оплаченных следующих периодов.
     ends_at: dt.datetime | None
     reviews_left: int
@@ -36,6 +44,7 @@ class PaymentOut(BaseModel):
     currency: str
     days: int
     reviews: int
+    plan: str
     status: Literal["pending", "approved", "rejected"]
     # Отправлен ли админу («Я оплатил» нажат и Telegram принял сообщение).
     submitted: bool
@@ -45,10 +54,18 @@ class PaymentOut(BaseModel):
 
 
 class BillingOut(BaseModel):
+    # Предложение по умолчанию (Creator) — для совместимости; все тарифы — в offers.
     offer: OfferOut
+    offers: list[OfferOut]
     access: AccessOut
     # Платёж «на проверке» (черновик или отправленный), если есть.
     payment: PaymentOut | None
+
+
+class OpenPaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offer: OfferKey = DEFAULT_OFFER
 
 
 class ReceiptUploadRequest(BaseModel):

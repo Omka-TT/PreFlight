@@ -35,7 +35,7 @@ from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
 from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
 from app.services import jobs as jobs_service
-from app.services.agent import answer_format, labels, wordcheck
+from app.services.agent import answer_format, highlights, labels, wordcheck
 from app.services.agent.greeting import CODE_MODEL
 from app.services.agent.guard import MIN_STRIPPED_CHARS, KnownRefs, PromiseFilter, check_links
 from app.services.agent.hook_facts import HookVocabulary, build_vocabulary, invented_in_answer
@@ -349,6 +349,11 @@ def run_answer(
             break
 
         final_text = coded or "\n\n".join(texts).strip() or EMPTY_ANSWER
+        # Выделения ==фраза== снимаются до проверок и возвращаются к тем же фразам в конце
+        # (highlights.py); у ответов кода выделений нет.
+        final_text, marks = highlights.extract(final_text)
+        if coded is not None:
+            marks = []
         if promises.violates(final_text):
             replaced = True
             final_text = SAFE_FALLBACK
@@ -377,8 +382,10 @@ def run_answer(
             except ExternalServiceError as exc:
                 log_provider_error("Не удалось переписать ответ", exc, run.id, 0)
                 fixed = ""
+            fixed, fixed_marks = highlights.extract(fixed)
             if fixed and not promises.violates(fixed):
                 final_text = fixed
+                marks = fixed_marks
                 quality["rewritten"] = True
                 yield {"type": "replace", "text": final_text}
             remains = _problems(final_text, config, ctx.refs, known_numbers, hook)
@@ -422,6 +429,8 @@ def run_answer(
             quality["lite_substitute"] = totals.model
         # Постоянные тексты кода (безопасный ответ, «нет данных») — на языке пользователя.
         shown_text = translate(links.text, setup.locale)
+        if status == "completed" and marks:
+            shown_text = highlights.apply(shown_text, marks)
         saved = _save_answer(db, run, setup, shown_text, links, ctx.actions, replaced)
         saved.meta = {**(saved.meta or {}), **quality}
         if setup.locale == "ru":

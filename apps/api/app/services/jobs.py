@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any, cast, get_args
 
-from sqlalchemy import Engine, select, update
+from sqlalchemy import ColumnElement, Engine, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
@@ -156,7 +156,7 @@ def enqueue_review(
         return existing
 
     # Лимит и постановка — одна транзакция под блокировкой строки профиля.
-    entitlements.require_available(db, user.id, user.email, plans, now(), lock=True)
+    ent = entitlements.require_available(db, user.id, user.email, plans, now(), lock=True)
 
     options: dict[str, Any] = project.options or {}
     language = options.get("language")
@@ -176,6 +176,8 @@ def enqueue_review(
             "report_language": report_language,
             # Снимок профиля канала: разбор учитывает профиль на момент нажатия.
             "channel": brand_service.brand_context(brand_service.get_brand(db, user.id)),
+            # Приоритет очереди по тарифу на момент нажатия: Pro 2, Creator 1, бесплатно 0.
+            "priority": entitlements.queue_priority(ent),
         },
         created_at=now(),
     )
@@ -195,12 +197,19 @@ def enqueue_review(
     return job
 
 
+def queue_priority_column() -> ColumnElement[int]:
+    """payload.priority как число; у старых задач без поля — 0."""
+    value = Job.payload["priority"].as_integer()
+    return func.coalesce(value, 0)
+
+
 def claim_next(db: Session, *, now: Clock = utc_now) -> Job | None:
-    """Берёт самую старую задачу из очереди. SKIP LOCKED: два воркера не возьмут одну."""
+    """Берёт задачу из очереди: сначала по приоритету тарифа (payload.priority: Pro 2,
+    Creator 1, бесплатно 0), затем самую старую. SKIP LOCKED: два воркера не возьмут одну."""
     job = db.scalar(
         select(Job)
         .where(Job.status == "queued")
-        .order_by(Job.created_at)
+        .order_by(queue_priority_column().desc(), Job.created_at)
         .limit(1)
         .with_for_update(skip_locked=True)
     )

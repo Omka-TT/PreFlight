@@ -165,6 +165,18 @@ class PublicReportOut(BaseModel):
     markers_available: bool = False
 
 
+class PublicOfferOut(BaseModel):
+    key: str
+    plan: str
+    price: int
+    currency: str
+    days: int
+    reviews: int
+    reviews_every_days: int | None
+    max_video_sec: int
+    coach_per_day: int
+
+
 class PublicPlansOut(BaseModel):
     """Предложение для лендинга (значения — config/plans.yaml, раздел billing)."""
 
@@ -179,3 +191,5 @@ class PublicPlansOut(BaseModel):
     free_reviews: int
     free_max_video_sec: int
     free_coach_per_day: int
+    # Все платные тарифы (Creator, Pro); поля выше — Creator, для совместимости.
+    offers: list[PublicOfferOut] = []

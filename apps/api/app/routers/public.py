@@ -11,7 +11,7 @@ from app.core.plans import get_plans
 from app.core.rate_limit import RateLimiter
 from app.db.session import DbSession
 from app.routers.reviews import csv_response
-from app.schemas.versions import PublicPlansOut, PublicReportOut
+from app.schemas.versions import PublicOfferOut, PublicPlansOut, PublicReportOut
 from app.services import jobs as jobs_service
 from app.services import shares as shares_service
 
@@ -87,4 +87,18 @@ def public_plans(response: Response) -> PublicPlansOut:
         free_reviews=billing.free.reviews_lifetime,
         free_max_video_sec=billing.free.max_video_sec,
         free_coach_per_day=plans.plans["free"].coach_messages_per_day,
+        offers=[
+            PublicOfferOut(
+                key=key,
+                plan=offer.plan,
+                price=offer.price,
+                currency=offer.currency,
+                days=offer.days,
+                reviews=offer.reviews,
+                reviews_every_days=offer.reviews_every_days,
+                max_video_sec=billing.paid_max_video_sec,
+                coach_per_day=plans.plans[offer.plan].coach_messages_per_day,
+            )
+            for key, offer in billing.offers.items()
+        ],
     )

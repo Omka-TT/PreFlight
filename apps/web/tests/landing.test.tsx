@@ -20,16 +20,40 @@ function withProviders(node: ReactNode): ReactNode {
 }
 
 const plans: PublicPlans = {
-  price: 140,
-  currency: "USD",
-  days: 365,
+  price: 399,
+  currency: "KGS",
+  days: 30,
   paid_reviews: 30,
-  paid_reviews_every_days: 30,
+  paid_reviews_every_days: null,
   paid_max_video_sec: 180,
   paid_coach_per_day: 50,
   free_reviews: 3,
   free_max_video_sec: 90,
   free_coach_per_day: 10,
+  offers: [
+    {
+      key: "creator",
+      plan: "starter",
+      price: 399,
+      currency: "KGS",
+      days: 30,
+      reviews: 30,
+      reviews_every_days: null,
+      max_video_sec: 180,
+      coach_per_day: 50,
+    },
+    {
+      key: "pro",
+      plan: "pro",
+      price: 699,
+      currency: "KGS",
+      days: 30,
+      reviews: 100,
+      reviews_every_days: null,
+      max_video_sec: 180,
+      coach_per_day: 100,
+    },
+  ],
 };
 
 const units = {
@@ -64,11 +88,24 @@ describe("лендинг", () => {
     expect(html).toContain("Всем привет, сегодня расскажу…");
     expect(html).toContain("Диагностика на основе анализа видео. Не гарантирует результат");
     expect(html).toContain("3 проверки бесплатно");
-    expect(html).toContain("$140");
-    expect(html).toContain("в год, без автопродления");
+    // Три тарифа: Free, Creator (рекомендуемый), Pro; цены и лимиты — из API.
+    for (const plan of ['data-plan="free"', 'data-plan="creator"', 'data-plan="pro"']) {
+      expect(html).toContain(plan);
+    }
+    expect(html).toMatch(/399<span[^>]*>сом<\/span>/);
+    expect(html).toMatch(/699<span[^>]*>сом<\/span>/);
+    expect(html).toContain("в месяц");
+    expect(html).toContain("Рекомендуем");
+    expect(html).toContain("3 проверки за всё время");
     expect(html).toContain("30 проверок в месяц");
+    expect(html).toContain("100 проверок в месяц");
     expect(html).toContain("Ролики до 3 минут");
-    expect(html).toContain("Тренер — 50 сообщений в день");
+    expect(html).toContain("ИИ-тренер — 50 сообщений в день");
+    expect(html).toContain("ИИ-тренер — 100 сообщений в день");
+    expect(html).toContain("Приоритетная обработка в очереди");
+    // Поддержка ещё не сделана — только в блоке «Скоро».
+    expect(html).toMatch(/Скоро<\/p><ul[^>]*><li[^>]*>.*Приоритетная поддержка/);
+    expect(html).not.toContain("удержан");
     expect(html).toContain("/login?mode=signup");
     expect(html).toContain("/legal/privacy");
     // Витрина возможностей (полировка 01.12.2026): продюсер, профиль канала, контент-план, языки.
@@ -88,6 +125,7 @@ describe("лендинг", () => {
     const { Landing } = await import("@/components/landing/landing");
     const html = renderToStaticMarkup(withProviders(<Landing plans={null} />));
     expect(html).toContain("Бесплатный старт · без привязки карты");
-    expect(html).not.toContain("1000");
+    expect(html).not.toContain("399");
+    expect(html).not.toContain('data-plan="creator"');
   });
 });

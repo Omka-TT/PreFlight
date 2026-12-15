@@ -727,6 +727,32 @@ def test_paid_period_covers_longer_video_and_is_charged(
     assert db.get(FreeAllowance, email_hash(_email(USER_A))) is None
 
 
+def test_paid_plans_go_first_in_the_queue(
+    client: TestClient,
+    auth_headers: AuthHeaders,
+    storage: FakeStorage,
+    clip: Path,
+    clock: Clock,
+    db: Session,
+) -> None:
+    """Pro (priority 2) раньше бесплатной задачи, поставленной раньше; старые задачи без
+    поля priority считаются бесплатными."""
+    free_project = _project(client, auth_headers, storage, clip, USER_B)
+    response = client.post(f"/api/v1/projects/{free_project}/review", headers=auth_headers(USER_B))
+    assert response.status_code == 202, response.text
+    clock.advance(seconds=5)
+    grant_pro(db, USER_A)
+    pro_project = _project(client, auth_headers, storage, clip)
+    _start(client, auth_headers, pro_project)
+
+    first = jobs_service.claim_next(db, now=clock)
+    second = jobs_service.claim_next(db, now=clock)
+    assert first is not None and second is not None
+    assert (str(first.project_id), first.payload["priority"]) == (pro_project, 2)
+    assert (str(second.project_id), second.payload["priority"]) == (free_project, 0)
+    assert second.created_at < first.created_at
+
+
 def test_stale_running_job_is_requeued_then_failed(
     client: TestClient,
     auth_headers: AuthHeaders,

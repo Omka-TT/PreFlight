@@ -19,6 +19,17 @@
             ],
             "title": "Ends At"
           },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan"
+          },
           "reviews_left": {
             "title": "Reviews Left",
             "type": "integer"
@@ -246,6 +257,13 @@
           "offer": {
             "$ref": "#/components/schemas/OfferOut"
           },
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/OfferOut"
+            },
+            "title": "Offers",
+            "type": "array"
+          },
           "payment": {
             "anyOf": [
               {
@@ -259,6 +277,7 @@
         },
         "required": [
           "offer",
+          "offers",
           "access",
           "payment"
         ],
@@ -1628,7 +1647,7 @@
         "type": "object"
       },
       "OfferOut": {
-        "description": "Что даёт оплата (из config/plans.yaml).",
+        "description": "Что даёт оплата (из config/plans.yaml, billing.offers).",
         "properties": {
           "coach_messages_per_day": {
             "title": "Coach Messages Per Day",
@@ -1642,6 +1661,10 @@
             "title": "Days",
             "type": "integer"
           },
+          "free_coach_messages_per_day": {
+            "title": "Free Coach Messages Per Day",
+            "type": "integer"
+          },
           "free_max_video_sec": {
             "title": "Free Max Video Sec",
             "type": "integer"
@@ -1650,9 +1673,21 @@
             "title": "Free Reviews",
             "type": "integer"
           },
+          "key": {
+            "enum": [
+              "creator",
+              "pro"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
           "max_video_sec": {
             "title": "Max Video Sec",
             "type": "integer"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
           },
           "price": {
             "title": "Price",
@@ -1675,6 +1710,8 @@
           }
         },
         "required": [
+          "key",
+          "plan",
           "price",
           "currency",
           "days",
@@ -1683,7 +1720,8 @@
           "max_video_sec",
           "coach_messages_per_day",
           "free_reviews",
-          "free_max_video_sec"
+          "free_max_video_sec",
+          "free_coach_messages_per_day"
         ],
         "title": "OfferOut",
         "type": "object"
@@ -1763,6 +1801,22 @@
         "title": "OnboardingRequest",
         "type": "object"
       },
+      "OpenPaymentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "offer": {
+            "default": "creator",
+            "enum": [
+              "creator",
+              "pro"
+            ],
+            "title": "Offer",
+            "type": "string"
+          }
+        },
+        "title": "OpenPaymentRequest",
+        "type": "object"
+      },
       "PaymentOut": {
         "properties": {
           "amount": {
@@ -1807,6 +1861,10 @@
             "title": "Payment Code",
             "type": "string"
           },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
           "reviews": {
             "title": "Reviews",
             "type": "integer"
@@ -1832,6 +1890,7 @@
           "currency",
           "days",
           "reviews",
+          "plan",
           "status",
           "submitted",
           "has_receipt",
@@ -2576,6 +2635,66 @@
         "title": "ProjectStatusOut",
         "type": "object"
       },
+      "PublicOfferOut": {
+        "properties": {
+          "coach_per_day": {
+            "title": "Coach Per Day",
+            "type": "integer"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "max_video_sec": {
+            "title": "Max Video Sec",
+            "type": "integer"
+          },
+          "plan": {
+            "title": "Plan",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "integer"
+          },
+          "reviews": {
+            "title": "Reviews",
+            "type": "integer"
+          },
+          "reviews_every_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviews Every Days"
+          }
+        },
+        "required": [
+          "key",
+          "plan",
+          "price",
+          "currency",
+          "days",
+          "reviews",
+          "reviews_every_days",
+          "max_video_sec",
+          "coach_per_day"
+        ],
+        "title": "PublicOfferOut",
+        "type": "object"
+      },
       "PublicPlansOut": {
         "description": "Предложение для лендинга (значения — config/plans.yaml, раздел billing).",
         "properties": {
@@ -2598,6 +2717,14 @@
           "free_reviews": {
             "title": "Free Reviews",
             "type": "integer"
+          },
+          "offers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PublicOfferOut"
+            },
+            "title": "Offers",
+            "type": "array"
           },
           "paid_coach_per_day": {
             "title": "Paid Coach Per Day",
@@ -4733,8 +4860,25 @@
     },
     "/api/v1/payments": {
       "post": {
-        "description": "Платёж «на проверке» с кодом для комментария к переводу (повтор вернёт тот же).",
+        "description": "Платёж «на проверке» по выбранному тарифу (без тела — Creator) с кодом для комментария\nк переводу. Повтор вернёт тот же; цену берёт сервер из plans.yaml, не из запроса.",
         "operationId": "open_payment_api_v1_payments_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OpenPaymentRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -4745,6 +4889,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "security": [

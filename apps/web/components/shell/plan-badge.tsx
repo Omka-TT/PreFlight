@@ -1,12 +1,22 @@
+import { planName } from "@/components/pricing/plan-cards";
 import { getMessages } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
- * Статус доступа рядом с именем: Pro — пока действует оплаченный период (градиент и свечение),
- * иначе спокойный Free.
+ * Статус доступа рядом с именем: название оплаченного тарифа (Creator или Pro) — пока действует
+ * оплаченный период (градиент и свечение), иначе спокойный Free. plan — из /me (starter, pro).
  */
-export function PlanBadge({ pro, className }: { pro: boolean; className?: string }) {
+export function PlanBadge({
+  pro,
+  plan,
+  className,
+}: {
+  pro: boolean;
+  plan?: string | null;
+  className?: string;
+}) {
   const text = getMessages().profile;
+  const name = pro ? planName(plan === "starter" ? "creator" : "pro") : text.free;
   return (
     <span
       title={pro ? text.proHint : text.freeHint}
@@ -16,7 +26,7 @@ export function PlanBadge({ pro, className }: { pro: boolean; className?: string
         className,
       )}
     >
-      {pro ? text.pro : text.free}
+      {name}
     </span>
   );
 }

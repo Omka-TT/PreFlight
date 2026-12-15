@@ -53,6 +53,9 @@
   /* Главные действия: градиент синий → индиго (решение владельца 29.11.2026), белый текст. */
   --cta-from: #2563eb;
   --cta-to: #4f46e5;
+  /* Выделение главной фразы в ответе тренера: полупрозрачный маркер под текстом. */
+  --highlight-marker: rgb(37 99 235 / 0.16);
+  --highlight-marker-ink: rgb(37 99 235 / 0.26);
   --on-cta: #ffffff;
   /* Стекло карточек и свечение сверху рабочей области. */
   --card-glass: rgb(255 255 255 / 0.8);
@@ -103,6 +106,9 @@
   --hairline: rgb(255 255 255 / 0.06);
   --cta-from: #2563eb;
   --cta-to: #4f46e5;
+  /* Выделение главной фразы в ответе тренера: полупрозрачный маркер под текстом. */
+  --highlight-marker: rgb(96 165 250 / 0.2);
+  --highlight-marker-ink: rgb(96 165 250 / 0.32);
   --on-cta: #ffffff;
   --card-glass: rgb(17 24 39 / 0.6);
   --card-edge: rgb(255 255 255 / 0.08);
@@ -158,6 +164,8 @@
   --animate-scale-in: scale-in 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
   --animate-ring-fill: ring-fill 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
   --animate-bar-fill: bar-fill 650ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* Выделение фразы в ответе тренера прорисовывается слева направо (один раз). */
+  --animate-hl-draw: hl-draw 650ms cubic-bezier(0.3, 0.7, 0.2, 1);
   /* Блик по основной кнопке при наведении — один проход. */
   --animate-shine: shine 700ms ease-out;
   /* Только пока идёт работа: бегущий отрезок на полосе проверки и пунктир зоны загрузки
@@ -246,6 +254,15 @@
     }
   }
 
+  /* Выделение фразы: фон растёт по ширине слева направо. Фон (а не transform), потому что
+     фраза может переноситься на несколько строк: при box-decoration-break: slice фон идёт
+     через все строки по порядку чтения, как маркер. */
+  @keyframes hl-draw {
+    from {
+      background-size: 0% var(--hl-height, 100%);
+    }
+  }
+
   /* Полоса балла растёт от левого края (transform, а не ширина: без перерасчёта вёрстки). */
   @keyframes bar-fill {
     from {
@@ -258,6 +275,54 @@
    элемента). backwards — до старта элемент невидим; после конца анимации fill не действует. */
 @utility stagger {
   animation-delay: calc(min(var(--i, 0), 7) * 60ms);
+  animation-fill-mode: backwards;
+}
+
+/* Выделения в ответе тренера (lib/coach-highlights.ts): три стиля с разным смыслом.
+   marker — главная фраза абзаца, слегка неровный маркер под нижней половиной строки;
+   gradient — ключевое действие в пункте списка, тонкая линия градиентом;
+   accent — одна главная мысль ответа, плотная линия и полужирный текст.
+   Фон без повторов и без клонирования по строкам: при переносе линия продолжается на
+   следующей строке, как у маркера на бумаге. */
+@utility hl {
+  background-repeat: no-repeat;
+  background-position: 0 var(--hl-y, 100%);
+  background-size: 100% var(--hl-height, 100%);
+  box-decoration-break: slice;
+  -webkit-box-decoration-break: slice;
+  color: inherit;
+}
+
+/* Полоса под нижней половиной строки; плотность чуть меняется по длине — как след маркера.
+   Без наклона: при переносе фон идёт через все строки, и наклон уводил бы полосу вверх. */
+@utility hl-marker {
+  --hl-height: 0.5em;
+  --hl-y: 88%;
+  background-image: linear-gradient(
+    90deg,
+    var(--highlight-marker-ink),
+    var(--highlight-marker) 18%,
+    var(--highlight-marker-ink) 47%,
+    var(--highlight-marker) 76%,
+    var(--highlight-marker-ink)
+  );
+}
+
+@utility hl-gradient {
+  --hl-height: 2px;
+  background-image: linear-gradient(90deg, var(--cta-from), var(--cta-to));
+}
+
+@utility hl-accent {
+  font-weight: 600;
+  background-image: linear-gradient(transparent calc(100% - 3px), var(--primary) calc(100% - 3px));
+}
+
+/* Анимация — один раз, только у свежего ответа; до начала (задержка по номеру фразы) фон
+   пустой, поэтому линия не мигает. */
+@utility hl-draw {
+  animation: var(--animate-hl-draw);
+  animation-delay: calc(200ms + min(var(--i, 0), 2) * 250ms);
   animation-fill-mode: backwards;
 }
 
@@ -425,6 +490,11 @@ body {
   .animate-spin,
   .animate-pulse {
     animation: busy-fade 1.6s ease-in-out infinite !important;
+  }
+
+  /* Выделения в ответе тренера — сразу целиком, без задержки и прорисовки. */
+  .hl-draw {
+    animation: none !important;
   }
 }
 

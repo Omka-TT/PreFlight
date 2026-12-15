@@ -13,7 +13,7 @@ import { staggerStyle } from "@/lib/motion";
 import { passwordStrength } from "@/lib/password";
 
 const CSS = readFileSync(join(__dirname, "../app/globals.css"), "utf8");
-const LONG = new Set(["ring-fill", "bar-fill", "shine"]);
+const LONG = new Set(["ring-fill", "bar-fill", "shine", "hl-draw"]);
 // wave — звуковая волна демо-плеера на лендинге (решение владельца 29.11.2026).
 const INDICATORS = new Set(["scan", "dash", "breathe", "ping-soft", "wave"]);
 
@@ -56,13 +56,16 @@ describe("анимации", () => {
   it("кадры меняют только прозрачность и transform (круг балла — длину обводки)", () => {
     for (const [name] of animations()) {
       const props = [...keyframes(name).matchAll(/^\s*([a-z-]+):/gm)].map((m) => m[1]);
-      // Исключения: круг балла — длина обводки, бегущий пунктир — положение фона.
+      // Исключения: круг балла — длина обводки, бегущий пунктир — положение фона, выделение
+      // фразы тренера — ширина фона (transform не идёт по перенесённым строкам).
       const allowed =
         name === "ring-fill"
           ? ["stroke-dashoffset"]
           : name === "dash"
             ? ["background-position"]
-            : ["opacity", "transform"];
+            : name === "hl-draw"
+              ? ["background-size"]
+              : ["opacity", "transform"];
       for (const prop of props) expect(allowed, `${name}: ${prop}`).toContain(prop);
     }
   });

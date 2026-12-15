@@ -19,7 +19,7 @@ export function HomeGreeting() {
       <span className="truncate">
         {name ? formatMessage(getMessages().profile.greeting, { name }) : null}
       </span>
-      <PlanBadge pro={me.data.checks.paid_active} />
+      <PlanBadge pro={me.data.checks.paid_active} plan={me.data.plan} />
     </p>
   );
 }

@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 
 from app.core.config import ConfigurationError, get_settings
-from app.core.plans import get_plans
+from app.core.plans import DEFAULT_OFFER, OFFER_KEYS, OfferKey, PlansConfig, get_plans
 from app.core.security import CurrentUser
 from app.db.models import Payment
 from app.db.session import DbSession
@@ -15,6 +15,7 @@ from app.schemas.billing import (
     AccessOut,
     BillingOut,
     OfferOut,
+    OpenPaymentRequest,
     PaymentOut,
     ReceiptUploadOut,
     ReceiptUploadRequest,
@@ -51,6 +52,7 @@ def _payment_out(payment: Payment) -> PaymentOut:
         currency=payment.currency,
         days=payment.days,
         reviews=payment.reviews,
+        plan=payment.plan,
         status=payment.status,
         submitted=payment.telegram_message_id is not None,
         has_receipt=payment.receipt_path is not None,
@@ -70,40 +72,54 @@ def _admin_chat_id() -> int:
     return chat_id
 
 
+def _offer_out(plans: PlansConfig, key: OfferKey) -> OfferOut:
+    offer = plans.billing.offers[key]
+    return OfferOut(
+        key=key,
+        plan=offer.plan,
+        price=offer.price,
+        currency=offer.currency,
+        days=offer.days,
+        reviews=offer.reviews,
+        reviews_every_days=offer.reviews_every_days,
+        max_video_sec=plans.billing.paid_max_video_sec,
+        coach_messages_per_day=plans.limits_for(offer.plan).coach_messages_per_day,
+        free_reviews=plans.billing.free.reviews_lifetime,
+        free_max_video_sec=plans.billing.free.max_video_sec,
+        free_coach_messages_per_day=plans.limits_for("free").coach_messages_per_day,
+    )
+
+
 @router.get("/billing")
 def read_billing(user: CurrentUser, db: DbSession, clock: ClockDep) -> BillingOut:
     """Предложение, текущий доступ и платёж «на проверке» (если есть)."""
     plans = get_plans()
-    offer = plans.billing.offer
     summary = billing_service.access_summary(db, user.id, clock())
     pending = billing_service.pending_payment(db, user.id)
+    offers = [_offer_out(plans, key) for key in OFFER_KEYS]
     return BillingOut(
-        offer=OfferOut(
-            price=offer.price,
-            currency=offer.currency,
-            days=offer.days,
-            reviews=offer.reviews,
-            reviews_every_days=offer.reviews_every_days,
-            max_video_sec=plans.billing.paid_max_video_sec,
-            coach_messages_per_day=plans.limits_for(offer.plan).coach_messages_per_day,
-            free_reviews=plans.billing.free.reviews_lifetime,
-            free_max_video_sec=plans.billing.free.max_video_sec,
-        ),
+        offer=_offer_out(plans, DEFAULT_OFFER),
+        offers=offers,
         access=AccessOut(
             active=summary.active,
             ends_at=summary.ends_at,
             reviews_left=summary.reviews_left,
             reviews_limit=summary.reviews_limit,
+            plan=summary.plan,
         ),
         payment=_payment_out(pending) if pending is not None else None,
     )
 
 
 @router.post("/payments")
-def open_payment(user: CurrentUser, db: DbSession) -> PaymentOut:
-    """Платёж «на проверке» с кодом для комментария к переводу (повтор вернёт тот же)."""
+def open_payment(
+    user: CurrentUser, db: DbSession, request: OpenPaymentRequest | None = None
+) -> PaymentOut:
+    """Платёж «на проверке» по выбранному тарифу (без тела — Creator) с кодом для комментария
+    к переводу. Повтор вернёт тот же; цену берёт сервер из plans.yaml, не из запроса."""
+    offer = request.offer if request is not None else DEFAULT_OFFER
     try:
-        return _payment_out(billing_service.open_payment(db, user.id, get_plans()))
+        return _payment_out(billing_service.open_payment(db, user.id, get_plans(), offer))
     except BillingError as exc:
         raise _fail(exc) from exc
 

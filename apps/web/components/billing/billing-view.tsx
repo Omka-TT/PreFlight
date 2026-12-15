@@ -10,12 +10,17 @@ import {
   ImagePlus,
   LoaderCircle,
   QrCode,
-  Sparkles,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 
-import { Reveal, StaggerItem, StaggerList } from "@/components/motion";
+import {
+  PlanCards,
+  planKeyOf,
+  planName,
+  type PlanKey,
+  type PlanNumbers,
+} from "@/components/pricing/plan-cards";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -27,7 +32,7 @@ import {
 } from "@/lib/api-client";
 import type { Billing, Payment } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
-import { formatMoney, isMonthly, isYear } from "@/lib/money";
+import { formatMoney, isMonthly } from "@/lib/money";
 import { getBrowserAccessToken } from "@/lib/supabase/token";
 import { uploadFileToSignedUrl } from "@/lib/upload";
 import { copyText } from "@/lib/clipboard";
@@ -35,6 +40,7 @@ import { cn } from "@/lib/utils";
 
 const messages = getMessages();
 const text = messages.billing;
+const plans = messages.plans;
 
 export const BILLING_QUERY_KEY = "billing";
 // Свой QR владельца лежит в public/images/qr-payment.png вне Git.
@@ -52,7 +58,36 @@ async function token(): Promise<string> {
   return value;
 }
 
-/** Страница «Тариф»: текущий доступ, предложение и оплата по QR с проверкой админом. */
+type Offer = Billing["offers"][number];
+type OfferKey = "creator" | "pro";
+const RANK: Record<PlanKey, number> = { free: 0, creator: 1, pro: 2 };
+
+function offerNumbers(offer: Offer): PlanNumbers {
+  return {
+    key: offer.key,
+    price: offer.price,
+    currency: offer.currency,
+    days: offer.days,
+    reviews: offer.reviews,
+    reviewsEveryDays: offer.reviews_every_days,
+    maxVideoSec: offer.max_video_sec,
+    coachPerDay: offer.coach_messages_per_day,
+  };
+}
+
+function freeNumbers(offer: Offer): PlanNumbers {
+  return {
+    key: "free",
+    price: 0,
+    currency: offer.currency,
+    days: null,
+    reviews: offer.free_reviews,
+    maxVideoSec: offer.free_max_video_sec,
+    coachPerDay: offer.free_coach_messages_per_day,
+  };
+}
+
+/** Страница «Тариф»: текущий доступ, три тарифа и оплата по QR с проверкой админом. */
 export function BillingView() {
   const billing = useQuery({
     queryKey: [BILLING_QUERY_KEY],
@@ -62,7 +97,7 @@ export function BillingView() {
       return result.data;
     },
   });
-  const [paying, setPaying] = useState(false);
+  const [chosen, setChosen] = useState<OfferKey | null>(null);
 
   if (billing.isPending) {
     return (
@@ -81,15 +116,56 @@ export function BillingView() {
       </p>
     );
   }
-  const { offer, access, payment } = billing.data;
-  const showPayment = paying || payment !== null;
+  const { access, payment } = billing.data;
+  const offers = billing.data.offers ?? [];
+  const currentKey: PlanKey = access.active ? planKeyOf(access.plan) : "free";
+  const pendingKey = payment ? planKeyOf(payment.plan) : null;
+  // Отправленный админу платёж — сразу экран ожидания; черновик — по выбору тарифа.
+  const panelKey: OfferKey | null = payment?.submitted
+    ? pendingKey === "pro"
+      ? "pro"
+      : "creator"
+    : chosen;
+  const panelOffer = offers.find((offer) => offer.key === panelKey) ?? null;
+  const firstOffer = offers[0];
+
+  function actionFor(numbers: PlanNumbers) {
+    if (numbers.key === "free") {
+      return currentKey === "free" ? (
+        <p className="text-muted-foreground flex h-11 items-center justify-center text-sm">
+          {plans.current}
+        </p>
+      ) : null;
+    }
+    const key: OfferKey = numbers.key;
+    const name = planName(key);
+    const label =
+      pendingKey === key
+        ? plans.continuePay
+        : currentKey === key
+          ? formatMessage(plans.extend, { plan: name })
+          : RANK[key] > RANK[currentKey] && currentKey !== "free"
+            ? formatMessage(plans.upgrade, { plan: name })
+            : formatMessage(plans.pay, { plan: name });
+    return (
+      <Button
+        variant={key === "creator" ? "primary" : "secondary"}
+        className="h-11 w-full text-base"
+        onClick={() => setChosen(key)}
+      >
+        {label}
+      </Button>
+    );
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <section className="surface animate-rise-in p-5 md:p-6">
         <p className="text-muted-foreground text-sm">{text.current}</p>
         {access.active ? (
           <p className="mt-1 text-lg font-semibold text-balance">
+            {formatMessage(plans.paidActive, { plan: planName(currentKey) })}
+            {" · "}
             {formatMessage(text.activeUntil, {
               date: access.ends_at ? dateFormatter.format(new Date(access.ends_at)) : "—",
             })}
@@ -101,64 +177,38 @@ export function BillingView() {
               })}
             </span>
           </p>
-        ) : (
+        ) : firstOffer ? (
           <p className="mt-1 text-lg font-semibold">
             {formatMessage(text.free, {
-              reviews: offer.free_reviews,
-              seconds: offer.free_max_video_sec,
+              reviews: firstOffer.free_reviews,
+              seconds: firstOffer.free_max_video_sec,
             })}
           </p>
-        )}
+        ) : null}
       </section>
 
-      {showPayment ? (
-        <PaymentPanel initial={payment} offer={offer} onClose={() => setPaying(false)} />
-      ) : (
-        <Reveal className="surface surface-glow relative overflow-hidden p-6 md:p-8">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-[radial-gradient(circle,var(--glow-ai),transparent_70%)]"
+      {panelOffer ? (
+        <PaymentPanel
+          key={panelOffer.key}
+          initial={payment?.submitted ? payment : null}
+          offer={panelOffer}
+          onClose={() => setChosen(null)}
+        />
+      ) : firstOffer ? (
+        <section aria-labelledby="plans-title">
+          <h2 id="plans-title" className="sr-only">
+            {text.plansTitle}
+          </h2>
+          <PlanCards
+            plans={[freeNumbers(firstOffer), ...offers.map(offerNumbers)]}
+            currentKey={currentKey}
+            action={actionFor}
           />
-          <p className="text-primary inline-flex items-center gap-1.5 text-sm font-semibold">
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            {text.offerTitle}
+          <p className="text-muted-foreground mx-auto mt-6 max-w-2xl text-center text-xs">
+            {plans.noRenewal}
           </p>
-          <p className="mt-3 flex items-baseline gap-2">
-            <span className="text-5xl font-bold tracking-tight">
-              {formatMoney(offer.price, offer.currency)}
-            </span>
-            <span className="text-muted-foreground text-lg">
-              {isYear(offer.days)
-                ? text.perYear
-                : formatMessage(text.perDays, { days: offer.days })}
-            </span>
-          </p>
-          <StaggerList className="mt-6 space-y-2.5">
-            {[
-              formatMessage(
-                isMonthly(offer.reviews_every_days)
-                  ? text.featureReviewsMonthly
-                  : text.featureReviews,
-                { reviews: offer.reviews },
-              ),
-              formatMessage(text.featureLength, { minutes: offer.max_video_sec / 60 }),
-              formatMessage(text.featureCoach, { messages: offer.coach_messages_per_day }),
-              text.featureCompare,
-              text.featureNoRenewal,
-            ].map((feature) => (
-              <StaggerItem key={feature} className="flex items-center gap-2.5 text-sm">
-                <span className="bg-primary-soft text-primary flex h-5 w-5 shrink-0 items-center justify-center rounded-full">
-                  <Check className="h-3 w-3" aria-hidden="true" />
-                </span>
-                {feature}
-              </StaggerItem>
-            ))}
-          </StaggerList>
-          <Button className="mt-8 h-12 px-8 text-base" onClick={() => setPaying(true)}>
-            {access.active ? text.extend : text.pay}
-          </Button>
-        </Reveal>
-      )}
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -178,15 +228,15 @@ function PaymentPanel({
   onClose,
 }: {
   initial: Payment | null;
-  offer: Billing["offer"];
+  offer: Offer;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const opened = useQuery({
-    queryKey: ["payment", "open"],
+    queryKey: ["payment", "open", offer.key],
     enabled: initial === null,
     queryFn: async (): Promise<Payment> => {
-      const result = await openPayment(await token());
+      const result = await openPayment(await token(), offer.key);
       if (!result.ok) throw new Error(result.message);
       return result.data;
     },
@@ -363,7 +413,12 @@ function PaymentPanel({
   return (
     <section className="surface animate-rise-in p-5 md:p-8">
       <div className="flex items-start justify-between gap-3">
-        <h2 className="text-xl font-semibold">{text.payTitle}</h2>
+        <div>
+          <h2 className="text-xl font-semibold">{text.payTitle}</h2>
+          <p className="text-muted-foreground mt-1 text-sm">
+            {formatMessage(text.payFor, { plan: planName(offer.key) })}
+          </p>
+        </div>
         {initial === null ? (
           <Button variant="ghost" size="icon" aria-label={messages.common.cancel} onClick={onClose}>
             <X className="h-5 w-5" aria-hidden="true" />

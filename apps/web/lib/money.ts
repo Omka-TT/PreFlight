@@ -23,3 +23,15 @@ export function isYear(days: number): boolean {
 export function isMonthly(everyDays: number | null | undefined): boolean {
   return everyDays === 30;
 }
+
+/** Сумма частями для крупной цены: знак перед числом («$») или слово после («сом»). */
+export function moneyParts(
+  amount: number,
+  currency: string,
+): { prefix: string; number: string; suffix: string } {
+  const number = amountFormat.format(amount);
+  const prefix = PREFIX[currency];
+  if (prefix) return { prefix, number, suffix: "" };
+  const names = getMessages().landing.currency as Record<string, string>;
+  return { prefix: "", number, suffix: names[currency] ?? currency };
+}

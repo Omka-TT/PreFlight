@@ -1,7 +1,6 @@
 """Оплата по QR с подтверждением в Telegram: платёж, чек, «Я оплатил», кнопки админа, период."""
 
 import datetime as dt
-import itertools
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -16,6 +15,7 @@ from app.db.models import AccessPeriod, Payment, Profile, UsageEvent
 from app.main import app
 from app.routers import payments as payments_router
 from app.services import billing as billing_service
+from app.services import entitlements
 from app.services import jobs as jobs_service
 from app.services.telegram import TelegramError, get_telegram
 from tests.conftest import AuthHeaders, FakeStorage
@@ -81,8 +81,9 @@ def telegram(
         app.dependency_overrides.pop(dep, None)
 
 
-def _open(client: TestClient, headers: dict[str, str]) -> dict[str, Any]:
-    response = client.post("/api/v1/payments", headers=headers)
+def _open(client: TestClient, headers: dict[str, str], offer: str | None = None) -> dict[str, Any]:
+    request = {"offer": offer} if offer is not None else None
+    response = client.post("/api/v1/payments", headers=headers, json=request)
     assert response.status_code == 200, response.text
     body: dict[str, Any] = response.json()
     return body
@@ -106,16 +107,52 @@ def test_payment_has_code_and_offer_snapshot_and_is_reused(
     assert first["id"] == again["id"]
     assert first["payment_code"] == again["payment_code"]
     assert first["payment_code"].startswith("PAY-") and len(first["payment_code"]) == 10
+    # Без выбора — Creator (внутренний тариф starter): 399 сом, 30 дней, 30 проверок.
     assert (first["amount"], first["currency"], first["days"], first["reviews"]) == (
-        140,
-        "USD",
-        365,
+        399,
+        "KGS",
+        30,
         30,
     )
+    assert first["plan"] == "starter"
     assert first["status"] == "pending" and first["submitted"] is False
     billing = client.get("/api/v1/billing", headers=headers).json()
     assert billing["payment"]["id"] == first["id"]
     assert billing["access"]["active"] is False
+    offers = {o["key"]: o for o in billing["offers"]}
+    assert (offers["creator"]["price"], offers["creator"]["reviews"]) == (399, 30)
+    assert (offers["pro"]["price"], offers["pro"]["reviews"], offers["pro"]["plan"]) == (
+        699,
+        100,
+        "pro",
+    )
+    assert offers["pro"]["coach_messages_per_day"] > offers["creator"]["coach_messages_per_day"]
+    assert billing["offer"]["key"] == "creator"
+
+
+def test_choosing_another_plan_rewrites_unsent_payment_only(
+    client: TestClient, auth_headers: AuthHeaders, telegram: FakeTelegram
+) -> None:
+    headers = auth_headers(USER_A)
+    creator = _open(client, headers)
+    pro = _open(client, headers, "pro")
+    # Тот же платёж и код, снимок — Pro; цена из plans.yaml, не из запроса.
+    assert pro["id"] == creator["id"] and pro["payment_code"] == creator["payment_code"]
+    assert (pro["amount"], pro["reviews"], pro["plan"]) == (699, 100, "pro")
+    assert (
+        client.post("/api/v1/payments", headers=headers, json={"offer": "free"}).status_code == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/payments", headers=headers, json={"offer": "pro", "amount": 1}
+        ).status_code
+        == 422
+    )
+    client.post(f"/api/v1/payments/{pro['id']}/submit", headers=headers)
+    # Отправленный админу платёж другим тарифом не переписывается.
+    response = client.post("/api/v1/payments", headers=headers, json={"offer": "creator"})
+    assert response.status_code == 409
+    assert _open(client, headers, "pro")["id"] == pro["id"]
 
 
 def test_submit_with_receipt_notifies_admin_once(
@@ -147,7 +184,11 @@ def test_submit_with_receipt_notifies_admin_once(
     message = telegram.sent[0]
     assert message["chat_id"] == ADMIN
     assert message["photo"] == b"png-bytes"
-    assert "140 USD" in message["text"] and "a@example.com" in message["text"]
+    assert (
+        "399 KGS" in message["text"]
+        and "Creator" in message["text"]
+        and "a@example.com" in message["text"]
+    )
     assert payment["payment_code"] in message["text"]
     assert message["buttons"] == [
         ("✅ Подтвердить", f"approve_{payment['id']}"),
@@ -185,15 +226,15 @@ def test_telegram_down_leaves_payment_unsent_and_retry_works(
     assert len(telegram.sent) == 1
 
 
-def test_approve_grants_monthly_periods_and_extends_existing(
+def test_approve_extends_same_plan_from_its_end(
     client: TestClient, db: Session, auth_headers: AuthHeaders, telegram: FakeTelegram
 ) -> None:
     headers = auth_headers(USER_A)
-    # Уже оплаченный период до 5 декабря: новый продлевает от его конца.
+    # Уже оплаченный Creator до NOW+5 дней: новая оплата Creator продлевает от его конца.
     db.add(
         AccessPeriod(
             user_id=USER_A,
-            plan="pro",
+            plan="starter",
             starts_at=NOW - dt.timedelta(days=25),
             ends_at=NOW + dt.timedelta(days=5),
             reviews_limit=30,
@@ -212,15 +253,11 @@ def test_approve_grants_monthly_periods_and_extends_existing(
     periods = db.scalars(
         select(AccessPeriod).where(AccessPeriod.user_id == USER_A).order_by(AccessPeriod.ends_at)
     ).all()
-    # Год, 30 проверок в месяц: 12 отрезков (11 по 30 дней и 35), каждый со своим лимитом.
-    assert len(periods) == 13
-    new = periods[1:]
-    assert new[0].starts_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=5)
-    assert new[0].ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=35)
-    assert new[-1].ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=370)
-    assert all(a.ends_at == b.starts_at for a, b in itertools.pairwise(new))
-    assert [p.reviews_limit for p in new] == [30] * 12
-    assert [p.payment_id is not None for p in new] == [True] + [False] * 11
+    assert len(periods) == 2
+    new = periods[1]
+    assert new.starts_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=5)
+    assert new.ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=35)
+    assert (new.plan, new.reviews_limit, new.payment_id is not None) == ("starter", 30, True)
     stored = db.get(Payment, uuid.UUID(payment["id"]))
     assert stored is not None and stored.status == "approved" and stored.decided_by == str(ADMIN)
     assert telegram.closed[0]["text"].endswith("✅ Подтверждено")
@@ -229,13 +266,76 @@ def test_approve_grants_monthly_periods_and_extends_existing(
     assert status["status"] == "approved"
     access = client.get("/api/v1/billing", headers=headers).json()["access"]
     assert access["active"] is True and access["reviews_left"] == 20
-    # Через месяц — новые 30 проверок, конец доступа — через год от продления.
-    later = billing_service.access_summary(db, USER_A, NOW + dt.timedelta(days=40))
+    assert access["plan"] == "starter"
+    # После конца первого периода — новые 30 проверок до NOW+35.
+    later = billing_service.access_summary(db, USER_A, NOW + dt.timedelta(days=10))
     assert later.active and later.reviews_left == 30
     assert later.ends_at is not None
-    assert later.ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=370)
+    assert later.ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=35)
     kinds = {e.kind for e in db.scalars(select(UsageEvent).where(UsageEvent.user_id == USER_A))}
     assert {"payment_submitted", "access_granted"} <= kinds
+
+
+def test_upgrade_to_pro_starts_now_and_keeps_creator_days(
+    client: TestClient, db: Session, auth_headers: AuthHeaders, telegram: FakeTelegram
+) -> None:
+    headers = auth_headers(USER_A)
+    db.add(
+        AccessPeriod(
+            user_id=USER_A,
+            plan="starter",
+            starts_at=NOW - dt.timedelta(days=10),
+            ends_at=NOW + dt.timedelta(days=20),
+            reviews_limit=30,
+            reviews_used=12,
+            granted_by="script",
+        )
+    )
+    db.commit()
+    payment = _open(client, headers, "pro")
+    client.post(f"/api/v1/payments/{payment['id']}/submit", headers=headers)
+    assert _press(client, f"approve_{payment['id']}") == 200
+
+    db.expire_all()
+    periods = db.scalars(
+        select(AccessPeriod).where(AccessPeriod.user_id == USER_A).order_by(AccessPeriod.starts_at)
+    ).all()
+    pro, creator = periods
+    # Pro — сразу, на 30 дней; оставшиеся 20 дней Creator — после него, использованное то же.
+    assert (pro.plan, pro.reviews_limit) == ("pro", 100)
+    assert pro.starts_at.replace(tzinfo=dt.UTC) == NOW
+    assert pro.ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=30)
+    assert creator.starts_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=30)
+    assert creator.ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=50)
+    assert creator.reviews_used == 12
+    access = client.get("/api/v1/billing", headers=headers).json()["access"]
+    assert (access["plan"], access["reviews_left"], access["reviews_limit"]) == ("pro", 100, 100)
+    me = client.get("/api/v1/me", headers=headers).json()
+    assert me["plan"] == "pro"
+    after = billing_service.access_summary(db, USER_A, NOW + dt.timedelta(days=31))
+    assert (after.plan, after.reviews_left) == ("starter", 18)
+
+
+def test_overlapping_periods_use_the_higher_plan(db: Session) -> None:
+    for plan, limit in (("starter", 30), ("pro", 100)):
+        db.add(
+            AccessPeriod(
+                user_id=USER_A,
+                plan=plan,
+                starts_at=NOW - dt.timedelta(days=1),
+                ends_at=NOW + dt.timedelta(days=10 if plan == "starter" else 20),
+                reviews_limit=limit,
+                granted_by="script",
+            )
+        )
+    db.commit()
+    assert entitlements.effective_plan(db, USER_A, "free", NOW) == "pro"
+    summary = billing_service.access_summary(db, USER_A, NOW)
+    assert (summary.plan, summary.reviews_limit) == ("pro", 100)
+    entitlements.charge(db, USER_A, entitlements.FreeKey.of(None), "paid", NOW)
+    db.commit()
+    used = {p.plan: p.reviews_used for p in db.scalars(select(AccessPeriod))}
+    assert used == {"pro": 1, "starter": 0}
 
 
 def test_reject_marks_payment_and_gives_no_access(

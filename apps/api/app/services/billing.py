@@ -20,8 +20,9 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.plans import PlansConfig, get_plans
+from app.core.plans import DEFAULT_OFFER, OfferKey, PlansConfig, get_plans
 from app.db.models import AccessPeriod, Payment, Profile
+from app.services import entitlements
 from app.services import usage as usage_service
 from app.services.storage import CoverStorage, StorageError, StoredObject
 from app.services.telegram import Telegram, TelegramError
@@ -68,6 +69,7 @@ class AccessSummary:
     ends_at: dt.datetime | None
     reviews_left: int
     reviews_limit: int
+    plan: str | None = None
 
 
 def access_summary(db: Session, user_id: uuid.UUID, now: dt.datetime) -> AccessSummary:
@@ -79,7 +81,7 @@ def access_summary(db: Session, user_id: uuid.UUID, now: dt.datetime) -> AccessS
             AccessPeriod.starts_at <= now,
             AccessPeriod.ends_at > now,
         )
-        .order_by(AccessPeriod.ends_at)
+        .order_by(*entitlements.current_period_order())
         .limit(1)
     ).first()
     last_end = db.scalar(
@@ -94,6 +96,7 @@ def access_summary(db: Session, user_id: uuid.UUID, now: dt.datetime) -> AccessS
         ends_at=last_end,
         reviews_left=current.reviews_limit - current.reviews_used,
         reviews_limit=current.reviews_limit,
+        plan=current.plan,
     )
 
 
@@ -113,14 +116,35 @@ def get_own_payment(db: Session, user_id: uuid.UUID, payment_id: uuid.UUID) -> P
     return payment
 
 
-def open_payment(db: Session, user_id: uuid.UUID, plans: PlansConfig) -> Payment:
-    """Платёж «на проверке»: существующий (код не меняется) или новый по текущему предложению."""
+# Названия тарифов для сообщения админу и скрипта (в интерфейсе — словари фронтенда).
+PLAN_TITLES = {"starter": "Creator", "pro": "Pro"}
+ALREADY_SUBMITTED = (
+    "Платёж уже отправлен на проверку. Дождись решения, потом можно оплатить другой тариф"
+)
+
+
+def open_payment(
+    db: Session, user_id: uuid.UUID, plans: PlansConfig, offer_key: OfferKey = DEFAULT_OFFER
+) -> Payment:
+    """Платёж «на проверке» по выбранному тарифу: существующий (код не меняется) или новый.
+    Неотправленный платёж другого тарифа переписывается под новый выбор; отправленный админу
+    не меняется (409): иначе админ подтвердил бы не ту сумму."""
+    offer = plans.billing.offers[offer_key]
     existing = db.scalars(
         select(Payment).where(Payment.user_id == user_id, Payment.status == "pending")
     ).first()
     if existing is not None:
+        if existing.plan == offer.plan:
+            return existing
+        if existing.telegram_message_id is not None:
+            raise BillingError(ALREADY_SUBMITTED, 409)
+        existing.amount = Decimal(offer.price)
+        existing.currency = offer.currency
+        existing.plan = offer.plan
+        existing.days = offer.days
+        existing.reviews = offer.reviews
+        db.commit()
         return existing
-    offer = plans.billing.offer
     for _attempt in range(5):
         payment = Payment(
             user_id=user_id,
@@ -208,6 +232,7 @@ def payment_text(payment: Payment, email: str | None, now: dt.datetime) -> str:
     created = payment.created_at or now
     return (
         "💳 Новый платёж\n"
+        f"Тариф: {PLAN_TITLES.get(payment.plan, payment.plan)}\n"
         f"Сумма: {payment.amount:.0f} {payment.currency}\n"
         f"Почта: {email or '—'}\n"
         f"Код: {payment.payment_code}\n"
@@ -218,7 +243,9 @@ def payment_text(payment: Payment, email: str | None, now: dt.datetime) -> str:
 
 
 def _reviews_cadence(payment: Payment) -> str:
-    every = get_plans().billing.offer.reviews_every_days
+    billing = get_plans().billing
+    key = billing.offer_key_for_plan(payment.plan)
+    every = billing.offers[key].reviews_every_days if key else None
     return f" каждые {every} дн." if every is not None and every < payment.days else ""
 
 
@@ -309,18 +336,25 @@ def period_lengths(days: int, every_days: int | None) -> list[int]:
 def _grant(
     db: Session, payment: Payment, now: dt.datetime, granted_by: Literal["telegram", "script"]
 ) -> list[AccessPeriod]:
-    """Периоды от конца текущего (продление) или от сейчас: весь срок одним периодом или
-    отрезками с лимитом проверок у каждого (billing.offer.reviews_every_days, «в месяц»).
-    Срок и число проверок — из снимка платежа, шаг обновления — из текущего предложения.
+    """Периоды доступа по платежу.
+
+    Тот же или более низкий тариф — после конца уже оплаченных периодов не ниже его (продление).
+    Более высокий (Creator → Pro) — сразу; оставшиеся дни более низких периодов переносятся
+    после него с прежним числом проверок, чтобы оплаченное не сгорало. Срок делится на
+    отрезки по billing.offers[…].reviews_every_days, если он задан (лимит у каждого свой);
     payment_id — только у первого отрезка (индекс uq_access_periods_payment_id)."""
     assert payment.user_id is not None
-    last_end = db.scalar(
-        select(func.max(AccessPeriod.ends_at)).where(
-            AccessPeriod.user_id == payment.user_id, AccessPeriod.ends_at > now
-        )
-    )
-    starts = max(now, _aware(last_end)) if last_end is not None else now
-    every = get_plans().billing.offer.reviews_every_days
+    rank = entitlements.plan_rank_of(payment.plan)
+    active = db.scalars(
+        select(AccessPeriod)
+        .where(AccessPeriod.user_id == payment.user_id, AccessPeriod.ends_at > now)
+        .order_by(AccessPeriod.starts_at)
+    ).all()
+    not_lower = [p for p in active if entitlements.plan_rank_of(p.plan) >= rank]
+    last_end = max((_aware(p.ends_at) for p in not_lower), default=None)
+    starts = max(now, last_end) if last_end is not None else now
+    offer_key = get_plans().billing.offer_key_for_plan(payment.plan)
+    every = get_plans().billing.offers[offer_key].reviews_every_days if offer_key else None
     periods: list[AccessPeriod] = []
     for index, length in enumerate(period_lengths(payment.days, every)):
         ends = starts + dt.timedelta(days=length)
@@ -336,6 +370,13 @@ def _grant(
             )
         )
         starts = ends
+    # Переход на более высокий тариф: дни более низких периодов — после нового.
+    cursor = starts
+    for lower in (p for p in active if entitlements.plan_rank_of(p.plan) < rank):
+        remaining = _aware(lower.ends_at) - max(_aware(lower.starts_at), now)
+        lower.starts_at = cursor
+        lower.ends_at = cursor + remaining
+        cursor = lower.ends_at
     db.add_all(periods)
     usage_service.record_usage(
         db, payment.user_id, "access_granted", billed=False, subject_key=str(payment.id)

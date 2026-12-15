@@ -2,7 +2,6 @@
 
 import {
   CalendarDays,
-  Check,
   FileVideo,
   Languages,
   LineChart,
@@ -23,9 +22,9 @@ import { LandingNavbar, SIGN_UP_HREF } from "@/components/landing/navbar";
 import { ReportMock } from "@/components/landing/report-mock";
 import { Logo } from "@/components/logo";
 import { Reveal, StaggerItem, StaggerList } from "@/components/motion";
+import { PlanCards, planName, type PlanNumbers } from "@/components/pricing/plan-cards";
 import type { PublicPlans } from "@/lib/api-types";
 import { formatMessage, getMessages } from "@/lib/i18n";
-import { formatMoney, isMonthly, isYear } from "@/lib/money";
 import { countRu, durationRu } from "@/lib/plural";
 import { cn } from "@/lib/utils";
 
@@ -280,124 +279,54 @@ function FeatureHead({
   );
 }
 
-function PlanCard({
-  name,
-  price,
-  period,
-  items,
-  cta,
-  highlighted,
-  badge,
-}: {
-  name: string;
-  price: string | null;
-  period: string;
-  items: string[];
-  cta: string;
-  highlighted?: boolean;
-  badge?: string;
-}) {
-  return (
-    <StaggerItem
-      className={cn(
-        "surface surface-glow relative flex flex-col p-6 sm:p-8",
-        highlighted && "ring-primary/60 shadow-glow ring-1",
-      )}
-    >
-      {badge ? (
-        <span className="cta absolute -top-3 left-6 rounded-full px-3 py-1 text-xs font-semibold">
-          {badge}
-        </span>
-      ) : null}
-      <h3 className="text-lg font-semibold">{name}</h3>
-      {price ? (
-        <p className="mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-4xl font-semibold tracking-tight whitespace-nowrap tabular-nums">
-            {price}
-          </span>
-          <span className="text-muted-foreground text-sm">{period}</span>
-        </p>
-      ) : null}
-      <ul className="mt-6 flex-1 space-y-3 text-sm">
-        {items.map((item) => (
-          <li key={item} className="flex gap-2.5">
-            <Check className="text-primary mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            {item}
-          </li>
-        ))}
-      </ul>
-      <Link
-        href={SIGN_UP_HREF}
-        className={cn(
-          highlighted
-            ? cn(ctaClass, "h-11")
-            : "surface rounded-control focus-visible:ring-ring flex h-11 items-center justify-center text-sm font-semibold transition-transform duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none",
-          "mt-8",
-        )}
-      >
-        {cta}
-      </Link>
-    </StaggerItem>
-  );
+/** Числа тарифов для карточек: Free из полей free_*, платные — из offers (Creator, Pro). */
+export function landingPlans(plans: PublicPlans): PlanNumbers[] {
+  const free: PlanNumbers = {
+    key: "free",
+    price: 0,
+    currency: plans.offers?.[0]?.currency ?? plans.currency,
+    days: null,
+    reviews: plans.free_reviews,
+    maxVideoSec: plans.free_max_video_sec,
+    coachPerDay: plans.free_coach_per_day,
+  };
+  // Старый API (до 15.12.2026) отдаёт одно предложение без offers: карточки не рисуются,
+  // страница не падает (обновление сервера и кеш ответа на 5 минут).
+  const paid = (plans.offers ?? []).map((offer): PlanNumbers => ({
+    key: offer.key === "pro" ? "pro" : "creator",
+    price: offer.price,
+    currency: offer.currency,
+    days: offer.days,
+    reviews: offer.reviews,
+    reviewsEveryDays: offer.reviews_every_days,
+    maxVideoSec: offer.max_video_sec,
+    coachPerDay: offer.coach_per_day,
+  }));
+  return [free, ...paid];
 }
 
 function Pricing({ plans }: { plans: PublicPlans | null }) {
-  const free = text.pricing.free;
-  const pro = text.pricing.pro;
-  const units = text.units;
-  const freeItems = plans
-    ? [
-        formatMessage(free.reviews, { reviews: countRu(plans.free_reviews, units.reviews) }),
-        formatMessage(free.length, { length: durationRu(plans.free_max_video_sec, units) }),
-        formatMessage(free.coach, { coach: countRu(plans.free_coach_per_day, units.messages) }),
-        free.report,
-      ]
-    : [free.report];
-  const proItems = [
-    ...(plans
-      ? [
-          formatMessage(
-            isMonthly(plans.paid_reviews_every_days) ? pro.reviewsMonthly : pro.reviews,
-            {
-              reviews: countRu(plans.paid_reviews, units.reviews),
-            },
-          ),
-          formatMessage(pro.length, { length: durationRu(plans.paid_max_video_sec, units) }),
-          formatMessage(pro.coach, { coach: countRu(plans.paid_coach_per_day, units.messages) }),
-        ]
-      : []),
-    pro.compare,
-    pro.markers,
-    pro.accuracy,
-  ];
+  const action = (numbers: PlanNumbers) => (
+    <Link
+      href={SIGN_UP_HREF}
+      className={cn(
+        numbers.key === "creator"
+          ? cn(ctaClass, "h-11 w-full")
+          : "surface rounded-control focus-visible:ring-ring flex h-11 w-full items-center justify-center text-sm font-semibold transition-transform duration-200 ease-out hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:outline-none",
+      )}
+    >
+      {numbers.key === "free"
+        ? messages.plans.startFree
+        : formatMessage(messages.plans.pay, { plan: planName(numbers.key) })}
+    </Link>
+  );
   return (
     <Section id="pricing" eyebrow={text.pricing.eyebrow} title={text.pricing.title}>
-      <StaggerList className="mx-auto grid max-w-4xl gap-6 md:grid-cols-2">
-        <PlanCard
-          name={free.name}
-          price={plans ? formatMoney(0, plans.currency) : null}
-          period={free.period}
-          items={freeItems}
-          cta={free.cta}
-        />
-        <PlanCard
-          name={pro.name}
-          price={plans ? formatMoney(plans.price, plans.currency) : null}
-          period={
-            plans
-              ? isYear(plans.days)
-                ? pro.periodYear
-                : formatMessage(pro.period, { days: plans.days })
-              : ""
-          }
-          items={proItems}
-          cta={pro.cta}
-          highlighted
-          badge={pro.badge}
-        />
-      </StaggerList>
-      <p className="text-muted-foreground mx-auto mt-6 max-w-2xl text-center text-xs">
-        {plans ? text.pricing.payNote : text.pricing.fallback}
+      {plans && (plans.offers?.length ?? 0) > 0 ? (
+        <PlanCards plans={landingPlans(plans)} action={action} />
+      ) : null}
+      <p className="text-muted-foreground mx-auto mt-8 max-w-2xl text-center text-xs">
+        {plans ? `${messages.plans.noRenewal}. ${text.pricing.payNote}` : text.pricing.fallback}
       </p>
       <p className="text-muted-foreground mx-auto mt-2 max-w-2xl text-center text-xs">
         {messages.score.disclaimer}

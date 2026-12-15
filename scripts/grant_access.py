@@ -21,7 +21,7 @@ sys.path.insert(0, str(REPO_ROOT / "apps" / "api"))
 
 from sqlalchemy import func, select  # noqa: E402
 
-from app.core.plans import get_plans  # noqa: E402
+from app.core.plans import DEFAULT_OFFER, OFFER_KEYS, get_plans  # noqa: E402
 from app.db.models import Payment, Profile  # noqa: E402
 from app.db.session import dispose_engines, get_session_factory  # noqa: E402
 from app.services import billing as billing_service  # noqa: E402
@@ -36,6 +36,12 @@ def main() -> int:
     group.add_argument("--reject", metavar="КОД")
     group.add_argument("--email")
     parser.add_argument("--ref", default="", help="Пометка о переводе (для --email)")
+    parser.add_argument(
+        "--offer",
+        choices=OFFER_KEYS,
+        default=DEFAULT_OFFER,
+        help="Тариф для --email: creator (по умолчанию) или pro",
+    )
     args = parser.parse_args()
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -57,7 +63,8 @@ def main() -> int:
                     sent = "отправлен" if payment.telegram_message_id else "черновик"
                     receipt = "чек есть" if payment.receipt_path else "без чека"
                     print(
-                        f"{payment.payment_code}  {payment.amount:.0f} {payment.currency}  "
+                        f"{payment.payment_code}  {payment.plan}  "
+                        f"{payment.amount:.0f} {payment.currency}  "
                         f"{email or '—'}  {payment.created_at:%d.%m %H:%M}  {sent}, {receipt}"
                     )
                 return 0
@@ -80,7 +87,7 @@ def main() -> int:
             if user_id is None:
                 print(f"Пользователь {email} не найден", file=sys.stderr)
                 return 1
-            offer = get_plans().billing.offer
+            offer = get_plans().billing.offers[args.offer]
             payment = Payment(
                 user_id=user_id,
                 amount=Decimal(offer.price),

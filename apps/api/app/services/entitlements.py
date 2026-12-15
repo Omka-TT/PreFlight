@@ -19,16 +19,16 @@ import math
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, case, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.core.config import ConfigurationError, get_settings, limits_disabled
 from app.core.errors import ServiceError
-from app.core.plans import BYTES_IN_MB, PlansConfig, UploadMode
+from app.core.plans import BYTES_IN_MB, PLAN_RANK, PlansConfig, UploadMode
 from app.db.models import ACTIVE_JOB_STATUSES, AccessPeriod, FreeAllowance, Job, Profile
 from app.services.profiles import get_or_create_profile
 
@@ -144,7 +144,7 @@ def entitlement_for(
             AccessPeriod.starts_at <= now,
             AccessPeriod.ends_at > now,
         )
-        .order_by(AccessPeriod.ends_at)
+        .order_by(*current_period_order())
         .limit(1)
         .subquery()
     )
@@ -188,6 +188,26 @@ def entitlement_for(
     )
 
 
+def plan_rank_of(plan: str | None) -> int:
+    return PLAN_RANK.get(plan or "free", 0)
+
+
+def plan_rank() -> ColumnElement[int]:
+    """Ранг тарифа периода в SQL (free 0, starter 1, pro 2)."""
+    return case(PLAN_RANK, value=AccessPeriod.plan, else_=0)
+
+
+def current_period_order() -> tuple[Any, ...]:
+    """Какой из одновременно действующих периодов текущий: самый высокий тариф, затем тот,
+    что кончается раньше. Одинаково для счёта, списания, тренера и страницы «Тариф»."""
+    return (plan_rank().desc(), AccessPeriod.ends_at)
+
+
+def queue_priority(ent: "Entitlement") -> int:
+    """Приоритет задачи в очереди: Pro первыми, затем Creator, затем бесплатные."""
+    return plan_rank_of(ent.paid_plan) if ent.paid_active else 0
+
+
 def _current_period(db: Session, user_id: uuid.UUID, now: dt.datetime) -> AccessPeriod | None:
     return db.scalars(
         select(AccessPeriod)
@@ -196,7 +216,7 @@ def _current_period(db: Session, user_id: uuid.UUID, now: dt.datetime) -> Access
             AccessPeriod.starts_at <= now,
             AccessPeriod.ends_at > now,
         )
-        .order_by(AccessPeriod.ends_at)
+        .order_by(*current_period_order())
         .limit(1)
     ).first()
 
@@ -356,7 +376,7 @@ def charge(db: Session, user_id: uuid.UUID, key: FreeKey, tier: Tier, now: dt.da
                 AccessPeriod.starts_at <= now,
                 AccessPeriod.ends_at > now,
             )
-            .order_by(AccessPeriod.ends_at)
+            .order_by(*current_period_order())
             .limit(1)
             .scalar_subquery()
         )

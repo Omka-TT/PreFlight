@@ -383,8 +383,12 @@ export function getBilling(token: string): Promise<ApiResult<Billing>> {
 }
 
 /** Платёж «на проверке» с кодом (повтор вернёт тот же). */
-export function openPayment(token: string): Promise<ApiResult<Payment>> {
-  return apiRequest<Payment>("/payments", { token, method: "POST" });
+/** Платёж по выбранному тарифу: цену и лимиты берёт сервер из plans.yaml, не из запроса. */
+export function openPayment(
+  token: string,
+  offer: "creator" | "pro" = "creator",
+): Promise<ApiResult<Payment>> {
+  return apiRequest<Payment>("/payments", { token, method: "POST", body: { offer } });
 }
 
 export function getPayment(token: string, paymentId: string): Promise<ApiResult<Payment>> {

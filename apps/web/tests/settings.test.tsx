@@ -45,6 +45,8 @@ describe("имя и статус тарифа", () => {
     expect(render(<PlanBadge pro />)).toContain(">Pro<");
     expect(render(<PlanBadge pro />)).toContain("cta");
     expect(render(<PlanBadge pro={false} />)).toContain(">Free<");
+    expect(render(<PlanBadge pro plan="starter" />)).toContain(">Creator<");
+    expect(render(<PlanBadge pro plan="pro" />)).toContain(">Pro<");
   });
 });
 
@@ -125,25 +127,41 @@ describe("плашки режима разработки", () => {
 });
 
 describe("тариф и оплата", () => {
-  const offer = {
-    price: 140,
-    currency: "USD",
-    days: 365,
-    reviews: 30,
-    reviews_every_days: 30,
+  const common = {
+    currency: "KGS",
+    days: 30,
+    reviews_every_days: null,
     max_video_sec: 180,
-    coach_messages_per_day: 50,
     free_reviews: 3,
     free_max_video_sec: 90,
+    free_coach_messages_per_day: 10,
   };
-  const access = { active: false, ends_at: null, reviews_left: 0, reviews_limit: 0 };
+  const offer = {
+    ...common,
+    key: "creator",
+    plan: "starter",
+    price: 399,
+    reviews: 30,
+    coach_messages_per_day: 50,
+  };
+  const pro = {
+    ...common,
+    key: "pro",
+    plan: "pro",
+    price: 699,
+    reviews: 100,
+    coach_messages_per_day: 100,
+  };
+  const offers = [offer, pro];
+  const access = { active: false, ends_at: null, reviews_left: 0, reviews_limit: 0, plan: null };
   const payment = {
     id: "11111111-1111-4111-8111-111111111111",
     payment_code: "PAY-7K2Q9M",
-    amount: 140,
-    currency: "USD",
-    days: 365,
-    reviews: 30,
+    amount: 699,
+    currency: "KGS",
+    days: 30,
+    reviews: 100,
+    plan: "pro",
     status: "pending" as const,
     submitted: false,
     has_receipt: false,
@@ -162,28 +180,42 @@ describe("тариф и оплата", () => {
     );
   }
 
-  it("предложение из plans.yaml и кнопка «Оплатить»", async () => {
-    const html = await page({ offer, access, payment: null });
-    expect(html).toContain("Оплатить");
-    expect(html).toContain("$140");
-    expect(html).toContain("в год");
-    expect(html).toContain("До 30 проверок роликов в месяц");
-    expect(html).toContain("Ролики до 3 минут");
+  it("три тарифа из plans.yaml, Free — текущий, кнопки выбора", async () => {
+    const html = await page({ offer, offers, access, payment: null });
+    expect(html).toContain('data-plan="free"');
+    expect(html).toMatch(/399<span[^>]*>сом<\/span>/);
+    expect(html).toMatch(/699<span[^>]*>сом<\/span>/);
+    expect(html).toContain("Твой тариф");
+    expect(html).toContain("Выбрать Creator");
+    expect(html).toContain("Выбрать Pro");
+    expect(html).toContain("100 проверок в месяц");
+    expect(html).toContain("ИИ-тренер — 10 сообщений в день");
     expect(html).toContain("Без автопродления");
   });
 
-  it("оплата: QR, сумма, код с подсказкой и «Я оплатил»", async () => {
-    const html = await page({ offer, access, payment });
-    expect(html).toContain('src="/images/qr-payment.png"');
-    expect(html).toContain("PAY-7K2Q9M");
-    expect(html).toContain("$140");
-    expect(html).toContain("30 проверок каждый месяц");
-    expect(html).toContain("Укажи этот код в комментарии к переводу или просто прикрепи чек.");
-    expect(html).toContain("Я оплатил");
+  it("действует Creator: «Продлить Creator» и «Перейти на Pro»", async () => {
+    const active = {
+      active: true,
+      ends_at: "2026-12-30T00:00:00Z",
+      reviews_left: 12,
+      reviews_limit: 30,
+      plan: "starter",
+    };
+    const html = await page({ offer, offers, access: active, payment: null });
+    expect(html).toContain("Сейчас действует Creator");
+    expect(html).toContain("осталось проверок: 12 из 30");
+    expect(html).toContain("Продлить Creator");
+    expect(html).toContain("Перейти на Pro");
+  });
+
+  it("неотправленный платёж: кнопка «Продолжить оплату» у его тарифа", async () => {
+    const html = await page({ offer, offers, access, payment });
+    expect(html).toContain("Продолжить оплату");
+    expect(html).toContain("Выбрать Creator");
   });
 
   it("после отправки — экран ожидания", async () => {
-    const html = await page({ offer, access, payment: { ...payment, submitted: true } });
+    const html = await page({ offer, offers, access, payment: { ...payment, submitted: true } });
     expect(html).toContain("Платёж отправлен на проверку");
     expect(html).toContain("Обычно это занимает 1–5 минут");
   });

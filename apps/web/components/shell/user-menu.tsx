@@ -51,7 +51,7 @@ export function UserMenu({ userId, email }: { userId: string; email: string | nu
           {name}
         </span>
       ) : null}
-      {me.data ? <PlanBadge pro={me.data.checks.paid_active} /> : null}
+      {me.data ? <PlanBadge pro={me.data.checks.paid_active} plan={me.data.plan} /> : null}
       <Button
         variant="ghost"
         size="icon"

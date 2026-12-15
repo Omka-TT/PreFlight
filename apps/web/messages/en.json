@@ -61,7 +61,7 @@
     "unavailable": "Couldn't load your plan",
     "plans": {
       "free": "Free",
-      "starter": "Starter",
+      "starter": "Creator",
       "pro": "Pro"
     },
     "loading": "Loading your plan…",
@@ -204,17 +204,6 @@
     "activeUntil": "Access until {date}",
     "reviewsLeft": "checks left: {left} of {limit}",
     "free": "Free: {reviews} checks in total, videos up to {seconds} s",
-    "offerTitle": "PreFlight Pro",
-    "perDays": "for {days} days",
-    "perYear": "per year",
-    "featureReviews": "Up to {reviews} video checks",
-    "featureReviewsMonthly": "Up to {reviews} video checks a month",
-    "featureLength": "Videos up to {minutes} minutes",
-    "featureCoach": "AI coach — {messages} messages a day",
-    "featureCompare": "Version comparison, editing markers, personal accuracy",
-    "featureNoRenewal": "No auto-renewal: pay only when you need it",
-    "pay": "Pay",
-    "extend": "Extend access",
     "payTitle": "Pay by QR code",
     "qrAlt": "QR code for the transfer",
     "qrHint": "Scan it in your banking app",
@@ -244,7 +233,9 @@
       "receiptType": "The receipt must be a JPG, PNG or WebP image",
       "receiptSize": "The receipt is larger than 5 MB",
       "generic": "Couldn't send. Please try again"
-    }
+    },
+    "plansTitle": "Plans",
+    "payFor": "Payment for {plan}"
   },
   "settings": {
     "documents": "Documents",
@@ -764,29 +755,6 @@
     "pricing": {
       "eyebrow": "Pricing",
       "title": "Start free, pay when you need more",
-      "free": {
-        "name": "Free start",
-        "period": "forever",
-        "reviews": "{reviews} in total",
-        "length": "Videos up to {length}",
-        "coach": "Coach — {coach} a day",
-        "report": "The full report with every tip",
-        "cta": "Start for free"
-      },
-      "pro": {
-        "name": "Pro access",
-        "badge": "For regular posting",
-        "period": "for {days} days, no auto-renewal",
-        "periodYear": "per year, no auto-renewal",
-        "reviews": "{reviews} per period",
-        "reviewsMonthly": "{reviews} a month",
-        "length": "Videos up to {length}",
-        "coach": "Coach — {coach} a day",
-        "compare": "Version comparison",
-        "markers": "Editing markers export",
-        "accuracy": "Personal accuracy",
-        "cta": "Get access"
-      },
       "fallback": "Prices and limits didn't load right now — you'll see them on the Plan page after signing in.",
       "payNote": "Pay by QR-code transfer; access opens once the payment is confirmed."
     },
@@ -812,7 +780,6 @@
   "profile": {
     "greeting": "Hi, {name}!",
     "free": "Free",
-    "pro": "Pro",
     "freeHint": "Free plan",
     "proHint": "Paid access is active",
     "nameTitle": "What should we call you?",
@@ -987,7 +954,7 @@
           "title": "5. Free checks and payment",
           "paragraphs": [
             "A limited number of checks is free for the lifetime of the account (currently 3), for videos of limited length. Deleting your data or registering again does not restore free checks.",
-            "Paid access is valid for the term shown on the Plan page at the time of payment (currently one year) and does not renew automatically. The number of checks resets every month; unused checks do not carry over. The price, the number of checks and other limits are shown on the \"Plan\" page at the time of payment. Access is currently granted manually after the transfer.",
+            "Paid access is valid for the term shown on the Plan page at the time of payment (currently 30 days) and does not renew automatically. The number of checks applies to the whole term; unused checks do not carry over. The price, the number of checks and other limits are shown on the \"Plan\" page at the time of payment. Access is currently granted manually after the transfer.",
             "[Refund terms will be added before launch.]"
           ]
         },
@@ -1069,6 +1036,51 @@
           ]
         }
       ]
+    }
+  },
+  "plans": {
+    "recommended": "Recommended",
+    "current": "Your plan",
+    "forever": "forever",
+    "monthly": "a month",
+    "perYear": "a year",
+    "perDays": "for {days} days",
+    "soon": "Coming soon",
+    "noRenewal": "No auto-renewal: pay only when you need it",
+    "reviewsLifetime": "{reviews} in total",
+    "reviewsMonthly": "{reviews} a month",
+    "reviewsPeriod": "{reviews} per {days} days",
+    "length": "Videos up to {length}",
+    "coach": "AI coach — {coach} a day",
+    "pay": "Choose {plan}",
+    "extend": "Extend {plan}",
+    "upgrade": "Upgrade to {plan}",
+    "continuePay": "Continue payment",
+    "startFree": "Start for free",
+    "freeActive": "Free checks",
+    "paidActive": "{plan} is active",
+    "free": {
+      "name": "Free",
+      "tagline": "Try it on your own videos",
+      "report": "Full report: every criterion and tip",
+      "compareFirst": "First version comparison",
+      "share": "Report link for your editor",
+      "brand": "Channel profile and content plan"
+    },
+    "creator": {
+      "name": "Creator",
+      "tagline": "For regular posting",
+      "includes": "Everything in Free",
+      "compare": "Unlimited version comparison",
+      "markers": "Editing markers (CSV)",
+      "accuracy": "Personal score accuracy"
+    },
+    "pro": {
+      "name": "Pro",
+      "tagline": "For daily posting",
+      "includes": "Everything in Creator",
+      "priority": "Priority processing in the queue",
+      "support": "Priority support"
     }
   }
 }
