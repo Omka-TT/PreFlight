@@ -1,5 +1,6 @@
 """Оплата по QR: платёж, чек, «Я оплатил», статус; вебхук Telegram для кнопок админа."""
 
+import datetime as dt
 import hmac
 import uuid
 from typing import Annotated, Any
@@ -19,6 +20,7 @@ from app.schemas.billing import (
     PaymentOut,
     ReceiptUploadOut,
     ReceiptUploadRequest,
+    SubmitPaymentRequest,
 )
 from app.services import billing as billing_service
 from app.services import jobs as jobs_service
@@ -44,7 +46,7 @@ def _telegram() -> Telegram:
 TelegramDep = Annotated[Telegram, Depends(_telegram)]
 
 
-def _payment_out(payment: Payment) -> PaymentOut:
+def _payment_out(payment: Payment, now: dt.datetime) -> PaymentOut:
     return PaymentOut(
         id=payment.id,
         payment_code=payment.payment_code,
@@ -55,6 +57,7 @@ def _payment_out(payment: Payment) -> PaymentOut:
         plan=payment.plan,
         status=payment.status,
         submitted=billing_service.is_submitted(payment),
+        delivery=billing_service.delivery_state(payment, now),
         has_receipt=payment.receipt_path is not None,
         created_at=payment.created_at,
         decided_at=payment.decided_at,
@@ -94,7 +97,8 @@ def _offer_out(plans: PlansConfig, key: OfferKey) -> OfferOut:
 def read_billing(user: CurrentUser, db: DbSession, clock: ClockDep) -> BillingOut:
     """Предложение, текущий доступ и платёж «на проверке» (если есть)."""
     plans = get_plans()
-    summary = billing_service.access_summary(db, user.id, clock())
+    now = clock()
+    summary = billing_service.access_summary(db, user.id, now)
     pending = billing_service.pending_payment(db, user.id)
     offers = [_offer_out(plans, key) for key in OFFER_KEYS]
     return BillingOut(
@@ -107,7 +111,7 @@ def read_billing(user: CurrentUser, db: DbSession, clock: ClockDep) -> BillingOu
             reviews_limit=summary.reviews_limit,
             plan=summary.plan,
         ),
-        payment=_payment_out(pending) if pending is not None else None,
+        payment=_payment_out(pending, now) if pending is not None else None,
     )
 
 
@@ -119,16 +123,26 @@ def open_payment(
     к переводу. Повтор вернёт тот же, если он совпадает с предложением целиком; иначе —
     новый платёж с новым кодом. Цену берёт сервер из plans.yaml, не из запроса."""
     offer = request.offer if request is not None else DEFAULT_OFFER
+    # Без поля replaces (старый клиент) — без проверки, какой платёж заменяется.
+    replaces = (
+        request.replaces
+        if request is not None and "replaces" in request.model_fields_set
+        else billing_service.ANY_PENDING
+    )
+    now = clock()
     try:
-        return _payment_out(billing_service.open_payment(db, user.id, get_plans(), offer, clock()))
+        payment = billing_service.open_payment(db, user.id, get_plans(), offer, now, replaces)
+        return _payment_out(payment, now)
     except BillingError as exc:
         raise _fail(exc) from exc
 
 
 @router.get("/payments/{payment_id}")
-def read_payment(payment_id: uuid.UUID, user: CurrentUser, db: DbSession) -> PaymentOut:
+def read_payment(
+    payment_id: uuid.UUID, user: CurrentUser, db: DbSession, clock: ClockDep
+) -> PaymentOut:
     try:
-        return _payment_out(billing_service.get_own_payment(db, user.id, payment_id))
+        return _payment_out(billing_service.get_own_payment(db, user.id, payment_id), clock())
     except BillingError as exc:
         raise _fail(exc) from exc
 
@@ -159,16 +173,19 @@ def submit_payment(
     storage: ReceiptStorageDep,
     telegram: TelegramDep,
     clock: ClockDep,
+    request: SubmitPaymentRequest | None = None,
 ) -> PaymentOut:
     """«Я оплатил»: сообщение админу в Telegram с чеком и кнопками."""
     chat_id = _admin_chat_id()
+    now = clock()
+    resend = request.resend if request is not None else False
     try:
         payment = billing_service.submit(
-            db, storage, telegram, get_plans(), chat_id, user.id, payment_id, clock()
+            db, storage, telegram, get_plans(), chat_id, user.id, payment_id, now, resend=resend
         )
     except BillingError as exc:
         raise _fail(exc) from exc
-    return _payment_out(payment)
+    return _payment_out(payment, now)
 
 
 @router.post("/telegram/webhook")

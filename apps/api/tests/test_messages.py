@@ -31,6 +31,78 @@ def test_every_catalog_message_still_exists_in_code() -> None:
     assert missing == []
 
 
+# Модули, тексты ошибок которых видит пользователь оплаты. Новый модуль с BillingError или
+# HTTPException для пользователя — добавить сюда.
+USER_ERROR_MODULES = [APP_DIR / "services" / "billing.py", APP_DIR / "routers" / "payments.py"]
+# Ответ не пользователю: вебхук Telegram без верного секрета.
+NOT_FOR_USERS = {"Неверный секрет"}
+
+
+def _error_messages(path: Path) -> set[str]:
+    """Все тексты BillingError(...) и HTTPException(..., detail) модуля: строки, константы
+    модуля и f-строки (подстановки заменяются числом, как в шаблонах каталога)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    constants: dict[str, str] = {}
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, str)
+        ):
+            constants[node.targets[0].id] = node.value.value
+
+    def text_of(arg: ast.expr) -> str | None:
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            return arg.value
+        if isinstance(arg, ast.Name):
+            return constants.get(arg.id)
+        if isinstance(arg, ast.JoinedStr):
+            return "".join(
+                str(part.value) if isinstance(part, ast.Constant) else "5" for part in arg.values
+            )
+        if isinstance(arg, ast.Attribute):
+            return None  # exc.message — текст уже проверен там, где создан
+        raise AssertionError(f"{path.name}:{arg.lineno}: текст ошибки не строкой")
+
+    found: set[str] = set()
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+            continue
+        if call.func.id == "BillingError" and call.args:
+            candidates = [call.args[0]]
+        elif call.func.id == "HTTPException":
+            candidates = call.args[1:2] + [k.value for k in call.keywords if k.arg == "detail"]
+        else:
+            continue
+        for arg in candidates:
+            text = text_of(arg)
+            if text is not None:
+                found.add(text)
+    return found
+
+
+def test_every_payment_error_has_english_and_kyrgyz_text() -> None:
+    """Обратная сторона каталога: любой новый текст ошибки оплаты без перевода — падение."""
+    untranslated = []
+    for path in USER_ERROR_MODULES:
+        messages = _error_messages(path)
+        assert messages, path
+        for message in sorted(messages - NOT_FOR_USERS):
+            for locale in ("en", "ky"):
+                if translate(message, locale) == message:
+                    untranslated.append(f"{path.name} [{locale}]: {message}")
+    assert untranslated == []
+
+
+def test_error_collector_sees_constants_and_fstrings() -> None:
+    messages = _error_messages(APP_DIR / "services" / "billing.py")
+    assert "Платёж уже отправляется. Подожди минуту" in messages  # константа SENDING_NOW
+    assert "Чек больше 5 МБ" in messages  # f-строка
+    assert translate("Чек больше 5 МБ", "en") != "Чек больше 5 МБ"
+
+
 def test_exact_and_parametrized_messages() -> None:
     assert translate("Проект не найден", "en") == "Project not found"
     assert translate("Проект не найден", "ky") == "Долбоор табылган жок"

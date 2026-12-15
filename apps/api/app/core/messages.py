@@ -222,6 +222,46 @@ EXACT: dict[str, tuple[str, str]] = {
         "The payment has already been sent for review",
         "Төлөм мурунтан эле текшерүүгө жөнөтүлгөн",
     ),
+    "Платёж уже отправлен на проверку. Дождись решения, потом можно оплатить другой тариф": (
+        "The payment has already been sent for review. Wait for the decision, then you can pay "
+        "for another plan",
+        "Төлөм мурунтан эле текшерүүгө жөнөтүлгөн. Чечимди күт, андан кийин башка тарифти "
+        "төлөсөң болот",
+    ),
+    "Тариф или цена изменились. Открой оплату заново: сумма и код обновятся": (
+        "The plan or price has changed. Open the payment again to get the current amount and code",
+        "Тариф же баа өзгөрдү. Төлөмдү кайра ач: сумма жана код жаңырат",
+    ),
+    "Платёж уже отправляется. Подожди минуту": (
+        "The payment is already being sent. Wait a minute",
+        "Төлөм азыр жөнөтүлүп жатат. Бир мүнөт күт",
+    ),
+    (
+        "Заявка по прошлому платежу могла уже дойти до администратора. Дождись решения или "
+        "отправь уведомление ещё раз на странице «Тариф»"
+    ): (
+        "The request for your previous payment may have already reached the administrator. "
+        "Wait for the decision or send the notification again on the Plan page",
+        "Мурунку төлөм боюнча өтүнүч администраторго жетип калышы мүмкүн. Чечимди күт же "
+        "«Тариф» барагында билдирүүнү кайра жөнөт",
+    ),
+    (
+        "Платёж изменился в другом окне или на другом устройстве. Обнови страницу, чтобы увидеть "
+        "актуальный"
+    ): (
+        "The payment was changed in another window or on another device. Refresh the page to see "
+        "the current one",
+        "Төлөм башка терезеде же башка түзмөктө өзгөрдү. Учурдагысын көрүү үчүн баракты жаңырт",
+    ),
+    (
+        "Уведомление отправлено, но его статус не сохранился. Не переводи деньги повторно: обнови "
+        "страницу через пару минут"
+    ): (
+        "The notification was sent, but its status wasn't saved. Don't transfer the money again: "
+        "refresh the page in a couple of minutes",
+        "Билдирүү жөнөтүлдү, бирок анын абалы сакталган жок. Акчаны кайра которбо: бир-эки "
+        "мүнөттөн кийин баракты жаңырт",
+    ),
     "Чек — картинка JPG, PNG или WebP": (
         "The receipt must be a JPG, PNG or WebP image",
         "Чек — JPG, PNG же WebP сүрөт болушу керек",

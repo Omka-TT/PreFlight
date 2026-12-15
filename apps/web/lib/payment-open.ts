@@ -1,3 +1,5 @@
+import type { QueryClient } from "@tanstack/react-query";
+
 import type { Billing, Payment } from "@/lib/api-types";
 
 /**
@@ -11,6 +13,9 @@ import type { Billing, Payment } from "@/lib/api-types";
  */
 
 export type Offer = Billing["offers"][number];
+
+/** Ключ запроса страницы «Тариф» (GET /billing). */
+export const BILLING_QUERY_KEY = "billing";
 export type OfferKey = Offer["key"];
 
 /** Платёж — снимок именно этого предложения: тариф, сумма, валюта, срок и лимит. */
@@ -62,3 +67,23 @@ export const OPEN_PAYMENT_QUERY = {
 
 /** Сервер ответил 409: платёж заменён, отправляется или уже у админа — нужны свежие данные. */
 export class PaymentConflict extends Error {}
+
+/** Платёж «на проверке», который видит эта вкладка (из ответа /billing), — для replaces. */
+export function knownPaymentId(billing: Billing | undefined): string | null {
+  return billing?.payment?.id ?? null;
+}
+
+/**
+ * Открытый платёж становится тем, что видит вкладка: следующий выбор тарифа заменяет именно
+ * его.
+ */
+export function rememberPayment(client: QueryClient, payment: Payment): void {
+  client.setQueryData<Billing>([BILLING_QUERY_KEY], (current) =>
+    current ? { ...current, payment } : current,
+  );
+}
+
+/** Экран после «Я оплатил»: доставлено — ожидание решения, неизвестно — свой экран. */
+export function stageAfterSubmit(payment: Payment): { kind: "waiting" } | { kind: "unknown" } {
+  return payment.delivery === "unknown" ? { kind: "unknown" } : { kind: "waiting" };
+}

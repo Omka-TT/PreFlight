@@ -27,6 +27,16 @@ from app.db.session import dispose_engines, get_session_factory  # noqa: E402
 from app.services import billing as billing_service  # noqa: E402
 from app.services.jobs import utc_now  # noqa: E402
 
+# Доставка уведомления админу. «Неизвестно» — Telegram не ответил или процесс упал посреди
+# отправки: найди сообщение с этим кодом в чате бота; нет — сверь перевод в банке и реши
+# платёж здесь (--approve / --reject), пользователь может и сам отправить уведомление ещё раз.
+DELIVERY_LABELS = {
+    "not_sent": "черновик",
+    "sending": "отправляется",
+    "sent": "отправлен",
+    "unknown": "доставка неизвестна: проверь чат бота и банк",
+}
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Оплаты PreFlight: ручное подтверждение")
@@ -60,7 +70,7 @@ def main() -> int:
                 if not rows:
                     print("Платежей на проверке нет")
                 for payment, email in rows:
-                    sent = "отправлен" if billing_service.is_submitted(payment) else "черновик"
+                    sent = DELIVERY_LABELS[billing_service.delivery_state(payment, utc_now())]
                     receipt = "чек есть" if payment.receipt_path else "без чека"
                     print(
                         f"{payment.payment_code}  {payment.plan}  "

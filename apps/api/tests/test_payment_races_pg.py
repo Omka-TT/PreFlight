@@ -17,17 +17,19 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import partial
-from typing import Any
+from typing import Any, Literal
 
 import pytest
-from sqlalchemy import Engine, create_engine, func, select, text
+from sqlalchemy import Engine, create_engine, event, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.plans import get_plans
 from app.db.models import AccessPeriod, Base, Payment, Profile, auth_users
 from app.services import billing as billing_service
 from app.services.billing import BillingError
+from app.services.telegram import TelegramError
 from tests.conftest import FakeStorage
 
 PG_URL = os.environ.get("PREFLIGHT_TEST_PG_URL", "")
@@ -66,8 +68,9 @@ def _new_user(factory: sessionmaker[Session]) -> uuid.UUID:
 class SlowTelegram:
     """Telegram, который отвечает с задержкой: окно, в котором раньше была гонка."""
 
-    def __init__(self, delay: float) -> None:
+    def __init__(self, delay: float, *, no_reply: bool = False) -> None:
         self.delay = delay
+        self.no_reply = no_reply  # доставил, но ответ потерялся
         self.sent: list[str] = []
         self.lock = threading.Lock()
 
@@ -82,7 +85,10 @@ class SlowTelegram:
         time.sleep(self.delay)
         with self.lock:
             self.sent.append(text)
-            return 1000 + len(self.sent)
+            message_id = 1000 + len(self.sent)
+        if self.no_reply:
+            raise TelegramError("Telegram не ответил", maybe_delivered=True)
+        return message_id
 
     def close_payment(self, *_args: Any, **_kwargs: Any) -> None:
         return None
@@ -94,7 +100,7 @@ class SlowTelegram:
         return []
 
 
-def _in_parallel(*tasks: Callable[[], Any]) -> list[Any]:
+def _in_parallel(*tasks: Callable[[], Any], names: list[str] | None = None) -> list[Any]:
     """Запустить задачи одновременно (общий барьер); результат или исключение каждой."""
     barrier = threading.Barrier(len(tasks))
     results: list[Any] = [None] * len(tasks)
@@ -106,7 +112,10 @@ def _in_parallel(*tasks: Callable[[], Any]) -> list[Any]:
         except Exception as exc:  # результат проверяет тест
             results[index] = exc
 
-    threads = [threading.Thread(target=run, args=(i, t)) for i, t in enumerate(tasks)]
+    threads = [
+        threading.Thread(target=run, args=(i, t), name=names[i] if names else None)
+        for i, t in enumerate(tasks)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -114,9 +123,21 @@ def _in_parallel(*tasks: Callable[[], Any]) -> list[Any]:
     return results
 
 
-def _open(factory: sessionmaker[Session], user_id: uuid.UUID, offer: str) -> uuid.UUID:
+def _open(
+    factory: sessionmaker[Session],
+    user_id: uuid.UUID,
+    offer: str,
+    replaces: uuid.UUID | Literal["any"] | None = "any",
+) -> uuid.UUID:
     with factory() as db:
-        payment = billing_service.open_payment(db, user_id, get_plans(), offer, NOW)  # type: ignore[arg-type]
+        payment = billing_service.open_payment(
+            db,
+            user_id,
+            get_plans(),
+            offer,  # type: ignore[arg-type]
+            NOW,
+            replaces,
+        )
         return payment.id
 
 
@@ -125,6 +146,8 @@ def _submit(
     telegram: SlowTelegram,
     user_id: uuid.UUID,
     payment_id: uuid.UUID,
+    *,
+    resend: bool = False,
 ) -> Payment:
     with factory() as db:
         return billing_service.submit(
@@ -136,7 +159,63 @@ def _submit(
             user_id,
             payment_id,
             NOW,
+            resend=resend,
         )
+
+
+def _engine(factory: sessionmaker[Session]) -> Engine:
+    bind = factory.kw["bind"]
+    assert isinstance(bind, Engine)
+    return bind
+
+
+def _wait_for_lock_waiter(engine: Engine, timeout: float = 10.0) -> None:
+    """Ждать, пока другой сеанс встанет в ожидание блокировки строки (pg_stat_activity)."""
+    deadline = time.monotonic() + timeout
+    with engine.connect() as conn:
+        while time.monotonic() < deadline:
+            waiting = conn.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+                )
+            ).scalar_one()
+            if waiting:
+                return
+            # pg_stat_activity — снимок на транзакцию: без её конца новый ожидающий не виден.
+            conn.rollback()
+            time.sleep(0.005)
+    raise AssertionError("второй запрос так и не встал в ожидание блокировки")
+
+
+@contextmanager
+def _hold_lock_after(
+    factory: sessionmaker[Session], thread_name: str, marker: str
+) -> Iterator[threading.Event]:
+    """Поток thread_name, выполнив UPDATE с marker, держит строку (транзакция не закрыта),
+    пока второй поток не встанет в очередь за той же блокировкой. Так порядок гонки задаётся
+    явно, а не удачным расписанием потоков."""
+    engine = _engine(factory)
+    reached = threading.Event()
+
+    def after(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        if threading.current_thread().name == thread_name and marker in statement:
+            reached.set()
+            _wait_for_lock_waiter(engine)
+
+    event.listen(engine, "after_cursor_execute", after)
+    try:
+        yield reached
+    finally:
+        event.remove(engine, "after_cursor_execute", after)
+
+
+def _after(reached: threading.Event, task: Callable[[], Any]) -> Callable[[], Any]:
+    def run() -> Any:
+        assert reached.wait(10), "первый поток не дошёл до блокировки"
+        return task()
+
+    return run
 
 
 @pytest.mark.parametrize(("first", "second"), [("creator", "pro"), ("pro", "creator")])
@@ -165,43 +244,149 @@ def test_switch_during_slow_telegram_is_rejected(
         assert (period.plan, period.reviews_limit) == (offer.plan, offer.reviews)
 
 
-def test_simultaneous_submit_and_switch_never_mismatch(factory: sessionmaker[Session]) -> None:
-    """30 раз одновременно «Я оплатил» (Creator) и выбор Pro. Допустимы только два исхода:
-    ушёл Creator и выбор Pro получил 409, либо Pro заменил платёж, а Creator админу не ушёл.
-    Ни разу админ не видит одну сумму при другом тарифе в базе."""
-    creator = get_plans().billing.offers["creator"]
-    outcomes: set[str] = set()
-    for _ in range(30):
-        user_id = _new_user(factory)
-        payment_id = _open(factory, user_id, "creator")
-        telegram = SlowTelegram(delay=0.01)
-        sent, switched = _in_parallel(
-            partial(_submit, factory, telegram, user_id, payment_id),
-            partial(_open, factory, user_id, "pro"),
+# Маркеры UPDATE: замена платежа (open_payment) и закрепление «отправляется» (submit).
+SUPERSEDE_SQL = "SET status="
+CLAIM_SQL = "receipt_path="
+
+
+@pytest.mark.parametrize("run", range(3))
+def test_switch_holding_the_row_wins_and_payment_is_not_sent(
+    factory: sessionmaker[Session], run: int
+) -> None:
+    """Порядок 1: выбор Pro уже заменяет Creator (строка заблокирована), «Я оплатил» по
+    Creator ждёт блокировку. После фиксации «Я оплатил» видит замену: 409, админу ничего."""
+    user_id = _new_user(factory)
+    creator_id = _open(factory, user_id, "creator")
+    telegram = SlowTelegram(delay=0)
+
+    with _hold_lock_after(factory, "switch", SUPERSEDE_SQL) as reached:
+        switched, sent = _in_parallel(
+            partial(_open, factory, user_id, "pro", creator_id),
+            _after(reached, partial(_submit, factory, telegram, user_id, creator_id)),
+            names=["switch", "submit"],
         )
-        with factory() as db:
-            stored = db.get(Payment, payment_id)
-            assert stored is not None
-            # Снимок платежа не менялся никогда.
-            assert (stored.plan, int(stored.amount)) == (creator.plan, creator.price)
-            if isinstance(sent, Payment):
-                assert isinstance(switched, BillingError) and switched.status == 409
-                assert len(telegram.sent) == 1 and f"Сумма: {creator.price} KGS" in telegram.sent[0]
-                assert stored.status == "pending" and billing_service.is_submitted(stored)
-                outcomes.add("sent")
-            else:
-                assert isinstance(sent, BillingError) and sent.status == 409
-                assert isinstance(switched, uuid.UUID) and switched != payment_id
-                assert telegram.sent == []
-                assert (stored.status, stored.decided_by) == ("rejected", "superseded")
-                outcomes.add("switched")
-            pending = db.scalar(
+
+    assert isinstance(switched, uuid.UUID) and switched != creator_id
+    assert isinstance(sent, BillingError) and sent.message == billing_service.PAYMENT_REPLACED
+    assert telegram.sent == []
+    with factory() as db:
+        old = db.get(Payment, creator_id)
+        new = db.get(Payment, switched)
+        assert old is not None and new is not None
+        assert (old.status, old.decided_by, old.telegram_message_id) == (
+            "rejected",
+            "superseded",
+            None,
+        )
+        assert (new.status, new.plan, int(new.amount)) == ("pending", "pro", 699)
+        # Заменённый платёж не подтвердить.
+        assert billing_service.decide(db, creator_id, "approve", "test", NOW) is None
+        assert (
+            db.scalar(
                 select(func.count())
-                .select_from(Payment)
-                .where(Payment.user_id == user_id, Payment.status == "pending")
+                .select_from(AccessPeriod)
+                .where(AccessPeriod.user_id == user_id)
             )
-            assert pending == 1
-    assert outcomes  # хотя бы один исход; оба — если планировщик их перемешал
+            == 0
+        )
+
+
+@pytest.mark.parametrize("run", range(3))
+def test_submit_holding_the_row_wins_and_switch_is_refused(
+    factory: sessionmaker[Session], run: int
+) -> None:
+    """Порядок 2: «Я оплатил» уже закрепляет Creator (строка заблокирована), выбор Pro ждёт.
+    После фиксации замена не проходит (платёж «отправляется»): 409, админ получает Creator,
+    подтверждение выдаёт Creator."""
+    user_id = _new_user(factory)
+    creator_id = _open(factory, user_id, "creator")
+    telegram = SlowTelegram(delay=0)
+
+    with _hold_lock_after(factory, "submit", CLAIM_SQL) as reached:
+        sent, switched = _in_parallel(
+            partial(_submit, factory, telegram, user_id, creator_id),
+            _after(reached, partial(_open, factory, user_id, "pro", creator_id)),
+            names=["submit", "switch"],
+        )
+
+    assert isinstance(sent, Payment) and billing_service.is_submitted(sent)
+    assert isinstance(switched, BillingError) and switched.status == 409
+    assert len(telegram.sent) == 1 and "Сумма: 399 KGS" in telegram.sent[0]
+    with factory() as db:
+        stored = db.get(Payment, creator_id)
+        assert stored is not None
+        assert (stored.status, stored.plan, int(stored.amount)) == ("pending", "starter", 399)
+        pending = db.scalar(
+            select(func.count())
+            .select_from(Payment)
+            .where(Payment.user_id == user_id, Payment.status == "pending")
+        )
+        assert pending == 1
+        assert billing_service.decide(db, creator_id, "approve", "test", NOW) is not None
+        period = db.scalars(select(AccessPeriod).where(AccessPeriod.user_id == user_id)).one()
+        assert (period.plan, period.reviews_limit) == ("starter", 30)
+
+
+def test_two_devices_choosing_pro_at_once_get_one_payment(
+    factory: sessionmaker[Session],
+) -> None:
+    """Оба устройства видели Creator и одновременно выбирают Pro: первое заменяет Creator,
+    второе ждёт блокировку строки и после неё получает тот же платёж Pro — второго платежа
+    и второй замены нет."""
+    user_id = _new_user(factory)
+    base_id = _open(factory, user_id, "creator")
+
+    with _hold_lock_after(factory, "phone", SUPERSEDE_SQL) as reached:
+        phone, laptop = _in_parallel(
+            partial(_open, factory, user_id, "pro", base_id),
+            _after(reached, partial(_open, factory, user_id, "pro", base_id)),
+            names=["phone", "laptop"],
+        )
+
+    assert isinstance(phone, uuid.UUID) and laptop == phone
+    with factory() as db:
+        current = db.scalars(
+            select(Payment).where(Payment.user_id == user_id, Payment.status == "pending")
+        ).one()
+        assert (current.id, current.plan) == (phone, "pro")
+
+
+def test_late_choice_after_new_payment_is_refused(factory: sessionmaker[Session]) -> None:
+    """Устройство со старой картиной (видело Creator, уже заменённый на Pro) выбирает Creator
+    снова: 409, платёж Pro не тронут."""
+    user_id = _new_user(factory)
+    base_id = _open(factory, user_id, "creator")
+    pro_id = _open(factory, user_id, "pro", base_id)
+    with pytest.raises(BillingError) as caught:
+        _open(factory, user_id, "creator", base_id)
+    assert caught.value.message == billing_service.CHOICE_CHANGED
+    with factory() as db:
+        stored = db.get(Payment, pro_id)
+        assert stored is not None and stored.status == "pending"
+
+
+def test_parallel_resends_after_unknown_send_one_message(factory: sessionmaker[Session]) -> None:
+    """Доставка неизвестна; пользователь жмёт «Отправить ещё раз» в двух вкладках сразу —
+    одно повторное сообщение, второй запрос получает 409 или уже доставленный платёж."""
+    user_id = _new_user(factory)
+    payment_id = _open(factory, user_id, "pro")
+    lost = SlowTelegram(delay=0, no_reply=True)
+    unknown = _submit(factory, lost, user_id, payment_id)
+    assert billing_service.delivery_state(unknown, NOW) == "unknown"
+
+    telegram = SlowTelegram(delay=0.3)
+    results = _in_parallel(
+        *[partial(_submit, factory, telegram, user_id, payment_id, resend=True)] * 3
+    )
+
+    assert len(telegram.sent) == 1 and telegram.sent[0].startswith("🔁")
+    assert all(
+        (isinstance(r, Payment)) or (isinstance(r, BillingError) and r.status == 409)
+        for r in results
+    )
+    with factory() as db:
+        stored = db.get(Payment, payment_id)
+        assert stored is not None and billing_service.is_submitted(stored)
 
 
 def test_parallel_submits_send_one_message(factory: sessionmaker[Session]) -> None:

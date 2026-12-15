@@ -1,5 +1,7 @@
 """Гонки и старые платежи (аудит b33a3b9, C1 и C3).
 
+Сбой посреди отправки и неизвестная доставка — test_payment_delivery.py.
+
 C1: пока «Я оплатил» ждёт ответа Telegram, параллельный запрос не может сменить тариф или
 сумму платежа: админ всегда подтверждает ровно то, что видел. Параллельный запрос здесь —
 вызов сервиса из подменного Telegram в отдельной сессии, то есть ровно в том окне, где
@@ -18,7 +20,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.plans import get_plans
@@ -251,35 +253,6 @@ def test_receipt_read_error_also_releases_payment(
     stored = db.get(Payment, uuid.UUID(payment["id"]), populate_existing=True)
     assert stored is not None and stored.telegram_message_id is None
     assert hooked.sent == []
-
-
-@pytest.mark.parametrize(
-    ("age", "status"), [(dt.timedelta(minutes=3), 200), (dt.timedelta(seconds=30), 409)]
-)
-def test_send_interrupted_by_crash_can_be_retried_after_ttl(
-    client: TestClient,
-    db: Session,
-    auth_headers: AuthHeaders,
-    hooked: HookedTelegram,
-    age: dt.timedelta,
-    status: int,
-) -> None:
-    """Процесс упал посреди отправки: платёж «отправляется». Пока свежий — 409 и не меняется,
-    через SENDING_TTL — отправляется заново."""
-    headers = auth_headers(USER_A)
-    payment = _open(client, headers)
-    db.execute(
-        update(Payment)
-        .where(Payment.id == uuid.UUID(payment["id"]))
-        .values(telegram_message_id=billing_service.SENDING, updated_at=NOW - age)
-    )
-    db.commit()
-
-    assert (
-        client.post("/api/v1/payments", headers=headers, json={"offer": "pro"}).status_code == 409
-    )
-    assert _submit(client, headers, payment["id"]).status_code == status
-    assert len(hooked.sent) == (1 if status == 200 else 0)
 
 
 def test_repeated_submit_and_approve_do_not_duplicate(

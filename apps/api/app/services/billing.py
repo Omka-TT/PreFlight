@@ -16,8 +16,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from sqlalchemy import and_, func, or_, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.plans import DEFAULT_OFFER, OfferKey, PlansConfig, get_plans
@@ -118,30 +118,72 @@ def get_own_payment(db: Session, user_id: uuid.UUID, payment_id: uuid.UUID) -> P
 
 # Названия тарифов для сообщения админу и скрипта (в интерфейсе — словари фронтенда).
 PLAN_TITLES = {"starter": "Creator", "pro": "Pro"}
+# Тексты ошибок пользователю; переводы — app/core/messages.py (тест test_messages проверяет,
+# что у каждого текста этого модуля есть перевод).
 ALREADY_SUBMITTED = (
     "Платёж уже отправлен на проверку. Дождись решения, потом можно оплатить другой тариф"
 )
 PAYMENT_REPLACED = "Тариф или цена изменились. Открой оплату заново: сумма и код обновятся"
 SENDING_NOW = "Платёж уже отправляется. Подожди минуту"
+DELIVERY_UNCERTAIN = (
+    "Заявка по прошлому платежу могла уже дойти до администратора. Дождись решения или "
+    "отправь уведомление ещё раз на странице «Тариф»"
+)
+CHOICE_CHANGED = (
+    "Платёж изменился в другом окне или на другом устройстве. Обнови страницу, чтобы увидеть "
+    "актуальный"
+)
+SENT_NOT_SAVED = (
+    "Уведомление отправлено, но его статус не сохранился. Не переводи деньги повторно: обнови "
+    "страницу через пару минут"
+)
+SEND_FAILED = "Не удалось отправить платёж на проверку. Попробуй ещё раз через минуту"
 
-# Промежуточное состояние «отправляется админу» без новой колонки и миграции: в
-# telegram_message_id пишется 0 (у Telegram номера сообщений положительные). С этой минуты
-# платёж не меняется и не заменяется. Отправка, оборвавшаяся без ответа (процесс упал),
-# через SENDING_TTL снова доступна: это дольше любого запроса к Telegram (TIMEOUT 20 с).
+# Доставка уведомления админу хранится в telegram_message_id (без новой колонки и миграции;
+# у Telegram номера сообщений положительные):
+#   NULL — не отправлено: точно не дошло, платёж можно отправить или заменить другим тарифом;
+#   0 (SENDING) — отправляется прямо сейчас;
+#   -1 (DELIVERY_UNKNOWN) — результат неизвестен: таймаут Telegram, обрыв после отправки,
+#       процесс упал посреди отправки (0 старше SENDING_TTL читается так же);
+#   > 0 — доставлено, номер сообщения админу.
+# Начиная с 0 платёж закреплён: тариф и сумму не сменить, заменить его нельзя. При
+# неизвестном результате ничего не отправляется само: пользователь может явно отправить
+# уведомление ещё раз (админ получит пометку «повторно»; подтверждение по любому из сообщений
+# выдаёт доступ один раз), либо админ решает платёж скриптом по коду.
 SENDING = 0
+DELIVERY_UNKNOWN = -1
 SENDING_TTL = dt.timedelta(minutes=2)
 # Кто «решил» платёж, заменённый новым выбором до отправки админу (статус rejected).
 SUPERSEDED = "superseded"
+RESEND_NOTE = (
+    "🔁 Повторное уведомление: прошлое могло не дойти или прийти раньше. Подтверждай любое "
+    "сообщение этого платежа — доступ выдаётся один раз.\n"
+)
+
+DeliveryState = Literal["not_sent", "sending", "sent", "unknown"]
+# open_payment без проверки, какой платёж заменяется (старый клиент без поля replaces).
+ANY_PENDING: Literal["any"] = "any"
+
+
+def delivery_state(payment: Payment, now: dt.datetime) -> DeliveryState:
+    message_id = payment.telegram_message_id
+    if message_id is None:
+        return "not_sent"
+    if message_id > 0:
+        return "sent"
+    if message_id == SENDING and _aware(payment.updated_at) > now - SENDING_TTL:
+        return "sending"
+    return "unknown"
 
 
 def is_locked(payment: Payment) -> bool:
-    """Отправляется или отправлен админу: сумма, тариф и срок закреплены."""
+    """Отправляется, отправлен или, возможно, отправлен админу: сумма и тариф закреплены."""
     return payment.telegram_message_id is not None
 
 
 def is_submitted(payment: Payment) -> bool:
     """Сообщение админу доставлено (есть настоящий номер сообщения)."""
-    return payment.telegram_message_id is not None and payment.telegram_message_id != SENDING
+    return payment.telegram_message_id is not None and payment.telegram_message_id > 0
 
 
 def matches_offer(payment: Payment, plans: PlansConfig, offer_key: OfferKey) -> bool:
@@ -178,14 +220,21 @@ def open_payment(
     plans: PlansConfig,
     offer_key: OfferKey = DEFAULT_OFFER,
     now: dt.datetime | None = None,
+    replaces: uuid.UUID | Literal["any"] | None = ANY_PENDING,
 ) -> Payment:
     """Платёж «на проверке» по выбранному тарифу.
 
     Платёж — неизменяемый снимок предложения: сумма, тариф и срок после создания не меняются.
     Существующий возвращается, только если совпадает с текущим предложением целиком
     (`matches_offer`). Иначе неотправленный заменяется новым (старый — rejected с
-    decided_by=superseded, его нельзя ни отправить, ни подтвердить), а отправленный или
-    отправляемый админу не трогается (409): админ подтверждает ровно то, что видел."""
+    decided_by=superseded, его нельзя ни отправить, ни подтвердить). Отправленный,
+    отправляемый или с неизвестной доставкой не трогается (409): админ подтверждает ровно то,
+    что видел, а реальный перевод по нему не теряется.
+
+    replaces — какой платёж «на проверке» клиент видел, когда пользователь выбирал тариф (None
+    — не видел никакого). Заменить можно только его: запрос, опоздавший на сервер после
+    более нового выбора (другая вкладка, устройство, медленная сеть), получает 409 и ничего не
+    меняет. Это сравнение с текущим состоянием сервера, а не порядок по времени клиента."""
     moment = now or dt.datetime.now(dt.UTC)
     offer = plans.billing.offers[offer_key]
     for _attempt in range(5):
@@ -193,10 +242,17 @@ def open_payment(
         if existing is not None:
             if matches_offer(existing, plans, offer_key):
                 return existing
-            if is_locked(existing):
+            state = delivery_state(existing, moment)
+            if state == "sent":
                 raise BillingError(ALREADY_SUBMITTED, 409)
+            if state == "sending":
+                raise BillingError(SENDING_NOW, 409)
+            if state == "unknown":
+                raise BillingError(DELIVERY_UNCERTAIN, 409)
+            if replaces != ANY_PENDING and replaces != existing.id:
+                raise BillingError(CHOICE_CHANGED, 409)
             if not _supersede(db, existing.id, moment):
-                # Его как раз начали отправлять: перечитать и решить заново.
+                # Его как раз начали отправлять или заменили: перечитать и решить заново.
                 db.rollback()
                 continue
         payment = Payment(
@@ -319,36 +375,58 @@ def submit(
     user_id: uuid.UUID,
     payment_id: uuid.UUID,
     now: dt.datetime,
+    *,
+    resend: bool = False,
 ) -> Payment:
     """«Я оплатил»: чек (если загружен) и сообщение админу.
 
-    Сначала платёж атомарно переводится в «отправляется» (`SENDING`) одним UPDATE по статусу:
-    с этой минуты его нельзя заменить другим тарифом, а второй параллельный запрос получает
-    409. Текст админу собирается из закреплённой строки, после фиксации. Запрос к Telegram
-    идёт без открытой транзакции. Ошибка Telegram возвращает платёж в «не отправлен», и
-    «Я оплатил» можно нажать снова; уже отправленный повторно не отправляется."""
+    Чек читается до закрепления: сбой хранилища оставляет платёж «не отправлен». Затем платёж
+    атомарно переводится в «отправляется» одним UPDATE: с этой минуты его нельзя заменить, а
+    параллельный запрос получает 409. Текст админу собирается из закреплённой строки; запрос к
+    Telegram идёт без открытой транзакции. Итог:
+      доставлено — номер сообщения; Telegram точно не выполнил запрос — снова «не отправлен»;
+      результат неизвестен (таймаут, обрыв, 5xx) — DELIVERY_UNKNOWN, без автоповтора.
+    resend=True — явная повторная отправка из «неизвестно» (кнопка пользователя): админ
+    получает пометку «повторно»; подтверждение по любому сообщению выдаёт доступ один раз."""
     payment = get_own_payment(db, user_id, payment_id)
     if payment.status != "pending":
         if payment.decided_by == SUPERSEDED:
             raise BillingError(PAYMENT_REPLACED, 409)
         return payment
-    if is_submitted(payment):
+    state = delivery_state(payment, now)
+    if state == "sent":
         return payment
-    db.commit()  # соединение на время запроса к хранилищу не держим
+    if state == "sending":
+        raise BillingError(SENDING_NOW, 409)
+    if state == "unknown" and not resend:
+        return payment  # не отправляем вслепую: экран «не уверены, что дошло»
+    db.commit()  # соединение на время запросов к хранилищу не держим
     path = _find_receipt(storage, plans, user_id, payment.id)
+    try:
+        photo = (
+            _read_receipt(storage, path, plans.billing.receipt.max_bytes)
+            if path is not None
+            else None
+        )
+    except StorageError as exc:
+        logger.warning("Чек для уведомления не прочитан", extra={"payment_id": str(payment.id)})
+        raise BillingError(SEND_FAILED, 503) from exc
+    claimable: list[ColumnElement[bool]] = [Payment.telegram_message_id.is_(None)]
+    if state == "unknown":
+        claimable += [
+            Payment.telegram_message_id == DELIVERY_UNKNOWN,
+            and_(
+                Payment.telegram_message_id == SENDING,
+                Payment.updated_at <= now - SENDING_TTL,
+            ),
+        ]
     claimed = db.execute(
         update(Payment)
         .where(
             Payment.id == payment_id,
             Payment.user_id == user_id,
             Payment.status == "pending",
-            or_(
-                Payment.telegram_message_id.is_(None),
-                and_(
-                    Payment.telegram_message_id == SENDING,
-                    Payment.updated_at < now - SENDING_TTL,
-                ),
-            ),
+            or_(*claimable),
         )
         .values(telegram_message_id=SENDING, receipt_path=path, updated_at=now)
         .returning(Payment.id)
@@ -363,54 +441,80 @@ def submit(
             if payment.decided_by == SUPERSEDED:
                 raise BillingError(PAYMENT_REPLACED, 409)
             return payment
-        if is_submitted(payment):
+        if delivery_state(payment, now) in ("sent", "unknown"):
             return payment
         raise BillingError(SENDING_NOW, 409)
     email = db.scalar(select(Profile.email).where(Profile.id == user_id))
-    text = payment_text(payment, email, now)
-    db.commit()  # соединение на время запросов к хранилищу и Telegram не держим
+    text = (RESEND_NOTE if state == "unknown" else "") + payment_text(payment, email, now)
+    db.commit()  # соединение на время запроса к Telegram не держим
     photo_name = path.rsplit("/", 1)[-1] if path is not None else None
     buttons = [
         ("✅ Подтвердить", f"{APPROVE}_{payment.id}"),
         ("❌ Отклонить", f"{REJECT}_{payment.id}"),
     ]
     try:
-        photo = (
-            _read_receipt(storage, path, plans.billing.receipt.max_bytes)
-            if path is not None
-            else None
-        )
         message_id = telegram.send_payment(admin_chat_id, text, buttons, photo, photo_name)
-    except (TelegramError, StorageError) as exc:
-        _release_sending(db, payment_id, now)
+    except TelegramError as exc:
+        if exc.maybe_delivered:
+            _finish_sending(db, payment_id, DELIVERY_UNKNOWN, now)
+            logger.warning(
+                "Доставка уведомления о платеже неизвестна", extra={"payment_id": str(payment.id)}
+            )
+            db.refresh(payment)
+            return payment
+        _finish_sending(db, payment_id, None, now)
         logger.warning("Уведомление о платеже не отправлено", extra={"payment_id": str(payment.id)})
-        raise BillingError(
-            "Не удалось отправить платёж на проверку. Попробуй ещё раз через минуту", 503
-        ) from exc
+        raise BillingError(SEND_FAILED, 503) from exc
     except BaseException:
-        _release_sending(db, payment_id, now)
+        # Непредвиденный сбой посреди запроса: дошло ли — неизвестно.
+        _finish_sending(db, payment_id, DELIVERY_UNKNOWN, now)
         raise
-    db.execute(
-        update(Payment)
-        .where(Payment.id == payment_id, Payment.telegram_message_id == SENDING)
-        .values(telegram_message_id=message_id, updated_at=now)
-        .execution_options(synchronize_session=False)
-    )
-    usage_service.record_usage(
-        db, user_id, "payment_submitted", billed=False, subject_key=str(payment.id)
-    )
-    db.commit()
+    if not _save_message_id(db, user_id, payment_id, message_id, now):
+        # Сообщение у админа есть и работает (кнопки — по номеру платежа), но номер не
+        # записан: через SENDING_TTL платёж читается как «доставка неизвестна».
+        logger.error(
+            "Уведомление о платеже отправлено, номер не сохранён",
+            extra={"payment_id": str(payment_id), "message_id": message_id},
+        )
+        raise BillingError(SENT_NOT_SAVED, 503)
     db.refresh(payment)
     return payment
 
 
-def _release_sending(db: Session, payment_id: uuid.UUID, now: dt.datetime) -> None:
-    """Отправка не удалась: платёж снова «не отправлен», «Я оплатил» можно повторить."""
+def _save_message_id(
+    db: Session, user_id: uuid.UUID, payment_id: uuid.UUID, message_id: int, now: dt.datetime
+) -> bool:
+    """Номер доставленного сообщения — с одним повтором при сбое базы."""
+    for attempt in range(2):
+        try:
+            db.rollback()
+            db.execute(
+                update(Payment)
+                .where(Payment.id == payment_id, Payment.telegram_message_id == SENDING)
+                .values(telegram_message_id=message_id, updated_at=now)
+                .execution_options(synchronize_session=False)
+            )
+            usage_service.record_usage(
+                db, user_id, "payment_submitted", billed=False, subject_key=str(payment_id)
+            )
+            db.commit()
+            return True
+        except SQLAlchemyError:
+            db.rollback()
+            if attempt == 1:
+                return False
+    return False  # pragma: no cover
+
+
+def _finish_sending(
+    db: Session, payment_id: uuid.UUID, value: int | None, now: dt.datetime
+) -> None:
+    """Отправка закончилась без номера сообщения: «не отправлен» (None) или «неизвестно»."""
     db.rollback()
     db.execute(
         update(Payment)
         .where(Payment.id == payment_id, Payment.telegram_message_id == SENDING)
-        .values(telegram_message_id=None, updated_at=now)
+        .values(telegram_message_id=value, updated_at=now)
         .execution_options(synchronize_session=False)
     )
     db.commit()

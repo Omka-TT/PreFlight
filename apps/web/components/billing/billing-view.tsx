@@ -39,12 +39,16 @@ import { uploadFileToSignedUrl } from "@/lib/upload";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import {
+  BILLING_QUERY_KEY,
   inOrder,
+  knownPaymentId,
   nextOpening,
   OPEN_PAYMENT_QUERY,
   openPaymentQueryKey,
   paymentMatchesOffer,
   PaymentConflict,
+  rememberPayment,
+  stageAfterSubmit,
   type Offer,
   type OfferKey,
 } from "@/lib/payment-open";
@@ -53,7 +57,7 @@ const messages = getMessages();
 const text = messages.billing;
 const plans = messages.plans;
 
-export const BILLING_QUERY_KEY = "billing";
+export { BILLING_QUERY_KEY };
 // Свой QR владельца лежит в public/images/qr-payment.png вне Git.
 const QR_FALLBACK = "/images/qr-payment.example.png";
 const RECEIPT_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -129,12 +133,10 @@ export function BillingView() {
   const offers = billing.data.offers ?? [];
   const currentKey: PlanKey = access.active ? planKeyOf(access.plan) : "free";
   const pendingKey = payment ? planKeyOf(payment.plan) : null;
-  // Отправленный админу платёж — сразу экран ожидания; черновик — по выбору тарифа.
-  const panelKey: OfferKey | null = payment?.submitted
-    ? pendingKey === "pro"
-      ? "pro"
-      : "creator"
-    : chosen;
+  // Отправленный админу платёж (или с неизвестной доставкой) — сразу его экран; черновик —
+  // по выбору тарифа.
+  const locked = payment !== null && (payment.submitted || payment.delivery === "unknown");
+  const panelKey: OfferKey | null = locked ? (pendingKey === "pro" ? "pro" : "creator") : chosen;
   const panelOffer = offers.find((offer) => offer.key === panelKey) ?? null;
   const firstOffer = offers[0];
 
@@ -199,7 +201,7 @@ export function BillingView() {
       {panelOffer ? (
         <PaymentPanel
           key={panelOffer.key}
-          initial={payment?.submitted ? payment : null}
+          initial={locked ? payment : null}
           offer={panelOffer}
           onClose={() => setChosen(null)}
         />
@@ -226,6 +228,7 @@ type Stage =
   | { kind: "form" }
   | { kind: "sending"; progress: number | null }
   | { kind: "waiting" }
+  | { kind: "unknown" }
   | { kind: "approved" }
   | { kind: "rejected" };
 
@@ -249,8 +252,15 @@ function PaymentPanel({
     enabled: initial === null,
     queryFn: () =>
       inOrder(async (): Promise<Payment> => {
-        const result = await openPayment(await token(), offer.key);
-        if (!result.ok) throw new Error(result.message);
+        // Какой платёж клиент видит сейчас: сервер заменит только его (W3). Читается в
+        // момент отправки, после ответов на прошлые выборы из этой вкладки.
+        const replaces = knownPaymentId(queryClient.getQueryData<Billing>([BILLING_QUERY_KEY]));
+        const result = await openPayment(await token(), offer.key, replaces);
+        if (!result.ok) {
+          if (result.status === 409) throw new PaymentConflict(result.message);
+          throw new Error(result.message);
+        }
+        rememberPayment(queryClient, result.data);
         return result.data;
       }),
     ...OPEN_PAYMENT_QUERY,
@@ -264,14 +274,29 @@ function PaymentPanel({
   // Сервер ответил 409 на «Я оплатил»: платёж заменён или уже отправляется.
   const [conflict, setConflict] = useState<string | null>(null);
 
+  // Платёж изменили в другом окне, на другом устройстве или он уже у админа: страница
+  // показывает текущий платёж сервера, тариф выбирается заново. Оплату не открываем вслепую:
+  // иначе повтор заменил бы платёж, которого пользователь не видел (W3).
+  async function refreshAndClose() {
+    setConflict(null);
+    await queryClient.refetchQueries({ queryKey: [BILLING_QUERY_KEY] });
+    onClose();
+  }
+
+  // Повтор открытия (ошибка сети, цена изменилась): replaces — платёж, открытый этой
+  // вкладкой (rememberPayment); если на сервере уже другой — 409 и refreshAndClose.
   function reload() {
     setConflict(null);
     setError(null);
     void queryClient.invalidateQueries({ queryKey: [BILLING_QUERY_KEY] });
-    void opened.refetch();
+    if (initial === null) void opened.refetch();
   }
   const [stage, setStage] = useState<Stage>(
-    initial?.submitted ? { kind: "waiting" } : { kind: "form" },
+    initial?.submitted
+      ? { kind: "waiting" }
+      : initial?.delivery === "unknown"
+        ? { kind: "unknown" }
+        : { kind: "form" },
   );
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -290,7 +315,7 @@ function PaymentPanel({
   // Ждём решения админа: опрос статуса раз в 4 с.
   const status = useQuery({
     queryKey: ["payment", payment?.id ?? "none"],
-    enabled: stage.kind === "waiting" && payment !== null,
+    enabled: (stage.kind === "waiting" || stage.kind === "unknown") && payment !== null,
     refetchInterval: STATUS_POLL_MS,
     queryFn: async (): Promise<Payment> => {
       const result = await getPayment(await token(), payment?.id ?? "");
@@ -310,7 +335,9 @@ function PaymentPanel({
       ? { kind: "approved" }
       : decided === "rejected"
         ? { kind: "rejected" }
-        : stage;
+        : stage.kind === "unknown" && status.data?.submitted
+          ? { kind: "waiting" }
+          : stage;
 
   // Ссылка на превью освобождается при замене чека и при уходе со страницы.
   useEffect(
@@ -355,9 +382,10 @@ function PaymentPanel({
         if (result.status === 409) throw new PaymentConflict(result.message);
         throw new Error(result.message);
       }
+      return result.data;
     },
-    onSuccess: () => {
-      setStage({ kind: "waiting" });
+    onSuccess: (result) => {
+      if (result) setStage(stageAfterSubmit(result));
       void queryClient.invalidateQueries({ queryKey: [BILLING_QUERY_KEY] });
     },
     onError: (failure) => {
@@ -371,6 +399,27 @@ function PaymentPanel({
     },
   });
 
+  // Доставка неизвестна: уведомление админу ещё раз — только по нажатию пользователя.
+  const [resendError, setResendError] = useState<string | null>(null);
+  const resend = useMutation({
+    mutationFn: async (): Promise<Payment | null> => {
+      if (!payment) return null;
+      const result = await submitPayment(await token(), payment.id, { resend: true });
+      if (!result.ok) throw new Error(result.message);
+      return result.data;
+    },
+    onSuccess: (result) => {
+      if (result === null) return;
+      const next = stageAfterSubmit(result);
+      setStage(next);
+      if (next.kind === "unknown") setResendError(text.resendUncertain);
+      void queryClient.invalidateQueries({ queryKey: [BILLING_QUERY_KEY] });
+    },
+    onError: (failure) => {
+      setResendError(failure instanceof Error ? failure.message : text.errors.generic);
+    },
+  });
+
   async function copyCode() {
     if (!payment) return;
     const ok = await copyText(payment.payment_code);
@@ -380,12 +429,30 @@ function PaymentPanel({
   }
 
   if (opened.isError && !opened.isFetching) {
-    return <ErrorRetry message={opened.error.message} onRetry={reload} className="surface p-5" />;
-  }
-  if (conflict !== null || (stale && !opened.isFetching)) {
+    // 409 при выборе: платёж изменили в другом окне, на другом устройстве или он уже у админа.
+    // Повтор не открывает оплату вслепую: страница показывает текущий платёж, выбор — заново.
+    const retry = opened.error instanceof PaymentConflict ? refreshAndClose : reload;
     return (
       <ErrorRetry
-        message={conflict ?? text.errors.stale}
+        message={opened.error.message}
+        onRetry={() => void retry()}
+        className="surface p-5"
+      />
+    );
+  }
+  if (conflict !== null) {
+    return (
+      <ErrorRetry
+        message={conflict}
+        onRetry={() => void refreshAndClose()}
+        className="surface p-5"
+      />
+    );
+  }
+  if (stale && !opened.isFetching) {
+    return (
+      <ErrorRetry
+        message={text.errors.stale}
         onRetry={reload}
         retrying={opened.isFetching}
         className="surface p-5"
@@ -429,6 +496,38 @@ function PaymentPanel({
           }}
         >
           {text.tryAgain}
+        </Button>
+      </section>
+    );
+  }
+  if (shown.kind === "unknown") {
+    return (
+      <section
+        className="surface animate-rise-in flex flex-col items-center p-8 text-center"
+        aria-live="polite"
+      >
+        <div className="bg-warning/15 text-warning flex h-16 w-16 items-center justify-center rounded-full">
+          <CircleAlert className="h-8 w-8" aria-hidden="true" />
+        </div>
+        <h2 className="mt-4 text-xl font-semibold">{text.unknownTitle}</h2>
+        <p className="text-muted-foreground mt-1 max-w-md text-sm">{text.unknownHint}</p>
+        <p className="text-muted-foreground mt-4 text-xs">
+          {formatMessage(text.codeLine, { code: payment.payment_code })}
+        </p>
+        {resendError ? (
+          <p role="alert" className="text-danger mt-3 text-sm">
+            {resendError}
+          </p>
+        ) : null}
+        <Button
+          className="mt-5"
+          loading={resend.isPending}
+          onClick={() => {
+            setResendError(null);
+            resend.mutate();
+          }}
+        >
+          {text.resend}
         </Button>
       </section>
     );

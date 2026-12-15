@@ -1812,6 +1812,18 @@
             ],
             "title": "Offer",
             "type": "string"
+          },
+          "replaces": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaces"
           }
         },
         "title": "OpenPaymentRequest",
@@ -1847,6 +1859,16 @@
               }
             ],
             "title": "Decided At"
+          },
+          "delivery": {
+            "enum": [
+              "not_sent",
+              "sending",
+              "sent",
+              "unknown"
+            ],
+            "title": "Delivery",
+            "type": "string"
           },
           "has_receipt": {
             "title": "Has Receipt",
@@ -1893,6 +1915,7 @@
           "plan",
           "status",
           "submitted",
+          "delivery",
           "has_receipt",
           "created_at",
           "decided_at"
@@ -3447,6 +3470,18 @@
         "title": "SignUploadResponse",
         "type": "object"
       },
+      "SubmitPaymentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "resend": {
+            "default": false,
+            "title": "Resend",
+            "type": "boolean"
+          }
+        },
+        "title": "SubmitPaymentRequest",
+        "type": "object"
+      },
       "SubscoreReport": {
         "properties": {
           "key": {
@@ -4860,7 +4895,7 @@
     },
     "/api/v1/payments": {
       "post": {
-        "description": "Платёж «на проверке» по выбранному тарифу (без тела — Creator) с кодом для комментария\nк переводу. Повтор вернёт тот же; цену берёт сервер из plans.yaml, не из запроса.",
+        "description": "Платёж «на проверке» по выбранному тарифу (без тела — Creator) с кодом для комментария\nк переводу. Повтор вернёт тот же, если он совпадает с предложением целиком; иначе —\nновый платёж с новым кодом. Цену берёт сервер из plans.yaml, не из запроса.",
         "operationId": "open_payment_api_v1_payments_post",
         "requestBody": {
           "content": {
@@ -5035,6 +5070,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SubmitPaymentRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

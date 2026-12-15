@@ -5,12 +5,16 @@ import { describe, expect, it } from "vitest";
 
 import type { Payment } from "@/lib/api-types";
 import {
+  BILLING_QUERY_KEY,
   inOrder,
+  knownPaymentId,
   nextOpening,
   OPEN_PAYMENT_QUERY,
   openPaymentQueryKey,
   paymentMatchesOffer,
   PaymentConflict,
+  rememberPayment,
+  stageAfterSubmit,
   type Offer,
   type OfferKey,
 } from "@/lib/payment-open";
@@ -65,6 +69,7 @@ function fakeServer(offers: Record<OfferKey, Offer> = OFFERS) {
         plan: offer.plan,
         status: "pending",
         submitted: false,
+        delivery: "not_sent",
         has_receipt: false,
         created_at: "2026-12-15T12:00:00Z",
         decided_at: null,
@@ -222,6 +227,68 @@ describe("сверка платежа с тарифом", () => {
       </QueryClientProvider>,
     );
     expect(html).toContain("Платёж отправлен на проверку");
+    expect(html).toContain(payment.payment_code);
+    expect(html).not.toContain("Я оплатил");
+  });
+});
+
+describe("какой платёж заменяет выбор (replaces, W3)", () => {
+  const billing = (payment: Payment | null) => ({
+    offer: OFFERS.creator,
+    offers: [OFFERS.creator, OFFERS.pro],
+    access: { active: false, ends_at: null, reviews_left: 0, reviews_limit: 0, plan: null },
+    payment,
+  });
+
+  it("replaces — платёж, который видит вкладка; открытый становится видимым", async () => {
+    const server = fakeServer();
+    const client = new QueryClient();
+    client.setQueryData([BILLING_QUERY_KEY], billing(null));
+    const sent: (string | null)[] = [];
+    const open = (key: OfferKey) =>
+      inOrder(async () => {
+        const replaces = knownPaymentId(client.getQueryData([BILLING_QUERY_KEY]));
+        sent.push(replaces);
+        const payment = await server.open(key, key === "creator" ? 20 : 0);
+        rememberPayment(client, payment);
+        return payment;
+      });
+    // Быстро Creator → Pro: второй запрос уходит после ответа на первый и знает его платёж.
+    const [creator, pro] = await Promise.all([open("creator"), open("pro")]);
+    expect(sent).toEqual([null, creator.id]);
+    expect(knownPaymentId(client.getQueryData([BILLING_QUERY_KEY]))).toBe(pro.id);
+  });
+
+  it("без данных страницы — null; кеш страницы без загрузки не создаётся", () => {
+    const client = new QueryClient();
+    expect(knownPaymentId(undefined)).toBeNull();
+    rememberPayment(client, {
+      ...billing(null).offer,
+    } as unknown as Payment);
+    expect(client.getQueryData([BILLING_QUERY_KEY])).toBeUndefined();
+  });
+
+  it("после «Я оплатил»: доставлено — ожидание, неизвестно — свой экран", async () => {
+    const payment = await fakeServer().open("pro");
+    expect(stageAfterSubmit({ ...payment, delivery: "sent", submitted: true })).toEqual({
+      kind: "waiting",
+    });
+    expect(stageAfterSubmit({ ...payment, delivery: "unknown" })).toEqual({ kind: "unknown" });
+  });
+
+  it("доставка неизвестна: страница сразу показывает экран с повторной отправкой", async () => {
+    const { BillingView } = await import("@/components/billing/billing-view");
+    const payment = { ...(await fakeServer().open("pro")), delivery: "unknown" as const };
+    const client = new QueryClient();
+    client.setQueryData([BILLING_QUERY_KEY], billing(payment));
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <BillingView />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain("Не уверены, что заявка дошла до администратора");
+    expect(html).toContain("Отправить уведомление ещё раз");
+    expect(html).toContain("Деньги повторно не переводи");
     expect(html).toContain(payment.payment_code);
     expect(html).not.toContain("Я оплатил");
   });

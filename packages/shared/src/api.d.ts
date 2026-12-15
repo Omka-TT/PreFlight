@@ -430,7 +430,8 @@ export interface paths {
         /**
          * Open Payment
          * @description Платёж «на проверке» по выбранному тарифу (без тела — Creator) с кодом для комментария
-         *     к переводу. Повтор вернёт тот же; цену берёт сервер из plans.yaml, не из запроса.
+         *     к переводу. Повтор вернёт тот же, если он совпадает с предложением целиком; иначе —
+         *     новый платёж с новым кодом. Цену берёт сервер из plans.yaml, не из запроса.
          */
         post: operations["open_payment_api_v1_payments_post"];
         delete?: never;
@@ -1534,6 +1535,8 @@ export interface components {
              * @enum {string}
              */
             offer: "creator" | "pro";
+            /** Replaces */
+            replaces?: string | null;
         };
         /** PaymentOut */
         PaymentOut: {
@@ -1550,6 +1553,11 @@ export interface components {
             days: number;
             /** Decided At */
             decided_at: string | null;
+            /**
+             * Delivery
+             * @enum {string}
+             */
+            delivery: "not_sent" | "sending" | "sent" | "unknown";
             /** Has Receipt */
             has_receipt: boolean;
             /**
@@ -2122,6 +2130,14 @@ export interface components {
             upload_id: string;
             /** Upload Url */
             upload_url: string;
+        };
+        /** SubmitPaymentRequest */
+        SubmitPaymentRequest: {
+            /**
+             * Resend
+             * @default false
+             */
+            resend: boolean;
         };
         /** SubscoreReport */
         SubscoreReport: {
@@ -3102,7 +3118,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SubmitPaymentRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

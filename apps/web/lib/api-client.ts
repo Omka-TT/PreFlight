@@ -384,11 +384,16 @@ export function getBilling(token: string): Promise<ApiResult<Billing>> {
 
 /** Платёж «на проверке» с кодом (повтор вернёт тот же). */
 /** Платёж по выбранному тарифу: цену и лимиты берёт сервер из plans.yaml, не из запроса. */
+/**
+ * Платёж по выбранному тарифу. replaces — платёж «на проверке», который клиент видел при
+ * выборе (null — никакого): сервер заменяет только его, опоздавший запрос получает 409.
+ */
 export function openPayment(
   token: string,
-  offer: "creator" | "pro" = "creator",
+  offer: "creator" | "pro",
+  replaces: string | null,
 ): Promise<ApiResult<Payment>> {
-  return apiRequest<Payment>("/payments", { token, method: "POST", body: { offer } });
+  return apiRequest<Payment>("/payments", { token, method: "POST", body: { offer, replaces } });
 }
 
 export function getPayment(token: string, paymentId: string): Promise<ApiResult<Payment>> {
@@ -409,10 +414,16 @@ export function requestReceiptUpload(
 }
 
 /** «Я оплатил»: сообщение админу в Telegram. */
-export function submitPayment(token: string, paymentId: string): Promise<ApiResult<Payment>> {
+/** «Я оплатил»; resend — явная повторная отправка, когда доставка прошлой неизвестна. */
+export function submitPayment(
+  token: string,
+  paymentId: string,
+  options: { resend?: boolean } = {},
+): Promise<ApiResult<Payment>> {
   return apiRequest<Payment>(`/payments/${encodeURIComponent(paymentId)}/submit`, {
     token,
     method: "POST",
+    body: { resend: options.resend ?? false },
     timeoutMs: 45_000,
   });
 }

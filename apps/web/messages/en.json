@@ -236,7 +236,11 @@
       "stale": "Payment details are out of date. Refresh to see the current amount and code"
     },
     "plansTitle": "Plans",
-    "payFor": "Payment for {plan}"
+    "payFor": "Payment for {plan}",
+    "unknownTitle": "We're not sure your request reached the administrator",
+    "unknownHint": "The notification service didn't confirm delivery. Don't transfer the money again: send the notification once more. If it arrives twice, access is still granted only once.",
+    "resend": "Send the notification again",
+    "resendUncertain": "Sending wasn't confirmed again. Try in a couple of minutes or contact support with the payment code"
   },
   "settings": {
     "documents": "Documents",

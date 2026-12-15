@@ -48,6 +48,9 @@ class PaymentOut(BaseModel):
     status: Literal["pending", "approved", "rejected"]
     # Отправлен ли админу («Я оплатил» нажат и Telegram принял сообщение).
     submitted: bool
+    # Доставка уведомления админу: не отправлено, отправляется, доставлено или неизвестно
+    # (таймаут Telegram, сбой посреди отправки) — тогда «Отправить ещё раз» только явно.
+    delivery: Literal["not_sent", "sending", "sent", "unknown"]
     has_receipt: bool
     created_at: dt.datetime
     decided_at: dt.datetime | None
@@ -66,6 +69,16 @@ class OpenPaymentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     offer: OfferKey = DEFAULT_OFFER
+    # Какой платёж «на проверке» клиент видел при выборе тарифа (null — никакого). Заменить
+    # можно только его; иначе 409. Без поля (старый клиент) — проверки нет.
+    replaces: uuid.UUID | None = None
+
+
+class SubmitPaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Явная повторная отправка уведомления, когда доставка прошлого неизвестна.
+    resend: bool = False
 
 
 class ReceiptUploadRequest(BaseModel):
