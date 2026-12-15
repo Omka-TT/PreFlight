@@ -22,6 +22,7 @@ import {
   type PlanNumbers,
 } from "@/components/pricing/plan-cards";
 import { Button } from "@/components/ui/button";
+import { ErrorRetry } from "@/components/ui/error-retry";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   getBilling,
@@ -37,6 +38,16 @@ import { getBrowserAccessToken } from "@/lib/supabase/token";
 import { uploadFileToSignedUrl } from "@/lib/upload";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
+import {
+  inOrder,
+  nextOpening,
+  OPEN_PAYMENT_QUERY,
+  openPaymentQueryKey,
+  paymentMatchesOffer,
+  PaymentConflict,
+  type Offer,
+  type OfferKey,
+} from "@/lib/payment-open";
 
 const messages = getMessages();
 const text = messages.billing;
@@ -58,8 +69,6 @@ async function token(): Promise<string> {
   return value;
 }
 
-type Offer = Billing["offers"][number];
-type OfferKey = "creator" | "pro";
 const RANK: Record<PlanKey, number> = { free: 0, creator: 1, pro: 2 };
 
 function offerNumbers(offer: Offer): PlanNumbers {
@@ -232,19 +241,35 @@ function PaymentPanel({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  // Каждое открытие окна — свой запрос к серверу: сумма и код прошлого открытия (другого
+  // тарифа или до смены цены) не показываются как актуальные.
+  const [opening] = useState(nextOpening);
   const opened = useQuery({
-    queryKey: ["payment", "open", offer.key],
+    queryKey: openPaymentQueryKey(offer.key, opening),
     enabled: initial === null,
-    queryFn: async (): Promise<Payment> => {
-      const result = await openPayment(await token(), offer.key);
-      if (!result.ok) throw new Error(result.message);
-      return result.data;
-    },
-    staleTime: Infinity,
+    queryFn: () =>
+      inOrder(async (): Promise<Payment> => {
+        const result = await openPayment(await token(), offer.key);
+        if (!result.ok) throw new Error(result.message);
+        return result.data;
+      }),
+    ...OPEN_PAYMENT_QUERY,
     // Открытие платежа — запись на сервере: при смене языка не перезапрашивается.
     meta: { keepOnLocaleChange: true },
   });
   const payment = initial ?? opened.data ?? null;
+  // Платёж не совпал с выбранным предложением (цена изменилась между загрузками):
+  // QR и «Я оплатил» не показываются, пока данные не обновлены.
+  const stale = initial === null && payment !== null && !paymentMatchesOffer(payment, offer);
+  // Сервер ответил 409 на «Я оплатил»: платёж заменён или уже отправляется.
+  const [conflict, setConflict] = useState<string | null>(null);
+
+  function reload() {
+    setConflict(null);
+    setError(null);
+    void queryClient.invalidateQueries({ queryKey: [BILLING_QUERY_KEY] });
+    void opened.refetch();
+  }
   const [stage, setStage] = useState<Stage>(
     initial?.submitted ? { kind: "waiting" } : { kind: "form" },
   );
@@ -326,11 +351,22 @@ function PaymentPanel({
       }
       setStage({ kind: "sending", progress: null });
       const result = await submitPayment(access, payment.id);
-      if (!result.ok) throw new Error(result.message);
+      if (!result.ok) {
+        if (result.status === 409) throw new PaymentConflict(result.message);
+        throw new Error(result.message);
+      }
     },
-    onSuccess: () => setStage({ kind: "waiting" }),
+    onSuccess: () => {
+      setStage({ kind: "waiting" });
+      void queryClient.invalidateQueries({ queryKey: [BILLING_QUERY_KEY] });
+    },
     onError: (failure) => {
       setStage({ kind: "form" });
+      if (failure instanceof PaymentConflict) {
+        setConflict(failure.message);
+        void queryClient.invalidateQueries({ queryKey: [BILLING_QUERY_KEY] });
+        return;
+      }
       setError(failure instanceof Error ? { message: failure.message } : { key: "generic" });
     },
   });
@@ -343,14 +379,20 @@ function PaymentPanel({
     if (ok) window.setTimeout(() => setCopied(false), 1500);
   }
 
-  if (opened.isError) {
+  if (opened.isError && !opened.isFetching) {
+    return <ErrorRetry message={opened.error.message} onRetry={reload} className="surface p-5" />;
+  }
+  if (conflict !== null || (stale && !opened.isFetching)) {
     return (
-      <p role="alert" className="text-danger text-sm">
-        {opened.error.message}
-      </p>
+      <ErrorRetry
+        message={conflict ?? text.errors.stale}
+        onRetry={reload}
+        retrying={opened.isFetching}
+        className="surface p-5"
+      />
     );
   }
-  if (!payment) {
+  if (!payment || (stale && opened.isFetching)) {
     return <Skeleton className="rounded-card h-96" />;
   }
 

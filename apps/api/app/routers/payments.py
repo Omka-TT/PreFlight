@@ -54,7 +54,7 @@ def _payment_out(payment: Payment) -> PaymentOut:
         reviews=payment.reviews,
         plan=payment.plan,
         status=payment.status,
-        submitted=payment.telegram_message_id is not None,
+        submitted=billing_service.is_submitted(payment),
         has_receipt=payment.receipt_path is not None,
         created_at=payment.created_at,
         decided_at=payment.decided_at,
@@ -113,13 +113,14 @@ def read_billing(user: CurrentUser, db: DbSession, clock: ClockDep) -> BillingOu
 
 @router.post("/payments")
 def open_payment(
-    user: CurrentUser, db: DbSession, request: OpenPaymentRequest | None = None
+    user: CurrentUser, db: DbSession, clock: ClockDep, request: OpenPaymentRequest | None = None
 ) -> PaymentOut:
     """Платёж «на проверке» по выбранному тарифу (без тела — Creator) с кодом для комментария
-    к переводу. Повтор вернёт тот же; цену берёт сервер из plans.yaml, не из запроса."""
+    к переводу. Повтор вернёт тот же, если он совпадает с предложением целиком; иначе —
+    новый платёж с новым кодом. Цену берёт сервер из plans.yaml, не из запроса."""
     offer = request.offer if request is not None else DEFAULT_OFFER
     try:
-        return _payment_out(billing_service.open_payment(db, user.id, get_plans(), offer))
+        return _payment_out(billing_service.open_payment(db, user.id, get_plans(), offer, clock()))
     except BillingError as exc:
         raise _fail(exc) from exc
 

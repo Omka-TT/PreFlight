@@ -16,7 +16,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -121,31 +121,84 @@ PLAN_TITLES = {"starter": "Creator", "pro": "Pro"}
 ALREADY_SUBMITTED = (
     "Платёж уже отправлен на проверку. Дождись решения, потом можно оплатить другой тариф"
 )
+PAYMENT_REPLACED = "Тариф или цена изменились. Открой оплату заново: сумма и код обновятся"
+SENDING_NOW = "Платёж уже отправляется. Подожди минуту"
+
+# Промежуточное состояние «отправляется админу» без новой колонки и миграции: в
+# telegram_message_id пишется 0 (у Telegram номера сообщений положительные). С этой минуты
+# платёж не меняется и не заменяется. Отправка, оборвавшаяся без ответа (процесс упал),
+# через SENDING_TTL снова доступна: это дольше любого запроса к Telegram (TIMEOUT 20 с).
+SENDING = 0
+SENDING_TTL = dt.timedelta(minutes=2)
+# Кто «решил» платёж, заменённый новым выбором до отправки админу (статус rejected).
+SUPERSEDED = "superseded"
+
+
+def is_locked(payment: Payment) -> bool:
+    """Отправляется или отправлен админу: сумма, тариф и срок закреплены."""
+    return payment.telegram_message_id is not None
+
+
+def is_submitted(payment: Payment) -> bool:
+    """Сообщение админу доставлено (есть настоящий номер сообщения)."""
+    return payment.telegram_message_id is not None and payment.telegram_message_id != SENDING
+
+
+def matches_offer(payment: Payment, plans: PlansConfig, offer_key: OfferKey) -> bool:
+    """Платёж — снимок именно этого предложения: тариф, сумма, валюта, срок и лимит."""
+    offer = plans.billing.offers[offer_key]
+    return (
+        payment.plan == offer.plan
+        and Decimal(payment.amount) == Decimal(offer.price)
+        and payment.currency == offer.currency
+        and payment.days == offer.days
+        and payment.reviews == offer.reviews
+    )
+
+
+def _supersede(db: Session, payment_id: uuid.UUID, now: dt.datetime) -> bool:
+    """Неотправленный платёж больше не действует (выбран другой тариф или цена изменилась).
+    Атомарно и только пока его никто не начал отправлять; история не удаляется."""
+    row = db.execute(
+        update(Payment)
+        .where(
+            Payment.id == payment_id,
+            Payment.status == "pending",
+            Payment.telegram_message_id.is_(None),
+        )
+        .values(status="rejected", decided_at=now, decided_by=SUPERSEDED, updated_at=now)
+        .returning(Payment.id)
+    ).first()
+    return row is not None
 
 
 def open_payment(
-    db: Session, user_id: uuid.UUID, plans: PlansConfig, offer_key: OfferKey = DEFAULT_OFFER
+    db: Session,
+    user_id: uuid.UUID,
+    plans: PlansConfig,
+    offer_key: OfferKey = DEFAULT_OFFER,
+    now: dt.datetime | None = None,
 ) -> Payment:
-    """Платёж «на проверке» по выбранному тарифу: существующий (код не меняется) или новый.
-    Неотправленный платёж другого тарифа переписывается под новый выбор; отправленный админу
-    не меняется (409): иначе админ подтвердил бы не ту сумму."""
+    """Платёж «на проверке» по выбранному тарифу.
+
+    Платёж — неизменяемый снимок предложения: сумма, тариф и срок после создания не меняются.
+    Существующий возвращается, только если совпадает с текущим предложением целиком
+    (`matches_offer`). Иначе неотправленный заменяется новым (старый — rejected с
+    decided_by=superseded, его нельзя ни отправить, ни подтвердить), а отправленный или
+    отправляемый админу не трогается (409): админ подтверждает ровно то, что видел."""
+    moment = now or dt.datetime.now(dt.UTC)
     offer = plans.billing.offers[offer_key]
-    existing = db.scalars(
-        select(Payment).where(Payment.user_id == user_id, Payment.status == "pending")
-    ).first()
-    if existing is not None:
-        if existing.plan == offer.plan:
-            return existing
-        if existing.telegram_message_id is not None:
-            raise BillingError(ALREADY_SUBMITTED, 409)
-        existing.amount = Decimal(offer.price)
-        existing.currency = offer.currency
-        existing.plan = offer.plan
-        existing.days = offer.days
-        existing.reviews = offer.reviews
-        db.commit()
-        return existing
     for _attempt in range(5):
+        existing = pending_payment(db, user_id)
+        if existing is not None:
+            if matches_offer(existing, plans, offer_key):
+                return existing
+            if is_locked(existing):
+                raise BillingError(ALREADY_SUBMITTED, 409)
+            if not _supersede(db, existing.id, moment):
+                # Его как раз начали отправлять: перечитать и решить заново.
+                db.rollback()
+                continue
         payment = Payment(
             user_id=user_id,
             amount=Decimal(offer.price),
@@ -161,13 +214,8 @@ def open_payment(
         try:
             db.commit()
         except IntegrityError:
-            # Совпал код или параллельный запрос уже создал платёж.
+            # Совпал код или параллельный запрос уже создал платёж — решить заново.
             db.rollback()
-            existing = db.scalars(
-                select(Payment).where(Payment.user_id == user_id, Payment.status == "pending")
-            ).first()
-            if existing is not None:
-                return existing
             continue
         return payment
     raise BillingError("Не удалось создать платёж. Попробуй ещё раз", 503)
@@ -183,7 +231,7 @@ def receipt_upload_url(
     size_bytes: int,
 ) -> str:
     payment = get_own_payment(db, user_id, payment_id)
-    if payment.status != "pending" or payment.telegram_message_id is not None:
+    if payment.status != "pending" or is_locked(payment):
         raise BillingError("Платёж уже отправлен на проверку", 409)
     receipt = plans.billing.receipt
     if content_type not in receipt.content_types:
@@ -243,10 +291,23 @@ def payment_text(payment: Payment, email: str | None, now: dt.datetime) -> str:
 
 
 def _reviews_cadence(payment: Payment) -> str:
+    every = cadence_days(payment)
+    return f" каждые {every} дн." if every is not None else ""
+
+
+def cadence_days(payment: Payment) -> int | None:
+    """Через сколько дней у оплаченного срока обновляется лимит проверок (None — один период).
+
+    reviews_every_days тарифа, а если его нет — срок текущего предложения этого тарифа: платёж
+    дольше месяца (старый $140 за 365 дней, 30 проверок в месяц) выдаётся помесячными
+    отрезками с лимитом платежа у каждого, а не одним годом на 30 проверок."""
     billing = get_plans().billing
     key = billing.offer_key_for_plan(payment.plan)
-    every = billing.offers[key].reviews_every_days if key else None
-    return f" каждые {every} дн." if every is not None and every < payment.days else ""
+    if key is None:
+        return None
+    offer = billing.offers[key]
+    every = offer.reviews_every_days or offer.days
+    return every if every < payment.days else None
 
 
 def submit(
@@ -259,37 +320,100 @@ def submit(
     payment_id: uuid.UUID,
     now: dt.datetime,
 ) -> Payment:
-    """«Я оплатил»: чек (если загружен) и сообщение админу. Повтор безопасен: второе сообщение
-    не отправляется; если Telegram не ответил в прошлый раз — отправляется сейчас."""
+    """«Я оплатил»: чек (если загружен) и сообщение админу.
+
+    Сначала платёж атомарно переводится в «отправляется» (`SENDING`) одним UPDATE по статусу:
+    с этой минуты его нельзя заменить другим тарифом, а второй параллельный запрос получает
+    409. Текст админу собирается из закреплённой строки, после фиксации. Запрос к Telegram
+    идёт без открытой транзакции. Ошибка Telegram возвращает платёж в «не отправлен», и
+    «Я оплатил» можно нажать снова; уже отправленный повторно не отправляется."""
     payment = get_own_payment(db, user_id, payment_id)
-    if payment.status != "pending" or payment.telegram_message_id is not None:
+    if payment.status != "pending":
+        if payment.decided_by == SUPERSEDED:
+            raise BillingError(PAYMENT_REPLACED, 409)
         return payment
+    if is_submitted(payment):
+        return payment
+    db.commit()  # соединение на время запроса к хранилищу не держим
     path = _find_receipt(storage, plans, user_id, payment.id)
-    payment.receipt_path = path
+    claimed = db.execute(
+        update(Payment)
+        .where(
+            Payment.id == payment_id,
+            Payment.user_id == user_id,
+            Payment.status == "pending",
+            or_(
+                Payment.telegram_message_id.is_(None),
+                and_(
+                    Payment.telegram_message_id == SENDING,
+                    Payment.updated_at < now - SENDING_TTL,
+                ),
+            ),
+        )
+        .values(telegram_message_id=SENDING, receipt_path=path, updated_at=now)
+        .returning(Payment.id)
+        .execution_options(synchronize_session=False)  # строка перечитывается ниже
+    ).first()
+    db.commit()
+    payment = get_own_payment(db, user_id, payment_id)
+    db.refresh(payment)
+    if claimed is None:
+        # Параллельный запрос успел раньше: отправил, отправляет или платёж заменён.
+        if payment.status != "pending":
+            if payment.decided_by == SUPERSEDED:
+                raise BillingError(PAYMENT_REPLACED, 409)
+            return payment
+        if is_submitted(payment):
+            return payment
+        raise BillingError(SENDING_NOW, 409)
     email = db.scalar(select(Profile.email).where(Profile.id == user_id))
     text = payment_text(payment, email, now)
     db.commit()  # соединение на время запросов к хранилищу и Telegram не держим
-    photo = (
-        _read_receipt(storage, path, plans.billing.receipt.max_bytes) if path is not None else None
-    )
     photo_name = path.rsplit("/", 1)[-1] if path is not None else None
     buttons = [
         ("✅ Подтвердить", f"{APPROVE}_{payment.id}"),
         ("❌ Отклонить", f"{REJECT}_{payment.id}"),
     ]
     try:
+        photo = (
+            _read_receipt(storage, path, plans.billing.receipt.max_bytes)
+            if path is not None
+            else None
+        )
         message_id = telegram.send_payment(admin_chat_id, text, buttons, photo, photo_name)
-    except TelegramError as exc:
+    except (TelegramError, StorageError) as exc:
+        _release_sending(db, payment_id, now)
         logger.warning("Уведомление о платеже не отправлено", extra={"payment_id": str(payment.id)})
         raise BillingError(
             "Не удалось отправить платёж на проверку. Попробуй ещё раз через минуту", 503
         ) from exc
-    payment.telegram_message_id = message_id
+    except BaseException:
+        _release_sending(db, payment_id, now)
+        raise
+    db.execute(
+        update(Payment)
+        .where(Payment.id == payment_id, Payment.telegram_message_id == SENDING)
+        .values(telegram_message_id=message_id, updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
     usage_service.record_usage(
         db, user_id, "payment_submitted", billed=False, subject_key=str(payment.id)
     )
     db.commit()
+    db.refresh(payment)
     return payment
+
+
+def _release_sending(db: Session, payment_id: uuid.UUID, now: dt.datetime) -> None:
+    """Отправка не удалась: платёж снова «не отправлен», «Я оплатил» можно повторить."""
+    db.rollback()
+    db.execute(
+        update(Payment)
+        .where(Payment.id == payment_id, Payment.telegram_message_id == SENDING)
+        .values(telegram_message_id=None, updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
 
 
 def decide(
@@ -341,7 +465,7 @@ def _grant(
     Тот же или более низкий тариф — после конца уже оплаченных периодов не ниже его (продление).
     Более высокий (Creator → Pro) — сразу; оставшиеся дни более низких периодов переносятся
     после него с прежним числом проверок, чтобы оплаченное не сгорало. Срок делится на
-    отрезки по billing.offers[…].reviews_every_days, если он задан (лимит у каждого свой);
+    отрезки по `cadence_days` (лимит у каждого свой);
     payment_id — только у первого отрезка (индекс uq_access_periods_payment_id)."""
     assert payment.user_id is not None
     rank = entitlements.plan_rank_of(payment.plan)
@@ -353,10 +477,8 @@ def _grant(
     not_lower = [p for p in active if entitlements.plan_rank_of(p.plan) >= rank]
     last_end = max((_aware(p.ends_at) for p in not_lower), default=None)
     starts = max(now, last_end) if last_end is not None else now
-    offer_key = get_plans().billing.offer_key_for_plan(payment.plan)
-    every = get_plans().billing.offers[offer_key].reviews_every_days if offer_key else None
     periods: list[AccessPeriod] = []
-    for index, length in enumerate(period_lengths(payment.days, every)):
+    for index, length in enumerate(period_lengths(payment.days, cadence_days(payment))):
         ends = starts + dt.timedelta(days=length)
         periods.append(
             AccessPeriod(
@@ -433,7 +555,7 @@ def handle_update(
         if payment.user_id
         else None
     )
-    if payment.telegram_message_id is not None:
+    if payment.telegram_message_id is not None and is_submitted(payment):
         try:
             telegram.close_payment(
                 admin_chat_id,

@@ -130,15 +130,19 @@ def test_payment_has_code_and_offer_snapshot_and_is_reused(
     assert billing["offer"]["key"] == "creator"
 
 
-def test_choosing_another_plan_rewrites_unsent_payment_only(
-    client: TestClient, auth_headers: AuthHeaders, telegram: FakeTelegram
+def test_choosing_another_plan_replaces_unsent_payment_only(
+    client: TestClient, db: Session, auth_headers: AuthHeaders, telegram: FakeTelegram
 ) -> None:
     headers = auth_headers(USER_A)
     creator = _open(client, headers)
     pro = _open(client, headers, "pro")
-    # Тот же платёж и код, снимок — Pro; цена из plans.yaml, не из запроса.
-    assert pro["id"] == creator["id"] and pro["payment_code"] == creator["payment_code"]
+    # Платёж — неизменяемый снимок: другой тариф — новый платёж с новым кодом, цена из
+    # plans.yaml, не из запроса. Старый остаётся в истории как заменённый.
+    assert pro["id"] != creator["id"] and pro["payment_code"] != creator["payment_code"]
     assert (pro["amount"], pro["reviews"], pro["plan"]) == (699, 100, "pro")
+    old = db.get(Payment, uuid.UUID(creator["id"]))
+    assert old is not None and (old.status, old.decided_by) == ("rejected", "superseded")
+    assert (int(old.amount), old.plan) == (399, "starter")
     assert (
         client.post("/api/v1/payments", headers=headers, json={"offer": "free"}).status_code == 422
     )
@@ -149,7 +153,7 @@ def test_choosing_another_plan_rewrites_unsent_payment_only(
         == 422
     )
     client.post(f"/api/v1/payments/{pro['id']}/submit", headers=headers)
-    # Отправленный админу платёж другим тарифом не переписывается.
+    # Отправленный админу платёж другим тарифом не заменяется.
     response = client.post("/api/v1/payments", headers=headers, json={"offer": "creator"})
     assert response.status_code == 409
     assert _open(client, headers, "pro")["id"] == pro["id"]

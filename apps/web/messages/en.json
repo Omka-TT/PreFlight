@@ -232,7 +232,8 @@
     "errors": {
       "receiptType": "The receipt must be a JPG, PNG or WebP image",
       "receiptSize": "The receipt is larger than 5 MB",
-      "generic": "Couldn't send. Please try again"
+      "generic": "Couldn't send. Please try again",
+      "stale": "Payment details are out of date. Refresh to see the current amount and code"
     },
     "plansTitle": "Plans",
     "payFor": "Payment for {plan}"

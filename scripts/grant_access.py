@@ -60,7 +60,7 @@ def main() -> int:
                 if not rows:
                     print("Платежей на проверке нет")
                 for payment, email in rows:
-                    sent = "отправлен" if payment.telegram_message_id else "черновик"
+                    sent = "отправлен" if billing_service.is_submitted(payment) else "черновик"
                     receipt = "чек есть" if payment.receipt_path else "без чека"
                     print(
                         f"{payment.payment_code}  {payment.plan}  "
