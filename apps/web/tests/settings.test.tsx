@@ -94,9 +94,11 @@ describe("тренер", () => {
     client.setQueryData(["coach-conversation", "general"], {
       items: [],
       usage: {
-        used_today: 0,
-        limit_today: 10,
-        left_today: 10,
+        used: 0,
+        limit: 10,
+        left: 10,
+        window: "month",
+        resets_at: "2027-01-01T00:00:00Z",
         unlimited: false,
         conversation_tokens: 0,
         conversation_limit: 1000,
@@ -134,33 +136,35 @@ describe("тариф и оплата", () => {
     max_video_sec: 180,
     free_reviews: 3,
     free_max_video_sec: 90,
-    free_coach_messages_per_day: 10,
+    max_file_mb: 200,
+    free_max_file_mb: 50,
+    free_coach_messages: 10,
   };
   const offer = {
     ...common,
     key: "creator",
     plan: "starter",
-    price: 399,
+    price: 599,
     reviews: 30,
-    coach_messages_per_day: 50,
+    coach_messages: 50,
   };
   const pro = {
     ...common,
     key: "pro",
     plan: "pro",
-    price: 699,
-    reviews: 100,
-    coach_messages_per_day: 100,
+    price: 999,
+    reviews: 60,
+    coach_messages: 60,
   };
   const offers = [offer, pro];
   const access = { active: false, ends_at: null, reviews_left: 0, reviews_limit: 0, plan: null };
   const payment = {
     id: "11111111-1111-4111-8111-111111111111",
     payment_code: "PAY-7K2Q9M",
-    amount: 699,
+    amount: 999,
     currency: "KGS",
     days: 30,
-    reviews: 100,
+    reviews: 60,
     plan: "pro",
     status: "pending" as const,
     submitted: false,
@@ -183,13 +187,15 @@ describe("тариф и оплата", () => {
   it("три тарифа из plans.yaml, Free — текущий, кнопки выбора", async () => {
     const html = await page({ offer, offers, access, payment: null });
     expect(html).toContain('data-plan="free"');
-    expect(html).toMatch(/399<span[^>]*>сом<\/span>/);
-    expect(html).toMatch(/699<span[^>]*>сом<\/span>/);
+    expect(html).toMatch(/599<span[^>]*>сом<\/span>/);
+    expect(html).toMatch(/999<span[^>]*>сом<\/span>/);
     expect(html).toContain("Твой тариф");
     expect(html).toContain("Выбрать Creator");
     expect(html).toContain("Выбрать Pro");
-    expect(html).toContain("100 проверок в месяц");
-    expect(html).toContain("ИИ-тренер — 10 сообщений в день");
+    expect(html).toContain("60 проверок за 30 дней");
+    expect(html).toContain("ИИ-тренер — 10 сообщений в месяц");
+    expect(html).toContain("ИИ-тренер — 60 сообщений за 30 дней");
+    expect(html).toContain("Файлы до 200 МБ");
     expect(html).toContain("Без автопродления");
   });
 

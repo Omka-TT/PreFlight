@@ -685,6 +685,7 @@
         "type": "object"
       },
       "CoachUsage": {
+        "description": "Сообщения тренеру в текущем окне: оплаченный период или календарный месяц UTC.",
         "properties": {
           "conversation_limit": {
             "title": "Conversation Limit",
@@ -694,28 +695,43 @@
             "title": "Conversation Tokens",
             "type": "integer"
           },
-          "left_today": {
-            "title": "Left Today",
+          "left": {
+            "title": "Left",
             "type": "integer"
           },
-          "limit_today": {
-            "title": "Limit Today",
+          "limit": {
+            "title": "Limit",
             "type": "integer"
+          },
+          "resets_at": {
+            "format": "date-time",
+            "title": "Resets At",
+            "type": "string"
           },
           "unlimited": {
             "default": false,
             "title": "Unlimited",
             "type": "boolean"
           },
-          "used_today": {
-            "title": "Used Today",
+          "used": {
+            "title": "Used",
             "type": "integer"
+          },
+          "window": {
+            "enum": [
+              "month",
+              "period"
+            ],
+            "title": "Window",
+            "type": "string"
           }
         },
         "required": [
-          "used_today",
-          "limit_today",
-          "left_today",
+          "used",
+          "limit",
+          "left",
+          "window",
+          "resets_at",
           "conversation_tokens",
           "conversation_limit"
         ],
@@ -1649,8 +1665,8 @@
       "OfferOut": {
         "description": "Что даёт оплата (из config/plans.yaml, billing.offers).",
         "properties": {
-          "coach_messages_per_day": {
-            "title": "Coach Messages Per Day",
+          "coach_messages": {
+            "title": "Coach Messages",
             "type": "integer"
           },
           "currency": {
@@ -1661,8 +1677,12 @@
             "title": "Days",
             "type": "integer"
           },
-          "free_coach_messages_per_day": {
-            "title": "Free Coach Messages Per Day",
+          "free_coach_messages": {
+            "title": "Free Coach Messages",
+            "type": "integer"
+          },
+          "free_max_file_mb": {
+            "title": "Free Max File Mb",
             "type": "integer"
           },
           "free_max_video_sec": {
@@ -1680,6 +1700,10 @@
             ],
             "title": "Key",
             "type": "string"
+          },
+          "max_file_mb": {
+            "title": "Max File Mb",
+            "type": "integer"
           },
           "max_video_sec": {
             "title": "Max Video Sec",
@@ -1718,10 +1742,12 @@
           "reviews",
           "reviews_every_days",
           "max_video_sec",
-          "coach_messages_per_day",
+          "max_file_mb",
+          "free_max_file_mb",
+          "coach_messages",
           "free_reviews",
           "free_max_video_sec",
-          "free_coach_messages_per_day"
+          "free_coach_messages"
         ],
         "title": "OfferOut",
         "type": "object"
@@ -2660,8 +2686,8 @@
       },
       "PublicOfferOut": {
         "properties": {
-          "coach_per_day": {
-            "title": "Coach Per Day",
+          "coach_messages": {
+            "title": "Coach Messages",
             "type": "integer"
           },
           "currency": {
@@ -2675,6 +2701,10 @@
           "key": {
             "title": "Key",
             "type": "string"
+          },
+          "max_file_mb": {
+            "title": "Max File Mb",
+            "type": "integer"
           },
           "max_video_sec": {
             "title": "Max Video Sec",
@@ -2713,7 +2743,8 @@
           "reviews",
           "reviews_every_days",
           "max_video_sec",
-          "coach_per_day"
+          "max_file_mb",
+          "coach_messages"
         ],
         "title": "PublicOfferOut",
         "type": "object"
@@ -2729,8 +2760,12 @@
             "title": "Days",
             "type": "integer"
           },
-          "free_coach_per_day": {
-            "title": "Free Coach Per Day",
+          "free_coach_messages": {
+            "title": "Free Coach Messages",
+            "type": "integer"
+          },
+          "free_max_file_mb": {
+            "title": "Free Max File Mb",
             "type": "integer"
           },
           "free_max_video_sec": {
@@ -2749,8 +2784,8 @@
             "title": "Offers",
             "type": "array"
           },
-          "paid_coach_per_day": {
-            "title": "Paid Coach Per Day",
+          "paid_coach_messages": {
+            "title": "Paid Coach Messages",
             "type": "integer"
           },
           "paid_max_video_sec": {
@@ -2784,10 +2819,11 @@
           "paid_reviews",
           "paid_reviews_every_days",
           "paid_max_video_sec",
-          "paid_coach_per_day",
+          "paid_coach_messages",
           "free_reviews",
           "free_max_video_sec",
-          "free_coach_per_day"
+          "free_max_file_mb",
+          "free_coach_messages"
         ],
         "title": "PublicPlansOut",
         "type": "object"

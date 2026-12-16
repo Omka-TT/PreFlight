@@ -83,10 +83,11 @@ def public_plans(response: Response) -> PublicPlansOut:
         paid_reviews=billing.offer.reviews,
         paid_reviews_every_days=billing.offer.reviews_every_days,
         paid_max_video_sec=billing.paid_max_video_sec,
-        paid_coach_per_day=plans.plans[billing.offer.plan].coach_messages_per_day,
+        paid_coach_messages=plans.plans[billing.offer.plan].coach_messages,
         free_reviews=billing.free.reviews_lifetime,
         free_max_video_sec=billing.free.max_video_sec,
-        free_coach_per_day=plans.plans["free"].coach_messages_per_day,
+        free_max_file_mb=billing.free.max_file_mb,
+        free_coach_messages=plans.plans["free"].coach_messages,
         offers=[
             PublicOfferOut(
                 key=key,
@@ -97,7 +98,8 @@ def public_plans(response: Response) -> PublicPlansOut:
                 reviews=offer.reviews,
                 reviews_every_days=offer.reviews_every_days,
                 max_video_sec=billing.paid_max_video_sec,
-                coach_per_day=plans.plans[offer.plan].coach_messages_per_day,
+                max_file_mb=plans.upload.max_file_mb("review"),
+                coach_messages=plans.plans[offer.plan].coach_messages,
             )
             for key, offer in billing.offers.items()
         ],

@@ -136,7 +136,13 @@ class Usage(BaseModel):
     gemini_calls: int
     gemini_input_tokens: int | None
     gemini_output_tokens: int | None
-    estimated_cost_usd: float
+    # Расход в USD: Gemini по ответившей модели и цене на день проверки, речь — по провайдеру.
+    # None — цены модели нет в config/ai.yaml (не ноль): см. cost_known.
+    estimated_cost_usd: float | None
+    gemini_cost_usd: float | None = None
+    transcription_cost_usd: float | None = None
+    transcription_provider: str | None = None
+    cost_known: bool = True
 
 
 # ---------- итоговый отчёт ----------

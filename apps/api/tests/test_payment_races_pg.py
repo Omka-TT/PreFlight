@@ -278,7 +278,7 @@ def test_switch_holding_the_row_wins_and_payment_is_not_sent(
             "superseded",
             None,
         )
-        assert (new.status, new.plan, int(new.amount)) == ("pending", "pro", 699)
+        assert (new.status, new.plan, int(new.amount)) == ("pending", "pro", 999)
         # Заменённый платёж не подтвердить.
         assert billing_service.decide(db, creator_id, "approve", "test", NOW) is None
         assert (
@@ -311,11 +311,11 @@ def test_submit_holding_the_row_wins_and_switch_is_refused(
 
     assert isinstance(sent, Payment) and billing_service.is_submitted(sent)
     assert isinstance(switched, BillingError) and switched.status == 409
-    assert len(telegram.sent) == 1 and "Сумма: 399 KGS" in telegram.sent[0]
+    assert len(telegram.sent) == 1 and "Сумма: 599 KGS" in telegram.sent[0]
     with factory() as db:
         stored = db.get(Payment, creator_id)
         assert stored is not None
-        assert (stored.status, stored.plan, int(stored.amount)) == ("pending", "starter", 399)
+        assert (stored.status, stored.plan, int(stored.amount)) == ("pending", "starter", 599)
         pending = db.scalar(
             select(func.count())
             .select_from(Payment)

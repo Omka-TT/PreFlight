@@ -29,7 +29,7 @@ from app.services.agent.coach_texts import coach_texts
 from app.services.agent.greeting import CODE_MODEL, greeting_text
 from app.services.agent.guard import KnownRefs, check_links, clean_data, clean_text
 from app.services.agent.hook_facts import is_hook_request
-from app.services.agent.limits import conversation_tokens, daily_usage, reserve_run
+from app.services.agent.limits import coach_usage, conversation_tokens, reserve_run
 from app.services.agent.loop import AnswerSetup, CoachDeps
 from app.services.agent.model import AssistantMessage, Message, UserMessage
 from app.services.agent.prompts import (
@@ -413,15 +413,17 @@ def conversation(
             greeting = "none" if greeting_was_written(db, user.id, context.report) else "needed"
         else:
             greeting = "pending" if (existing.meta or {}).get("status") == PENDING else "ready"
-    usage = daily_usage(db, user, deps.plans, deps.now())
+    usage = coach_usage(db, user, deps.plans, deps.now())
     items = [_message_out(row) for row in reversed(rows) if row.content.strip()]
     _sync_action_statuses(db, user.id, items, deps.now())
     return ConversationOut(
         items=items,
         usage=CoachUsage(
-            used_today=usage.used,
-            limit_today=usage.limit,
-            left_today=usage.left,
+            used=usage.used,
+            limit=usage.limit,
+            left=usage.left,
+            window=usage.window,
+            resets_at=usage.resets_at,
             unlimited=usage.unlimited,
             conversation_tokens=conversation_tokens(db, user.id, project_id),
             conversation_limit=deps.config.limits.max_tokens_per_conversation,

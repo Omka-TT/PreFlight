@@ -115,6 +115,25 @@ cost:
   # Инструкция, рубрика, метрики и транскрипт.
   gemini_prompt_tokens_estimate: 6000
   gemini_output_tokens_estimate: 2500
+  # Фактический расход проверки (reports.report.usage, с 16.12.2026): распознавание речи —
+  # по TRANSCRIPTION_PROVIDER, Gemini — по модели, которая ответила, и дню проверки.
+  # Cloudflare Workers AI whisper-large-v3-turbo: 46.63 нейрона за минуту, $0.011 за 1000
+  # нейронов сверх 10 000 бесплатных в сутки (developers.cloudflare.com, 16.12.2026) —
+  # записывается цена сверх бесплатного объёма (верхняя оценка).
+  transcription_prices:
+    groq: { usd_per_minute: 0.00185, min_billed_sec: 10 }
+    cloudflare: { usd_per_minute: 0.0005, min_billed_sec: 0 }
+  # USD за 1 млн токенов (aistudio.google.com/docs/pricing, 16.12.2026); выход — с размышлением.
+  # Модель без цены: estimated_cost_usd = null и cost_known = false (токены записаны).
+  gemini_prices:
+    gemini-3.8-flash:
+      - { since: 2027-01-01, input: 1.50, output: 7.50 }
+      - { input: 0.75, output: 3.75 }
+    gemini-3.6-flash:
+      - { since: 2027-01-01, input: 1.50, output: 7.50 }
+      - { input: 0.75, output: 3.75 }
+    gemini-3.5-flash-lite: { input: 0.30, output: 2.50 }
+    gemini-3.1-flash-lite: { input: 0.25, output: 1.50 }
 
 # Лимиты бесплатного уровня Gemini по моделям (Google AI Studio, страница лимитов,
 # 24.11.2026). Считаются по каждой модели отдельно; суточный сбрасывается в полночь

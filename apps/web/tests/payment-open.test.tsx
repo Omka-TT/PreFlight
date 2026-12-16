@@ -26,18 +26,20 @@ const base = {
   max_video_sec: 180,
   free_reviews: 3,
   free_max_video_sec: 90,
-  free_coach_messages_per_day: 10,
+  max_file_mb: 200,
+  free_max_file_mb: 50,
+  free_coach_messages: 10,
 };
 const OFFERS: Record<OfferKey, Offer> = {
   creator: {
     ...base,
     key: "creator",
     plan: "starter",
-    price: 399,
+    price: 599,
     reviews: 30,
-    coach_messages_per_day: 50,
+    coach_messages: 50,
   },
-  pro: { ...base, key: "pro", plan: "pro", price: 699, reviews: 100, coach_messages_per_day: 100 },
+  pro: { ...base, key: "pro", plan: "pro", price: 999, reviews: 60, coach_messages: 60 },
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -111,8 +113,8 @@ describe("окно оплаты: свежий платёж при каждом �
     // Показан ровно текущий платёж сервера, не прошлый Creator из кеша.
     expect(again.payment).toEqual(server.pending);
     expect(again.payment.payment_code).not.toBe(first.payment.payment_code);
-    expect(pro.payment.amount).toBe(699);
-    expect(again.payment.amount).toBe(399);
+    expect(pro.payment.amount).toBe(999);
+    expect(again.payment.amount).toBe(599);
     expect(paymentMatchesOffer(again.payment, OFFERS.creator)).toBe(true);
   });
 
@@ -156,7 +158,7 @@ describe("окно оплаты: свежий платёж при каждом �
     // Ошибка не ломает очередь: следующий запрос уходит.
     const retried = await client.fetchQuery({ queryKey, queryFn, ...OPEN_PAYMENT_QUERY });
     expect(calls).toBe(2);
-    expect(retried.amount).toBe(399);
+    expect(retried.amount).toBe(599);
   });
 
   it("быстрое переключение: запросы уходят по очереди, на экране — последний выбор", async () => {

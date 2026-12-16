@@ -208,7 +208,7 @@ def queue_priority(ent: "Entitlement") -> int:
     return plan_rank_of(ent.paid_plan) if ent.paid_active else 0
 
 
-def _current_period(db: Session, user_id: uuid.UUID, now: dt.datetime) -> AccessPeriod | None:
+def current_period(db: Session, user_id: uuid.UUID, now: dt.datetime) -> AccessPeriod | None:
     return db.scalars(
         select(AccessPeriod)
         .where(
@@ -223,7 +223,7 @@ def _current_period(db: Session, user_id: uuid.UUID, now: dt.datetime) -> Access
 
 def effective_plan(db: Session, user_id: uuid.UUID, profile_plan: str, now: dt.datetime) -> str:
     """Тариф для лимитов (тренер): оплаченный, пока действует период, иначе из профиля."""
-    period = _current_period(db, user_id, now)
+    period = current_period(db, user_id, now)
     return period.plan if period is not None else profile_plan
 
 
@@ -240,7 +240,7 @@ PRO_MESSAGES: dict[ProFeature, str] = {
 
 def has_paid_access(db: Session, user_id: uuid.UUID, now: dt.datetime) -> bool:
     """Действует ли оплаченный период (Pro-функции: сравнение, маркеры, точность)."""
-    return _current_period(db, user_id, now) is not None
+    return current_period(db, user_id, now) is not None
 
 
 def require_pro(db: Session, user_id: uuid.UUID, feature: ProFeature, now: dt.datetime) -> None:

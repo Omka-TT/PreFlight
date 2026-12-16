@@ -36,4 +36,9 @@ def build_review_deps(ai_config: AiConfig) -> ReviewDeps:
         config=ai_config.ai_review,
         quota=get_model_quota(),
     )
-    return ReviewDeps(transcriber=transcriber, whisper_model=whisper_model, video_model=video_model)
+    return ReviewDeps(
+        transcriber=transcriber,
+        whisper_model=whisper_model,
+        video_model=video_model,
+        transcription_provider=settings.transcription_provider,
+    )

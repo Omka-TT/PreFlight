@@ -20,38 +20,41 @@ function withProviders(node: ReactNode): ReactNode {
 }
 
 const plans: PublicPlans = {
-  price: 399,
+  price: 599,
   currency: "KGS",
   days: 30,
   paid_reviews: 30,
   paid_reviews_every_days: null,
   paid_max_video_sec: 180,
-  paid_coach_per_day: 50,
+  paid_coach_messages: 50,
   free_reviews: 3,
   free_max_video_sec: 90,
-  free_coach_per_day: 10,
+  free_max_file_mb: 50,
+  free_coach_messages: 10,
   offers: [
     {
       key: "creator",
       plan: "starter",
-      price: 399,
+      price: 599,
       currency: "KGS",
       days: 30,
       reviews: 30,
       reviews_every_days: null,
       max_video_sec: 180,
-      coach_per_day: 50,
+      max_file_mb: 200,
+      coach_messages: 50,
     },
     {
       key: "pro",
       plan: "pro",
-      price: 699,
+      price: 999,
       currency: "KGS",
       days: 30,
-      reviews: 100,
+      reviews: 60,
       reviews_every_days: null,
       max_video_sec: 180,
-      coach_per_day: 100,
+      max_file_mb: 200,
+      coach_messages: 60,
     },
   ],
 };
@@ -92,16 +95,22 @@ describe("лендинг", () => {
     for (const plan of ['data-plan="free"', 'data-plan="creator"', 'data-plan="pro"']) {
       expect(html).toContain(plan);
     }
-    expect(html).toMatch(/399<span[^>]*>сом<\/span>/);
-    expect(html).toMatch(/699<span[^>]*>сом<\/span>/);
-    expect(html).toContain("в месяц");
+    expect(html).toMatch(/599<span[^>]*>сом<\/span>/);
+    expect(html).toMatch(/999<span[^>]*>сом<\/span>/);
+    expect(html).toContain("за 30 дней");
     expect(html).toContain("Рекомендуем");
     expect(html).toContain("3 проверки за всё время");
-    expect(html).toContain("30 проверок в месяц");
-    expect(html).toContain("100 проверок в месяц");
+    expect(html).toContain("30 проверок за 30 дней");
+    expect(html).toContain("60 проверок за 30 дней");
+    expect(html).toContain("Файлы до 50 МБ");
+    expect(html).toContain("Файлы до 200 МБ");
     expect(html).toContain("Ролики до 3 минут");
-    expect(html).toContain("ИИ-тренер — 50 сообщений в день");
-    expect(html).toContain("ИИ-тренер — 100 сообщений в день");
+    expect(html).toContain("ИИ-тренер — 10 сообщений в месяц");
+    expect(html).toContain("ИИ-тренер — 50 сообщений за 30 дней");
+    expect(html).toContain("ИИ-тренер — 60 сообщений за 30 дней");
+    // Старых цен и дневных лимитов нет.
+    expect(html).not.toContain("в день");
+    expect(html).not.toMatch(/(?:399|699)<span/);
     expect(html).toContain("Приоритетная обработка в очереди");
     // Поддержка ещё не сделана — только в блоке «Скоро».
     expect(html).toMatch(/Скоро<\/p><ul[^>]*><li[^>]*>.*Приоритетная поддержка/);
@@ -121,11 +130,23 @@ describe("лендинг", () => {
     expect(html).not.toContain("учится");
   });
 
+  it("старый ответ API без лимита тренера — без «undefined»", async () => {
+    const { landingPlans } = await import("@/components/landing/landing");
+    const { planFeatures } = await import("@/components/pricing/plan-cards");
+    const old = JSON.parse(
+      JSON.stringify(plans).replaceAll('"coach_messages"', '"coach_per_day"'),
+    ) as PublicPlans;
+    for (const numbers of landingPlans(old)) {
+      const { available } = planFeatures(numbers);
+      expect(available.join(" ")).not.toContain("undefined");
+    }
+  });
+
   it("без ответа API — без чисел, но страница открывается", async () => {
     const { Landing } = await import("@/components/landing/landing");
     const html = renderToStaticMarkup(withProviders(<Landing plans={null} />));
     expect(html).toContain("Бесплатный старт · без привязки карты");
-    expect(html).not.toContain("399");
+    expect(html).not.toContain("599");
     expect(html).not.toContain('data-plan="creator"');
   });
 });

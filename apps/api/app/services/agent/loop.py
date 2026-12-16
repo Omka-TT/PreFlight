@@ -32,6 +32,7 @@ from app.core.agent_config import AgentConfig
 from app.core.locale import Locale
 from app.core.messages import translate
 from app.core.plans import PlansConfig
+from app.core.pricing import price_at, token_cost
 from app.core.security import AuthenticatedUser
 from app.db.models import CHAT_MESSAGE_MAX_CHARS, AgentRun, ChatMessage
 from app.services import jobs as jobs_service
@@ -39,7 +40,7 @@ from app.services.agent import answer_format, highlights, labels, wordcheck
 from app.services.agent.greeting import CODE_MODEL
 from app.services.agent.guard import MIN_STRIPPED_CHARS, KnownRefs, PromiseFilter, check_links
 from app.services.agent.hook_facts import HookVocabulary, build_vocabulary, invented_in_answer
-from app.services.agent.limits import daily_usage
+from app.services.agent.limits import coach_usage, usage_payload
 from app.services.agent.model import (
     CoachModel,
     Message,
@@ -138,10 +139,12 @@ class _Totals:
     steps: int = 0
     model: str | None = None
     tools: list[dict[str, Any]] = field(default_factory=list)
+    # Модели без цены в config/agent.yaml: их расход не посчитан (cost_usd занижен).
+    unpriced: set[str] = field(default_factory=set)
     # Хоть один шаг упёрся в предел выходных токенов: текст может оборваться на полуслове.
     cut_short: bool = False
 
-    def add(self, end: TurnEnd, config: AgentConfig) -> None:
+    def add(self, end: TurnEnd, config: AgentConfig, moment: dt.datetime) -> None:
         u = self.usage
         self.usage = TurnUsage(
             input_tokens=u.input_tokens + end.usage.input_tokens,
@@ -149,7 +152,11 @@ class _Totals:
             cache_read_tokens=u.cache_read_tokens + end.usage.cache_read_tokens,
             cache_write_tokens=u.cache_write_tokens + end.usage.cache_write_tokens,
         )
-        self.cost += turn_cost(end.usage, end.model, config)
+        cost = turn_cost(end.usage, end.model, config, moment)
+        if cost is None:
+            self.unpriced.add(end.model)
+        else:
+            self.cost += cost
         self.steps += 1
         self.model = end.model
         self.cut_short = self.cut_short or end.stop_reason == "max_tokens"
@@ -160,19 +167,21 @@ class _Totals:
         return u.input_tokens + u.cache_read_tokens + u.cache_write_tokens
 
 
-def turn_cost(usage: TurnUsage, model: str, config: AgentConfig) -> float:
-    price = config.prices.get(model)
+def turn_cost(
+    usage: TurnUsage, model: str, config: AgentConfig, moment: dt.datetime
+) -> float | None:
+    """Стоимость шага по модели, которая ответила, и цене на день запроса; None — цены нет."""
+    price = price_at(config.prices, model, moment)
     if price is None:
         logger.warning("Нет цены модели тренера в config/agent.yaml", extra={"model": model})
-        return 0.0
-    cache_read = price.cache_read if price.cache_read is not None else price.input
-    cache_write = price.cache_write if price.cache_write is not None else price.input
-    return (
-        usage.input_tokens * price.input
-        + usage.cache_read_tokens * cache_read
-        + usage.cache_write_tokens * cache_write
-        + usage.output_tokens * price.output
-    ) / 1_000_000
+        return None
+    return token_cost(
+        price,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read_tokens=usage.cache_read_tokens,
+        cache_write_tokens=usage.cache_write_tokens,
+    )
 
 
 def message_out(message: ChatMessage) -> dict[str, Any]:
@@ -245,6 +254,8 @@ def run_answer(
         if coded is not None:
             # Все советы отчёта уже названы: отвечает код, запрос к модели не тратится.
             run.model = CODE_MODEL
+            # Ответ без модели ничего не стоит: в лимит сообщений не идёт.
+            run.counted = False
             quality["source"] = CODE_MODEL
             shown = True
             yield {"type": "text", "delta": coded}
@@ -310,7 +321,7 @@ def run_answer(
                 live_parts.clear()
                 yield {"type": "replace", "text": "\n\n".join(texts)}
                 break
-            totals.add(end, config)
+            totals.add(end, config, deps.now())
             # Диагностика обрывов: почему модель закончила шаг (без текста ответа).
             logger.info(
                 "Шаг тренера",
@@ -636,7 +647,7 @@ def _rewrite(
             end = event
     if end is None:
         raise ExternalServiceError("Тренер", "Ответ оборвался", retryable=True, code="interrupted")
-    totals.add(end, deps.config)
+    totals.add(end, deps.config, deps.now())
     logger.info(
         "Ответ тренера написан заново",
         extra={"stop_reason": end.stop_reason, "output_tokens": end.usage.output_tokens},
@@ -668,7 +679,7 @@ def _regenerate(
             end = event
     if end is None:
         return SAFE_FALLBACK
-    totals.add(end, deps.config)
+    totals.add(end, deps.config, deps.now())
     text = end.message.text.strip()
     if not text:
         return SAFE_FALLBACK
@@ -738,7 +749,10 @@ def _finish_run(
     run.input_tokens = totals.input_total
     run.output_tokens = totals.usage.output_tokens
     run.cost_usd = Decimal(str(round(totals.cost, 6)))
-    run.tool_calls = list(totals.tools)
+    # Цены нет — расход неизвестен, а не нулевой: явная отметка рядом с токенами.
+    run.tool_calls = list(totals.tools) + [
+        {"name": "cost_unknown", "ok": False, "model": model} for model in sorted(totals.unpriced)
+    ]
     if totals.model:
         run.model = totals.model
     run.finished_at = moment
@@ -771,11 +785,5 @@ def _drop_placeholders(db: Session, setup: AnswerSetup, *, drop_user: bool) -> N
             db.delete(message)
 
 
-def _usage_event(db: Session, user: AuthenticatedUser, deps: CoachDeps) -> dict[str, int]:
-    usage = daily_usage(db, user, deps.plans, deps.now())
-    return {
-        "used_today": usage.used,
-        "limit_today": usage.limit,
-        "left_today": usage.left,
-        "unlimited": usage.unlimited,
-    }
+def _usage_event(db: Session, user: AuthenticatedUser, deps: CoachDeps) -> dict[str, object]:
+    return usage_payload(coach_usage(db, user, deps.plans, deps.now()))

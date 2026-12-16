@@ -174,7 +174,9 @@ class PublicOfferOut(BaseModel):
     reviews: int
     reviews_every_days: int | None
     max_video_sec: int
-    coach_per_day: int
+    max_file_mb: int
+    # Сообщений тренеру за оплаченный период.
+    coach_messages: int
 
 
 class PublicPlansOut(BaseModel):
@@ -187,9 +189,11 @@ class PublicPlansOut(BaseModel):
     # Проверки обновляются каждые столько дней (30 — «в месяц»); None — на весь срок.
     paid_reviews_every_days: int | None
     paid_max_video_sec: int
-    paid_coach_per_day: int
+    paid_coach_messages: int
     free_reviews: int
     free_max_video_sec: int
-    free_coach_per_day: int
+    free_max_file_mb: int
+    # Сообщений тренеру бесплатно — за календарный месяц UTC.
+    free_coach_messages: int
     # Все платные тарифы (Creator, Pro); поля выше — Creator, для совместимости.
     offers: list[PublicOfferOut] = []

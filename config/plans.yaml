@@ -1,5 +1,8 @@
-# Тарифы и лимиты (раздел 13 брифа). 1 кредит = 1 минута исходного видео.
-# Значения сверить с рынком перед запуском. Проверка лимитов появится на этапе 11.
+# Тарифы и лимиты (решение владельца 16.12.2026: Free 0, Creator 599 сом, Pro 999 сом).
+# Действуют: coach_messages и раздел billing. minutes_per_month, export_max_height, watermark,
+# clip_retention_days, editor, brand_kits, reframe, publishing — параметры будущей нарезки
+# (режим B, этапы 8-10): сейчас ничего не ограничивают и в интерфейсе не показываются
+# (минуты только считаются в usage_counters).
 plans:
   free:
     minutes_per_month: 60
@@ -10,8 +13,9 @@ plans:
     brand_kits: 0
     reframe: basic
     publishing: false
-    coach_messages_per_day: 10
-  # Creator (решение владельца 15.12.2026): тренер 50 сообщений в день.
+    # Сообщений тренеру за календарный месяц UTC (ответы кодом и приветствие не считаются).
+    coach_messages: 10
+  # Creator: тренер 50 сообщений за оплаченный период (30 дней).
   starter:
     minutes_per_month: 150
     export_max_height: 1080
@@ -21,7 +25,7 @@ plans:
     brand_kits: 1
     reframe: basic
     publishing: true
-    coach_messages_per_day: 50
+    coach_messages: 50
   pro:
     minutes_per_month: 300
     export_max_height: 1080
@@ -31,13 +35,14 @@ plans:
     brand_kits: 4
     reframe: speaker_tracking
     publishing: true
-    # Pro (решение владельца 15.12.2026): тренер 100 сообщений в день, приоритет в очереди.
-    coach_messages_per_day: 100
+    # Pro: тренер 60 сообщений за оплаченный период, приоритет в очереди.
+    coach_messages: 60
 
 # Оплата и доступ для запуска (решения владельца 27 и 29.11.2026). Цена и лимиты меняются здесь,
 # без кода; в платёж копируется снимок на момент оплаты.
 billing:
-  # Платные предложения (решение владельца 15.12.2026): Creator — внутренний тариф starter,
+  # Платные предложения (решение владельца 16.12.2026: Creator 599, Pro 999 сом, 30 и 60
+  # проверок за 30 дней; было 399 и 699, 30 и 100). Creator — внутренний тариф starter,
   # Pro — pro. Цена, срок и число проверок за срок; без автопродления. Новая оплата того же
   # или более низкого тарифа продлевает доступ от конца текущего, более высокого — начинается
   # сразу, а оставшиеся дни более низкого переносятся после него. В платёж копируется снимок.
@@ -45,16 +50,16 @@ billing:
   offers:
     creator:
       plan: starter
-      price: 399
+      price: 599
       currency: KGS
       days: 30
       reviews: 30
     pro:
       plan: pro
-      price: 699
+      price: 999
       currency: KGS
       days: 30
-      reviews: 100
+      reviews: 60
   # Бесплатно: проверок за всё время (по хешу почты) и длина ролика.
   free:
     reviews_lifetime: 3

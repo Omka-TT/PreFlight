@@ -8,6 +8,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.pricing import PriceTable
+
 AgentProvider = Literal["gemini", "anthropic"]
 
 
@@ -51,19 +53,13 @@ class GeminiAgentConfig(_Strict):
         return self.thinking_level_overrides.get(model, self.thinking_level)
 
 
-class ModelPrice(_Strict):
-    input: float = Field(ge=0)
-    output: float = Field(ge=0)
-    cache_read: float | None = Field(default=None, ge=0)
-    cache_write: float | None = Field(default=None, ge=0)
-
-
 class AgentConfig(_Strict):
     limits: AgentLimits
     actions: ActionsConfig
     requests: RequestsConfig
     gemini: GeminiAgentConfig
-    prices: dict[str, ModelPrice]
+    # Цены по датам (app/core/pricing.py): стоимость — по ответившей модели и дню запроса.
+    prices: PriceTable
     forbidden_phrases: tuple[str, ...]
     # Глаголы, с которых шаг в ответе начинаться не должен: шаг без действия.
     forbidden_step_verbs: tuple[str, ...] = Field(min_length=1)

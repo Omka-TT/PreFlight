@@ -1,8 +1,21 @@
-"""Дневной лимит сообщений и потолок токенов диалога.
+"""Лимит сообщений тренеру и потолок токенов диалога (решение владельца 16.12.2026).
 
-Проверка лимита и запись запуска в agent_runs — одна транзакция под блокировкой строки
-профиля (SELECT … FOR UPDATE): два параллельных запроса одного пользователя выстраиваются
-в очередь, и второй видит запуск первого. Сутки считаются по UTC.
+Лимит считается не в сутках, а в окне:
+- с оплаченным доступом — действующий период (`access_periods`, тот же, что у счёта проверок:
+  самый высокий тариф): сообщения с начала периода; новый период (продление, переход на Pro,
+  следующий помесячный отрезок) — новый лимит;
+- без оплаченного доступа — календарный месяц UTC; если в этом месяце кончился оплаченный
+  период, окно начинается с его конца (сообщения платного периода бесплатный лимит не тратят).
+Часовой пояс пользователя на окно не влияет: всё в UTC.
+
+Одно засчитанное сообщение — один запуск `agent_runs` с `counted = true`, сколько бы вызовов
+модели (повторы, запасная модель, переписывание) он ни сделал. Запуск, упавший без ответа,
+снимает отметку (`counted = false`, см. `loop._finish_failed`). Ответы кодом и приветствие
+не засчитываются.
+
+Проверка лимита и запись запуска — одна транзакция под блокировкой строки профиля
+(SELECT … FOR UPDATE): параллельные запросы одного пользователя выстраиваются в очередь, и
+второй видит запуск первого.
 """
 
 import datetime as dt
@@ -19,17 +32,24 @@ from app.core.config import limits_disabled
 from app.core.errors import ServiceError
 from app.core.plans import PlansConfig
 from app.core.security import AuthenticatedUser
-from app.db.models import AgentRun, ChatMessage, Profile
-from app.services.entitlements import effective_plan
+from app.db.models import AccessPeriod, AgentRun, ChatMessage, Profile
+from app.services.entitlements import current_period
 from app.services.profiles import get_or_create_profile
 
 RunKind = Literal["chat", "greeting"]
+CoachWindow = Literal["month", "period"]
 
 
 @dataclass(frozen=True)
-class DailyUsage:
+class CoachUsage:
     used: int
     limit: int
+    # Начало окна счёта и когда лимит обновится (UTC).
+    window_start: dt.datetime
+    resets_at: dt.datetime
+    # month — календарный месяц (без оплаты), period — оплаченный период.
+    window: CoachWindow
+    plan: str
     # Переключатель разработки LIMITS_DISABLED: лимит не действует, счётчик идёт.
     unlimited: bool = False
 
@@ -38,29 +58,86 @@ class DailyUsage:
         return max(self.limit - self.used, 0)
 
 
-def day_start(moment: dt.datetime) -> dt.datetime:
-    utc = moment.astimezone(dt.UTC)
-    return utc.replace(hour=0, minute=0, second=0, microsecond=0)
+def _utc(value: dt.datetime) -> dt.datetime:
+    # SQLite в тестах возвращает время без пояса; в PostgreSQL оно уже с поясом.
+    return value.replace(tzinfo=dt.UTC) if value.tzinfo is None else value.astimezone(dt.UTC)
 
 
-def daily_limit(db: Session, user: AuthenticatedUser, plans: PlansConfig) -> int:
-    profile = get_or_create_profile(db, user.id, user.email)
-    plan = effective_plan(db, user.id, profile.plan, dt.datetime.now(dt.UTC))
-    return plans.limits_for(plan).coach_messages_per_day
+def month_start(moment: dt.datetime) -> dt.datetime:
+    utc = _utc(moment)
+    return utc.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
-def daily_usage(
+def next_month_start(moment: dt.datetime) -> dt.datetime:
+    start = month_start(moment)
+    return (
+        start.replace(year=start.year + 1, month=1)
+        if start.month == 12
+        else start.replace(month=start.month + 1)
+    )
+
+
+def coach_window(
     db: Session, user: AuthenticatedUser, plans: PlansConfig, now: dt.datetime
-) -> DailyUsage:
+) -> tuple[str, CoachWindow, dt.datetime, dt.datetime]:
+    """Тариф, вид окна, начало окна и момент обновления лимита."""
+    profile = get_or_create_profile(db, user.id, user.email)
+    moment = _utc(now)
+    period = current_period(db, user.id, moment)
+    if period is not None:
+        return period.plan, "period", _utc(period.starts_at), _utc(period.ends_at)
+    start = month_start(moment)
+    last_paid_end = db.scalar(
+        select(func.max(AccessPeriod.ends_at)).where(
+            AccessPeriod.user_id == user.id,
+            AccessPeriod.ends_at <= moment,
+            AccessPeriod.ends_at > start,
+        )
+    )
+    if last_paid_end is not None:
+        start = max(start, _utc(last_paid_end))
+    # Тариф без периода — из профиля (старые ручные отметки); у новых аккаунтов free.
+    return profile.plan, "month", start, next_month_start(moment)
+
+
+def coach_usage(
+    db: Session, user: AuthenticatedUser, plans: PlansConfig, now: dt.datetime
+) -> CoachUsage:
+    plan, window, start, resets_at = coach_window(db, user, plans, now)
     used = db.scalar(
         select(func.count(AgentRun.id)).where(
             AgentRun.user_id == user.id,
             AgentRun.counted.is_(True),
-            AgentRun.created_at >= day_start(now),
+            AgentRun.created_at >= start,
         )
     )
-    return DailyUsage(
-        used=int(used or 0), limit=daily_limit(db, user, plans), unlimited=limits_disabled()
+    return CoachUsage(
+        used=int(used or 0),
+        limit=plans.limits_for(plan).coach_messages,
+        window_start=start,
+        resets_at=resets_at,
+        window=window,
+        plan=plan,
+        unlimited=limits_disabled(),
+    )
+
+
+def usage_payload(usage: CoachUsage) -> dict[str, object]:
+    """Остаток для клиента (событие потока и /agent/conversation)."""
+    return {
+        "used": usage.used,
+        "limit": usage.limit,
+        "left": usage.left,
+        "window": usage.window,
+        "resets_at": usage.resets_at.isoformat(),
+        "unlimited": usage.unlimited,
+    }
+
+
+def limit_message(usage: CoachUsage) -> str:
+    return (
+        f"Сообщения тренеру закончились ({usage.limit} из {usage.limit}). Лимит обновится "
+        f"{usage.resets_at:%d.%m.%Y} (UTC), либо можно улучшить тариф"
     )
 
 
@@ -102,7 +179,7 @@ def reserve_run(
 ) -> AgentRun:
     """Проверяет лимиты и создаёт запуск. Коммит делает вызывающий код (вместе с сообщением).
 
-    ServiceError 429 — дневной лимит, 409 — диалог слишком длинный.
+    ServiceError 429 — лимит сообщений окна, 409 — диалог слишком длинный.
     """
     get_or_create_profile(db, user.id, user.email)
     # Блокировка строки профиля до конца транзакции: сериализует запросы пользователя.
@@ -110,14 +187,10 @@ def reserve_run(
     moment = now()
     counted = kind == "chat"
     if counted:
-        usage = daily_usage(db, user, plans, moment)
+        usage = coach_usage(db, user, plans, moment)
         if usage.used >= usage.limit and not usage.unlimited:
             db.rollback()
-            raise ServiceError(
-                429,
-                f"Сообщения тренеру на сегодня закончились ({usage.limit} из {usage.limit}). "
-                "Лимит обновится в 00:00 UTC, либо можно улучшить тариф",
-            )
+            raise ServiceError(429, limit_message(usage))
     if conversation_tokens(db, user.id, project_id) >= config.limits.max_tokens_per_conversation:
         db.rollback()
         raise ServiceError(

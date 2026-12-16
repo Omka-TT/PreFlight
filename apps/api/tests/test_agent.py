@@ -248,8 +248,9 @@ def test_chat_streams_text_uses_tool_and_records_run(
     assert message["meta"]["advice_ids"] == ["ai-hook", "measured-loudness"]
     assert message["content"].endswith(f"{LOUDNESS_TEXT} [совет:measured-loudness]")
     assert message["meta"]["timecodes"] == [1.0]
-    assert done["usage"]["used_today"] == 1
-    assert done["usage"]["limit_today"] == get_plans().limits_for("free").coach_messages_per_day
+    assert done["usage"]["used"] == 1
+    assert done["usage"]["limit"] == get_plans().limits_for("free").coach_messages
+    assert done["usage"]["window"] == "month"
 
     run = db.scalars(select(AgentRun)).one()
     assert run.status == "completed"
@@ -388,10 +389,10 @@ def test_other_user_cannot_read_or_clear_conversation(
 # ---------- Лимиты ----------
 
 
-def test_daily_limit_is_checked_before_the_stream(
+def test_monthly_limit_is_checked_before_the_stream(
     client: TestClient, auth_headers: AuthHeaders, db: Session, use_model: Any
 ) -> None:
-    limit = get_plans().limits_for("free").coach_messages_per_day
+    limit = get_plans().limits_for("free").coach_messages
     for _ in range(limit):
         db.add(
             AgentRun(
@@ -405,7 +406,7 @@ def test_daily_limit_is_checked_before_the_stream(
                 created_at=NOW - dt.timedelta(hours=2),
             )
         )
-    # Вчерашний запуск и не учтённый в лимите не мешают.
+    # Запуск прошлого месяца в лимит этого месяца не входит.
     db.add(
         AgentRun(
             user_id=USER_A,
@@ -415,7 +416,7 @@ def test_daily_limit_is_checked_before_the_stream(
             status="completed",
             counted=True,
             tool_calls=[],
-            created_at=NOW - dt.timedelta(days=1),
+            created_at=NOW.replace(day=1, hour=0, minute=0) - dt.timedelta(seconds=1),
         )
     )
     db.commit()
@@ -424,7 +425,7 @@ def test_daily_limit_is_checked_before_the_stream(
     response = _chat(client, auth_headers, message="Ещё вопрос")
 
     assert response.status_code == 429
-    assert "00:00 UTC" in response.json()["detail"]
+    assert "Лимит обновится" in response.json()["detail"]
     assert model.systems == []
 
 
@@ -433,7 +434,7 @@ def test_limit_check_and_reservation_serialize_parallel_requests(
 ) -> None:
     """Две сессии подряд под одной блокировкой: вторая видит запуск первой."""
     user = AuthenticatedUser(id=USER_A, email=None)
-    limit = get_plans().limits_for("free").coach_messages_per_day
+    limit = get_plans().limits_for("free").coach_messages
     for _ in range(limit - 1):
         db.add(
             AgentRun(
@@ -814,7 +815,7 @@ def test_greeting_is_written_once_and_not_counted(
         headers=auth_headers(USER_A),
     )
     assert state.json()["greeting"] == "ready"
-    assert state.json()["usage"]["used_today"] == 0
+    assert state.json()["usage"]["used"] == 0
 
 
 def test_parallel_greeting_insert_returns_existing_without_model_call(
@@ -1300,6 +1301,8 @@ def test_what_else_after_all_advice_is_answered_by_code(
     assert model.systems == []  # запрос к модели не потрачен
     run = db.scalars(select(AgentRun).where(AgentRun.kind == "chat")).one()
     assert run.model == "code" and run.status == "completed" and run.output_tokens == 0
+    # Ответ кодом бесплатен: в лимит сообщений не идёт.
+    assert run.counted is False
 
 
 def test_sound_is_not_strong_while_loudness_advice_exists(

@@ -221,7 +221,7 @@ def test_admin_can_approve_unknown_payment_without_resend(
     # Админ нажимает кнопку на сообщении, которое дошло (номер которого мы не знаем).
     assert _press(client, f"approve_{payment['id']}") == 200
     periods = _periods(db)
-    assert [(p.plan, p.reviews_limit) for p in periods] == [("pro", 100)]
+    assert [(p.plan, p.reviews_limit) for p in periods] == [("pro", 60)]
     assert tg.closed == []  # номера сообщения нет — править нечего, кнопка ответила
     # Скриптом повторно — ничего.
     assert billing_service.decide(db, uuid.UUID(payment["id"]), "approve", "script", NOW) is None

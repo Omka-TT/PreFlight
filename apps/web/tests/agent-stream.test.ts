@@ -19,7 +19,7 @@ describe("поток ответа тренера", () => {
       streamOf([
         '{"type":"start","run_id":"r1"}\n{"type":"te',
         'xt","delta":"При"}\n{"type":"text","delta":"вет"}\n',
-        '{"type":"done","message":{"id":"m","role":"assistant","content":"Привет","meta":{},"created_at":null},"usage":{"used_today":1,"limit_today":10,"left_today":9}}',
+        '{"type":"done","message":{"id":"m","role":"assistant","content":"Привет","meta":{},"created_at":null},"usage":{"used":1,"limit":10,"left":9,"window":"month","resets_at":"2027-01-01T00:00:00Z"}}',
       ]),
       (event) => events.push(event),
     );

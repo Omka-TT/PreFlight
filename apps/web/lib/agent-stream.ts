@@ -25,10 +25,15 @@ export interface ActionCard {
   expires_at?: string;
 }
 
-export interface UsageToday {
-  used_today: number;
-  limit_today: number;
-  left_today: number;
+/** Сообщения тренеру в текущем окне: оплаченный период (Creator, Pro) или календарный
+ * месяц UTC (Free). Считает и проверяет только бэкенд. */
+export interface CoachUsageNow {
+  used: number;
+  limit: number;
+  left: number;
+  window: "month" | "period";
+  // Когда лимит обновится (ISO, UTC).
+  resets_at: string;
   // Лимит выключен переключателем разработки LIMITS_DISABLED.
   unlimited?: boolean;
 }
@@ -44,7 +49,7 @@ export type AgentEvent =
   // Весь показанный текст заменяется новым вариантом.
   | { type: "replace"; text: string }
   | { type: "pending" }
-  | { type: "done"; message: ChatMessage; usage: UsageToday }
+  | { type: "done"; message: ChatMessage; usage: CoachUsageNow }
   | { type: "error"; code?: string; message: string; retryable: boolean };
 
 const KNOWN_TYPES = new Set([

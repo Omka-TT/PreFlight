@@ -29,7 +29,7 @@ from app.services.agent import actions as actions_service
 from app.services.agent import conversation as conversation_service
 from app.services.agent.clients import build_coach_model
 from app.services.agent.guard import PromiseFilter
-from app.services.agent.limits import daily_usage
+from app.services.agent.limits import coach_usage, usage_payload
 from app.services.agent.loop import CoachDeps, message_out, run_answer
 
 router = APIRouter(prefix="/agent", tags=["agent"])
@@ -156,17 +156,8 @@ def _ready_event(
     if (message.meta or {}).get("status") == conversation_service.PENDING:
         # Приветствие пишет параллельный запрос: клиент заберёт его из /agent/conversation.
         return {"type": "pending"}
-    usage = daily_usage(session, user, deps.plans, deps.now())
-    return {
-        "type": "done",
-        "message": message_out(message),
-        "usage": {
-            "used_today": usage.used,
-            "limit_today": usage.limit,
-            "left_today": usage.left,
-            "unlimited": usage.unlimited,
-        },
-    }
+    usage = coach_usage(session, user, deps.plans, deps.now())
+    return {"type": "done", "message": message_out(message), "usage": usage_payload(usage)}
 
 
 @router.get("/conversation")

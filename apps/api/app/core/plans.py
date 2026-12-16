@@ -30,7 +30,8 @@ class PlanLimits(BaseModel):
     brand_kits: int = Field(ge=0)
     reframe: Literal["basic", "speaker_tracking"]
     publishing: bool
-    coach_messages_per_day: int = Field(ge=0)
+    # Сообщений тренеру: у free — за календарный месяц UTC, у платных — за оплаченный период.
+    coach_messages: int = Field(ge=0)
 
 
 UploadMode = Literal["review", "clipping"]

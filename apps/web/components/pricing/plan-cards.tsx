@@ -22,7 +22,11 @@ export type PlanNumbers = {
   // Проверки обновляются каждые столько дней (30 — «в месяц»).
   reviewsEveryDays?: number | null;
   maxVideoSec: number;
-  coachPerDay: number;
+  // Размер файла, МБ (может не прийти от старого API — тогда строки нет).
+  maxFileMb?: number;
+  // Сообщений тренеру: Free — за календарный месяц, платные — за оплаченный период.
+  // Старый API (кеш лендинга 5 минут при выкладке) поля не отдаёт — строки нет.
+  coachMessages?: number;
 };
 
 /** Paid-план внутри API: starter — Creator, pro — Pro. */
@@ -39,9 +43,16 @@ export function planName(key: PlanKey): string {
 function period(numbers: PlanNumbers): string {
   const text = messages.plans;
   if (numbers.days === null) return text.forever;
-  if (numbers.days === 30) return text.monthly;
   if (isYear(numbers.days)) return text.perYear;
   return formatMessage(text.perDays, { days: numbers.days });
+}
+
+function coachLine(messagesCount: number, numbers: PlanNumbers): string {
+  const text = messages.plans;
+  const coach = countRu(messagesCount, messages.landing.units.messages);
+  return numbers.days === null
+    ? formatMessage(text.coachMonthly, { coach })
+    : formatMessage(text.coachPeriod, { coach, days: numbers.days });
 }
 
 /**
@@ -56,13 +67,14 @@ export function planFeatures(numbers: PlanNumbers): { available: string[]; soon:
   const reviewsLine =
     numbers.days === null
       ? formatMessage(text.reviewsLifetime, { reviews })
-      : numbers.days === 30 || numbers.reviewsEveryDays === 30
+      : numbers.reviewsEveryDays && numbers.reviewsEveryDays < numbers.days
         ? formatMessage(text.reviewsMonthly, { reviews })
         : formatMessage(text.reviewsPeriod, { reviews, days: numbers.days });
   const limits = [
     reviewsLine,
     formatMessage(text.length, { length: durationRu(numbers.maxVideoSec, units) }),
-    formatMessage(text.coach, { coach: countRu(numbers.coachPerDay, units.messages) }),
+    ...(numbers.maxFileMb ? [formatMessage(text.fileSize, { mb: numbers.maxFileMb })] : []),
+    ...(numbers.coachMessages === undefined ? [] : [coachLine(numbers.coachMessages, numbers)]),
   ];
   if (numbers.key === "free") {
     const free = text.free;

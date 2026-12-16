@@ -5,6 +5,7 @@ services/processing.py. Видео и аудио не копируются за 
 """
 
 import contextvars
+import datetime as dt
 import logging
 import math
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from typing import Any, Literal
 from app.core.ai_config import AiConfig
 from app.core.locale import Locale
 from app.core.pipeline_config import PipelineConfig
+from app.core.pricing import price_at, token_cost
 from app.core.scoring_config import ScoringConfig
 from app.schemas.analysis import VideoAnalysis, VideoProbe
 from app.schemas.review import (
@@ -79,6 +81,8 @@ class ReviewDeps:
     transcriber: Transcriber
     whisper_model: str
     video_model: VideoModel
+    # TRANSCRIPTION_PROVIDER: по нему считается цена распознавания речи.
+    transcription_provider: str = "groq"
 
 
 def estimate_cost(duration_sec: float, config: AiConfig, image_count: int = 0) -> CostEstimate:
@@ -109,20 +113,56 @@ def estimate_cost(duration_sec: float, config: AiConfig, image_count: int = 0) -
     )
 
 
-def _actual_cost(
-    audio_sec: float, input_tokens: int | None, output_tokens: int | None, config: AiConfig
-) -> float:
+@dataclass(frozen=True)
+class ActualCost:
+    transcription_usd: float | None
+    gemini_usd: float | None
+
+    @property
+    def total_usd(self) -> float | None:
+        if self.transcription_usd is None or self.gemini_usd is None:
+            return None
+        return round(self.transcription_usd + self.gemini_usd, 5)
+
+
+def actual_cost(
+    *,
+    provider: str,
+    audio_sec: float,
+    model: str | None,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    config: AiConfig,
+    moment: dt.datetime,
+) -> ActualCost:
+    """Расход проверки по фактическим данным.
+
+    Токены — сумма всех вызовов Gemini проверки (повторы при невалидном ответе включены);
+    ответы 503/429 и таймауты токенов не возвращают и здесь не считаются. Цена — модели,
+    которая ответила (запасной, если основная была перегружена), на день проверки."""
     cost = config.cost
-    whisper = (
-        max(audio_sec, cost.whisper_min_billed_sec) / 3600 * cost.whisper_usd_per_hour
-        if audio_sec > 0
-        else 0.0
-    )
-    gemini = (
-        (input_tokens or 0) * cost.gemini_input_usd_per_million
-        + (output_tokens or 0) * cost.gemini_output_usd_per_million
-    ) / 1_000_000
-    return round(whisper + gemini, 5)
+    speech = cost.transcription_prices.get(provider)
+    transcription: float | None
+    if audio_sec <= 0:
+        transcription = 0.0
+    elif speech is None:
+        logger.warning("Нет цены распознавания речи", extra={"provider": provider})
+        transcription = None
+    else:
+        transcription = round(max(audio_sec, speech.min_billed_sec) / 60 * speech.usd_per_minute, 6)
+    price = price_at(cost.gemini_prices, model, moment)
+    gemini: float | None
+    if not input_tokens and not output_tokens:
+        gemini = 0.0
+    elif price is None:
+        logger.warning("Нет цены модели Gemini в config/ai.yaml", extra={"model": model})
+        gemini = None
+    else:
+        gemini = round(
+            token_cost(price, input_tokens=input_tokens or 0, output_tokens=output_tokens or 0),
+            6,
+        )
+    return ActualCost(transcription_usd=transcription, gemini_usd=gemini)
 
 
 def _analyze_and_review(
@@ -311,18 +351,29 @@ def run_review_full(
         },
     )
 
+    speech_price = ai_config.cost.transcription_prices.get(deps.transcription_provider)
+    min_billed = speech_price.min_billed_sec if speech_price is not None else 0.0
+    spent = actual_cost(
+        provider=deps.transcription_provider,
+        audio_sec=audio_sec,
+        model=outcome.model_version,
+        input_tokens=outcome.input_tokens,
+        output_tokens=outcome.output_tokens,
+        config=ai_config,
+        moment=dt.datetime.now(dt.UTC),
+    )
     usage = Usage(
         gemini_model=outcome.model_version,
         audio_sec=round(audio_sec, 2),
-        whisper_billed_sec=round(max(audio_sec, ai_config.cost.whisper_min_billed_sec), 2)
-        if audio_sec
-        else 0.0,
+        whisper_billed_sec=round(max(audio_sec, min_billed), 2) if audio_sec else 0.0,
         gemini_calls=outcome.calls,
         gemini_input_tokens=outcome.input_tokens,
         gemini_output_tokens=outcome.output_tokens,
-        estimated_cost_usd=_actual_cost(
-            audio_sec, outcome.input_tokens, outcome.output_tokens, ai_config
-        ),
+        estimated_cost_usd=spent.total_usd,
+        gemini_cost_usd=spent.gemini_usd,
+        transcription_cost_usd=spent.transcription_usd,
+        transcription_provider=deps.transcription_provider,
+        cost_known=spent.total_usd is not None,
     )
     versions = {
         "rubric": rubric_version(report_language),

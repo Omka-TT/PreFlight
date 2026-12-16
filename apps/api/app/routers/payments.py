@@ -86,10 +86,12 @@ def _offer_out(plans: PlansConfig, key: OfferKey) -> OfferOut:
         reviews=offer.reviews,
         reviews_every_days=offer.reviews_every_days,
         max_video_sec=plans.billing.paid_max_video_sec,
-        coach_messages_per_day=plans.limits_for(offer.plan).coach_messages_per_day,
+        max_file_mb=plans.upload.max_file_mb("review"),
+        free_max_file_mb=plans.billing.free.max_file_mb,
+        coach_messages=plans.limits_for(offer.plan).coach_messages,
         free_reviews=plans.billing.free.reviews_lifetime,
         free_max_video_sec=plans.billing.free.max_video_sec,
-        free_coach_messages_per_day=plans.limits_for("free").coach_messages_per_day,
+        free_coach_messages=plans.limits_for("free").coach_messages,
     )
 
 

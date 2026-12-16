@@ -8,6 +8,8 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.pricing import PriceTable
+
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -45,7 +47,13 @@ class AiReviewConfig(_Strict):
     backoff_sec: float = Field(ge=0)
 
 
+class TranscriptionPrice(_Strict):
+    usd_per_minute: float = Field(ge=0)
+    min_billed_sec: float = Field(ge=0)
+
+
 class CostConfig(_Strict):
+    # Оценка до запуска (консервативная): Groq и цена Gemini 2027 года.
     whisper_usd_per_hour: float = Field(ge=0)
     whisper_min_billed_sec: float = Field(ge=0)
     gemini_input_usd_per_million: float = Field(ge=0)
@@ -55,6 +63,9 @@ class CostConfig(_Strict):
     gemini_audio_tokens_per_sec: int = Field(ge=0)
     gemini_prompt_tokens_estimate: int = Field(ge=0)
     gemini_output_tokens_estimate: int = Field(ge=0)
+    # Фактический расход (reports.report.usage): по провайдеру речи и ответившей модели.
+    transcription_prices: dict[str, TranscriptionPrice]
+    gemini_prices: PriceTable
 
 
 class ModelLimit(_Strict):

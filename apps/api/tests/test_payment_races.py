@@ -9,7 +9,7 @@ C1: пока «Я оплатил» ждёт ответа Telegram, паралл�
 
 C3: платёж «на проверке» переиспользуется, только если совпадает с текущим предложением
 целиком (тариф, сумма, валюта, срок, лимит). Старые Pro 1000 KGS / 30 дней и $140 / 365 дней
-не становятся новым Pro 699 KGS и не выдают его.
+не становятся новым Pro 999 KGS и не выдают его.
 """
 
 import datetime as dt
@@ -108,7 +108,7 @@ def _periods(db: Session) -> list[AccessPeriod]:
 
 @pytest.mark.parametrize(
     ("first", "second", "plan", "amount", "reviews"),
-    [("creator", "pro", "starter", 399, 30), ("pro", "creator", "pro", 699, 100)],
+    [("creator", "pro", "starter", 599, 30), ("pro", "creator", "pro", 999, 60)],
 )
 def test_plan_cannot_change_while_payment_is_being_sent(
     client: TestClient,
@@ -178,7 +178,7 @@ def test_two_parallel_opens_leave_exactly_one_pending_payment(
         db.scalars(select(Payment).where(Payment.user_id == USER_A, Payment.status == "pending"))
     )
     assert [p.id for p in pending] == [second_id] and first_id != second_id
-    assert pending[0].plan == "starter" and pending[0].amount == 399
+    assert pending[0].plan == "starter" and pending[0].amount == 599
 
 
 def test_second_submit_while_sending_is_409_and_admin_gets_one_message(
@@ -326,10 +326,10 @@ def test_unsent_legacy_pro_is_replaced_not_reused(
 
     assert fresh["id"] != str(old_id) and fresh["payment_code"] != old_code
     assert (fresh["amount"], fresh["currency"], fresh["days"], fresh["reviews"]) == (
-        699,
+        999,
         "KGS",
         30,
-        100,
+        60,
     )
     db.expire_all()
     kept = db.get(Payment, old_id)
@@ -353,7 +353,7 @@ def test_new_pro_offer_is_reused_when_identical(
     assert _open(client, headers, "pro")["id"] == first["id"]
     creator = _open(client, headers, "creator")
     assert _open(client, headers, "creator")["id"] == creator["id"]
-    assert creator["plan"] == "starter" and creator["amount"] == 399
+    assert creator["plan"] == "starter" and creator["amount"] == 599
 
 
 @pytest.mark.parametrize(
@@ -370,12 +370,12 @@ def test_creator_with_any_different_field_is_not_reused(
     client: TestClient, db: Session, auth_headers: AuthHeaders, change: dict[str, Any]
 ) -> None:
     headers = auth_headers(USER_A)
-    snapshot = {"amount": Decimal(399), "currency": "KGS", "days": 30, "reviews": 30} | change
+    snapshot = {"amount": Decimal(599), "currency": "KGS", "days": 30, "reviews": 30} | change
     old = _legacy(db, snapshot, plan="starter")
     fresh = _open(client, headers, "creator")
     assert fresh["id"] != str(old.id)
     assert (fresh["amount"], fresh["currency"], fresh["days"], fresh["reviews"]) == (
-        399,
+        599,
         "KGS",
         30,
         30,
@@ -406,7 +406,7 @@ def test_old_legacy_payment_after_access_expired(
     fresh = _open(client, headers, "pro")
 
     after = client.get("/api/v1/billing", headers=headers).json()
-    assert after["payment"]["id"] == fresh["id"] and after["payment"]["amount"] == 699
+    assert after["payment"]["id"] == fresh["id"] and after["payment"]["amount"] == 999
     assert after["access"]["active"] is False
     me = client.get("/api/v1/me", headers=headers).json()
     assert me["plan"] == "free"
@@ -426,7 +426,7 @@ def test_sent_legacy_payment_stays_and_grants_only_its_own_snapshot(
     total_days: int,
 ) -> None:
     """Старый платёж уже у админа: тариф не меняется (409), а подтверждение выдаёт то, что было
-    в сообщении админу (срок и 30 проверок), а не новое предложение Pro на 100 проверок."""
+    в сообщении админу (срок и 30 проверок), а не новое предложение Pro на 60 проверок."""
     headers = auth_headers(USER_A)
     old = _legacy(db, snapshot, message_id=555)
     old_id = old.id

@@ -20,11 +20,16 @@ class OfferOut(BaseModel):
     # Проверки обновляются каждые столько дней (30 — «в месяц»); None — reviews на весь срок.
     reviews_every_days: int | None
     max_video_sec: int
-    coach_messages_per_day: int
+    # Размер файла с оплаченным доступом и бесплатно, МБ.
+    max_file_mb: int
+    free_max_file_mb: int
+    # Сообщений тренеру за оплаченный период.
+    coach_messages: int
     # Бесплатно: проверок за всё время и длина ролика.
     free_reviews: int
     free_max_video_sec: int
-    free_coach_messages_per_day: int
+    # Бесплатно: сообщений тренеру за календарный месяц UTC.
+    free_coach_messages: int
 
 
 class AccessOut(BaseModel):

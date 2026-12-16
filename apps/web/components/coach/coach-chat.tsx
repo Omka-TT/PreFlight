@@ -22,6 +22,7 @@ import {
   type Ref,
 } from "react";
 
+import { PayLink } from "@/components/billing/pay-link";
 import { StaggerGroup, StaggerGroupItem } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -41,6 +42,7 @@ import {
   parseHighlights,
   stripHighlights,
 } from "@/lib/coach-highlights";
+import { dateFormat } from "@/lib/format";
 import { staggerStyle } from "@/lib/motion";
 import { formatMessage, getMessages } from "@/lib/i18n";
 import { coachErrorText } from "@/lib/user-errors";
@@ -98,6 +100,9 @@ interface CoachChatProps {
   /** panel — панель рядом с отчётом; page — страница «Тренер» на весь экран, как в ChatGPT. */
   layout?: "panel" | "page";
 }
+
+// Дата обновления лимита тренера (конец периода или 1-е число месяца, UTC).
+const resetDate = dateFormat({ day: "numeric", month: "long", timeZone: "UTC" });
 
 function conversationKey(projectId: string | null) {
   return [COACH_QUERY_KEY, projectId ?? "general"] as const;
@@ -359,7 +364,7 @@ export function CoachChat({
   }
 
   const usage = conversation.data?.usage;
-  const outOfMessages = usage !== undefined && !usage.unlimited && usage.left_today <= 0;
+  const outOfMessages = usage !== undefined && !usage.unlimited && usage.left <= 0;
   const longDialog =
     usage !== undefined && usage.conversation_tokens / usage.conversation_limit >= 0.8;
 
@@ -575,13 +580,15 @@ function ChatFooter({
     ? Math.max(0, Math.round((1 - usage.conversation_tokens / usage.conversation_limit) * 100))
     : 100;
 
+  const resets = usage ? resetDate.format(new Date(usage.resets_at)) : "";
+  const outOfMessages = usage !== undefined && !usage.unlimited && usage.left <= 0;
   const counter =
     usage && !(usage.unlimited && !showDevBadges())
       ? usage.unlimited
-        ? formatMessage(text.limitsOff, { used: usage.used_today })
-        : usage.left_today > 0
-          ? formatMessage(text.left, { left: usage.left_today, limit: usage.limit_today })
-          : text.limitReached
+        ? formatMessage(text.limitsOff, { used: usage.used })
+        : outOfMessages
+          ? formatMessage(text.limitReached, { date: resets })
+          : formatMessage(text.used, { used: usage.used, limit: usage.limit, date: resets })
       : null;
   const canClear = conversation !== undefined && conversation.items.length > 0;
 
@@ -611,7 +618,13 @@ function ChatFooter({
         </div>
       ) : counter || canClear ? (
         <div className="flex flex-wrap items-center justify-between gap-x-3">
-          {counter ? <span>{counter}</span> : <span />}
+          {counter ? (
+            <span data-testid="coach-usage" role={outOfMessages ? "status" : undefined}>
+              {counter}
+            </span>
+          ) : (
+            <span />
+          )}
           {canClear ? (
             <button
               type="button"
@@ -624,6 +637,7 @@ function ChatFooter({
           ) : null}
         </div>
       ) : null}
+      {outOfMessages ? <PayLink className="mt-1" /> : null}
       {longDialog ? (
         <p className="text-warning">{formatMessage(text.longDialog, { percent: percentLeft })}</p>
       ) : null}

@@ -45,9 +45,15 @@ class ChatMessageOut(BaseModel):
 
 
 class CoachUsage(BaseModel):
-    used_today: int
-    limit_today: int
-    left_today: int
+    """Сообщения тренеру в текущем окне: оплаченный период или календарный месяц UTC."""
+
+    used: int
+    limit: int
+    left: int
+    # period — оплаченный период (тариф Creator/Pro), month — календарный месяц UTC (Free).
+    window: Literal["month", "period"]
+    # Когда лимит обновится: конец периода или начало следующего месяца (UTC).
+    resets_at: dt.datetime
     # Лимит выключен переключателем разработки (LIMITS_DISABLED).
     unlimited: bool = False
     conversation_tokens: int

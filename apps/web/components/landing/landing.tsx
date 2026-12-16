@@ -288,7 +288,8 @@ export function landingPlans(plans: PublicPlans): PlanNumbers[] {
     days: null,
     reviews: plans.free_reviews,
     maxVideoSec: plans.free_max_video_sec,
-    coachPerDay: plans.free_coach_per_day,
+    maxFileMb: plans.free_max_file_mb,
+    coachMessages: plans.free_coach_messages,
   };
   // Старый API (до 15.12.2026) отдаёт одно предложение без offers: карточки не рисуются,
   // страница не падает (обновление сервера и кеш ответа на 5 минут).
@@ -300,7 +301,8 @@ export function landingPlans(plans: PublicPlans): PlanNumbers[] {
     reviews: offer.reviews,
     reviewsEveryDays: offer.reviews_every_days,
     maxVideoSec: offer.max_video_sec,
-    coachPerDay: offer.coach_per_day,
+    maxFileMb: offer.max_file_mb,
+    coachMessages: offer.coach_messages,
   }));
   return [free, ...paid];
 }

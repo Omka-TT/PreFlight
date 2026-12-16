@@ -84,7 +84,8 @@ function offerNumbers(offer: Offer): PlanNumbers {
     reviews: offer.reviews,
     reviewsEveryDays: offer.reviews_every_days,
     maxVideoSec: offer.max_video_sec,
-    coachPerDay: offer.coach_messages_per_day,
+    maxFileMb: offer.max_file_mb,
+    coachMessages: offer.coach_messages,
   };
 }
 
@@ -96,7 +97,8 @@ function freeNumbers(offer: Offer): PlanNumbers {
     days: null,
     reviews: offer.free_reviews,
     maxVideoSec: offer.free_max_video_sec,
-    coachPerDay: offer.free_coach_messages_per_day,
+    maxFileMb: offer.free_max_file_mb,
+    coachMessages: offer.free_coach_messages,
   };
 }
 

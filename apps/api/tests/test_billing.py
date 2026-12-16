@@ -107,9 +107,9 @@ def test_payment_has_code_and_offer_snapshot_and_is_reused(
     assert first["id"] == again["id"]
     assert first["payment_code"] == again["payment_code"]
     assert first["payment_code"].startswith("PAY-") and len(first["payment_code"]) == 10
-    # Без выбора — Creator (внутренний тариф starter): 399 сом, 30 дней, 30 проверок.
+    # Без выбора — Creator (внутренний тариф starter): 599 сом, 30 дней, 30 проверок.
     assert (first["amount"], first["currency"], first["days"], first["reviews"]) == (
-        399,
+        599,
         "KGS",
         30,
         30,
@@ -120,13 +120,14 @@ def test_payment_has_code_and_offer_snapshot_and_is_reused(
     assert billing["payment"]["id"] == first["id"]
     assert billing["access"]["active"] is False
     offers = {o["key"]: o for o in billing["offers"]}
-    assert (offers["creator"]["price"], offers["creator"]["reviews"]) == (399, 30)
+    assert (offers["creator"]["price"], offers["creator"]["reviews"]) == (599, 30)
     assert (offers["pro"]["price"], offers["pro"]["reviews"], offers["pro"]["plan"]) == (
-        699,
-        100,
+        999,
+        60,
         "pro",
     )
-    assert offers["pro"]["coach_messages_per_day"] > offers["creator"]["coach_messages_per_day"]
+    assert (offers["creator"]["coach_messages"], offers["pro"]["coach_messages"]) == (50, 60)
+    assert offers["creator"]["free_coach_messages"] == 10
     assert billing["offer"]["key"] == "creator"
 
 
@@ -139,10 +140,10 @@ def test_choosing_another_plan_replaces_unsent_payment_only(
     # Платёж — неизменяемый снимок: другой тариф — новый платёж с новым кодом, цена из
     # plans.yaml, не из запроса. Старый остаётся в истории как заменённый.
     assert pro["id"] != creator["id"] and pro["payment_code"] != creator["payment_code"]
-    assert (pro["amount"], pro["reviews"], pro["plan"]) == (699, 100, "pro")
+    assert (pro["amount"], pro["reviews"], pro["plan"]) == (999, 60, "pro")
     old = db.get(Payment, uuid.UUID(creator["id"]))
     assert old is not None and (old.status, old.decided_by) == ("rejected", "superseded")
-    assert (int(old.amount), old.plan) == (399, "starter")
+    assert (int(old.amount), old.plan) == (599, "starter")
     assert (
         client.post("/api/v1/payments", headers=headers, json={"offer": "free"}).status_code == 422
     )
@@ -189,7 +190,7 @@ def test_submit_with_receipt_notifies_admin_once(
     assert message["chat_id"] == ADMIN
     assert message["photo"] == b"png-bytes"
     assert (
-        "399 KGS" in message["text"]
+        "599 KGS" in message["text"]
         and "Creator" in message["text"]
         and "a@example.com" in message["text"]
     )
@@ -306,14 +307,14 @@ def test_upgrade_to_pro_starts_now_and_keeps_creator_days(
     ).all()
     pro, creator = periods
     # Pro — сразу, на 30 дней; оставшиеся 20 дней Creator — после него, использованное то же.
-    assert (pro.plan, pro.reviews_limit) == ("pro", 100)
+    assert (pro.plan, pro.reviews_limit) == ("pro", 60)
     assert pro.starts_at.replace(tzinfo=dt.UTC) == NOW
     assert pro.ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=30)
     assert creator.starts_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=30)
     assert creator.ends_at.replace(tzinfo=dt.UTC) == NOW + dt.timedelta(days=50)
     assert creator.reviews_used == 12
     access = client.get("/api/v1/billing", headers=headers).json()["access"]
-    assert (access["plan"], access["reviews_left"], access["reviews_limit"]) == ("pro", 100, 100)
+    assert (access["plan"], access["reviews_left"], access["reviews_limit"]) == ("pro", 60, 60)
     me = client.get("/api/v1/me", headers=headers).json()
     assert me["plan"] == "pro"
     after = billing_service.access_summary(db, USER_A, NOW + dt.timedelta(days=31))

@@ -1082,23 +1082,36 @@ export interface components {
             /** Paid Max Video Sec */
             paid_max_video_sec: number;
         };
-        /** CoachUsage */
+        /**
+         * CoachUsage
+         * @description Сообщения тренеру в текущем окне: оплаченный период или календарный месяц UTC.
+         */
         CoachUsage: {
             /** Conversation Limit */
             conversation_limit: number;
             /** Conversation Tokens */
             conversation_tokens: number;
-            /** Left Today */
-            left_today: number;
-            /** Limit Today */
-            limit_today: number;
+            /** Left */
+            left: number;
+            /** Limit */
+            limit: number;
+            /**
+             * Resets At
+             * Format: date-time
+             */
+            resets_at: string;
             /**
              * Unlimited
              * @default false
              */
             unlimited: boolean;
-            /** Used Today */
-            used_today: number;
+            /** Used */
+            used: number;
+            /**
+             * Window
+             * @enum {string}
+             */
+            window: "month" | "period";
         };
         /** CompareOut */
         CompareOut: {
@@ -1469,14 +1482,16 @@ export interface components {
          * @description Что даёт оплата (из config/plans.yaml, billing.offers).
          */
         OfferOut: {
-            /** Coach Messages Per Day */
-            coach_messages_per_day: number;
+            /** Coach Messages */
+            coach_messages: number;
             /** Currency */
             currency: string;
             /** Days */
             days: number;
-            /** Free Coach Messages Per Day */
-            free_coach_messages_per_day: number;
+            /** Free Coach Messages */
+            free_coach_messages: number;
+            /** Free Max File Mb */
+            free_max_file_mb: number;
             /** Free Max Video Sec */
             free_max_video_sec: number;
             /** Free Reviews */
@@ -1486,6 +1501,8 @@ export interface components {
              * @enum {string}
              */
             key: "creator" | "pro";
+            /** Max File Mb */
+            max_file_mb: number;
             /** Max Video Sec */
             max_video_sec: number;
             /** Plan */
@@ -1830,14 +1847,16 @@ export interface components {
         };
         /** PublicOfferOut */
         PublicOfferOut: {
-            /** Coach Per Day */
-            coach_per_day: number;
+            /** Coach Messages */
+            coach_messages: number;
             /** Currency */
             currency: string;
             /** Days */
             days: number;
             /** Key */
             key: string;
+            /** Max File Mb */
+            max_file_mb: number;
             /** Max Video Sec */
             max_video_sec: number;
             /** Plan */
@@ -1858,8 +1877,10 @@ export interface components {
             currency: string;
             /** Days */
             days: number;
-            /** Free Coach Per Day */
-            free_coach_per_day: number;
+            /** Free Coach Messages */
+            free_coach_messages: number;
+            /** Free Max File Mb */
+            free_max_file_mb: number;
             /** Free Max Video Sec */
             free_max_video_sec: number;
             /** Free Reviews */
@@ -1869,8 +1890,8 @@ export interface components {
              * @default []
              */
             offers: components["schemas"]["PublicOfferOut"][];
-            /** Paid Coach Per Day */
-            paid_coach_per_day: number;
+            /** Paid Coach Messages */
+            paid_coach_messages: number;
             /** Paid Max Video Sec */
             paid_max_video_sec: number;
             /** Paid Reviews */
